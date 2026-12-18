@@ -170,6 +170,69 @@ document.documentElement.appendChild(b);setInterval(upd,500);
 
         @JavascriptInterface
         fun pickDone() { adPicking = false }
+
+        // Tin tức cho trang bắt đầu. Cũng chỉ trả lời khi tab hiện tại là trang bắt đầu của Siso.
+        @JavascriptInterface
+        fun news(i: Int, seq: Int) {
+            ui.post {
+                if (!prefs.getBoolean("news", true)) return@post
+                val tab = cur ?: return@post
+                fun onHome() = cur === tab && Uri.parse(tab.url).host == "siso.home"
+                if (!onHome()) return@post
+                val idx = i.coerceIn(0, News.CATS.size - 1)
+                val cached = newsCache[idx]
+                if (cached != null) tab.web.evaluateJavascript("window.__news&&window.__news($seq,${cached.second})", null)
+                if (cached != null && System.currentTimeMillis() - cached.first < 10 * 60 * 1000) return@post
+                Thread {
+                    val arr = News.fetch(idx)
+                    ui.post {
+                        if (arr.length() > 0) newsCache[idx] = System.currentTimeMillis() to arr.toString()
+                        if (onHome() && (arr.length() > 0 || cached == null))
+                            tab.web.evaluateJavascript("window.__news&&window.__news($seq,$arr)", null)
+                    }
+                }.start()
+            }
+        }
+
+        // Gợi ý cho ô tìm kiếm ở trang bắt đầu. Chỉ trả lời khi tab hiện tại đang là trang bắt đầu của Siso,
+        // để trang web khác không đọc được dấu trang hay lịch sử qua cầu nối này.
+        @JavascriptInterface
+        fun suggest(q: String, seq: Int) {
+            val query = q.trim().take(200)
+            if (query.isEmpty()) return
+            ui.post {
+                val tab = cur ?: return@post
+                fun onHome() = cur === tab && Uri.parse(tab.url).host == "siso.home"
+                if (!onHome()) return@post
+                val local = localSuggest(query)
+                val isUrl = query.startsWith("http") || (!query.contains(" ") && query.contains("."))
+                val remoteOk = prefs.getBoolean("suggest", true) && !tab.incognito && !isUrl
+                val engine = ENGINES[prefs.getInt("engine", 0)].first
+                val key = engine + "|" + query.lowercase()
+                fun push(remote: List<String>) {
+                    if (!onHome()) return
+                    val seen = local.map { it.text.lowercase() }.toHashSet()
+                    val arr = JSONArray()
+                    for (l in local) arr.put(JSONObject().put("t", l.text).put("k", l.kind).put("u", l.url ?: ""))
+                    var n = local.size
+                    for (r in remote) {
+                        if (n >= 7) break
+                        if (seen.add(r.lowercase())) { arr.put(JSONObject().put("t", r).put("k", 0).put("u", "")); n++ }
+                    }
+                    tab.web.evaluateJavascript("window.__sg&&window.__sg($seq,$arr)", null)
+                }
+                val cached = sugCache[key]
+                push(cached ?: emptyList())
+                if (!remoteOk || cached != null) return@post
+                Thread {
+                    val r = Suggest.remote(engine, query)
+                    ui.post {
+                        if (r.isNotEmpty()) sugCache[key] = r
+                        push(r)
+                    }
+                }.start()
+            }
+        }
     }
 
     private lateinit var prefs: SharedPreferences
@@ -205,6 +268,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, List<String>>) = size > 40
     }
     private class Sug(val text: String, val kind: Int, val url: String?)
+    private val newsCache = HashMap<Int, Pair<Long, String>>()
     private lateinit var content: FrameLayout
     private lateinit var tabsBtn: TextView
     private lateinit var plusBtn: TextView
@@ -355,7 +419,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 onTyped(e?.toString()?.trim() ?: "")
             }
         })
-        urlBar.setOnFocusChangeListener { _, f -> if (!f) hideSuggest() }
+        urlBar.setOnFocusChangeListener { _, f -> if (f) showQuickPanel() else hideSuggest() }
         topBar.addView(iconBtn("←") { cur?.web?.let { if (it.canGoBack()) it.goBack() } }, LinearLayout.LayoutParams(dp(38), dp(44)))
         topBar.addView(iconBtn("→") { cur?.web?.let { if (it.canGoForward()) it.goForward() } }, LinearLayout.LayoutParams(dp(38), dp(44)))
         topBar.addView(iconBtn("⌂") { cur?.let { loadHome(it) } }, LinearLayout.LayoutParams(dp(38), dp(44)))
@@ -1239,7 +1303,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
 
     private fun onTyped(q: String) {
         suggestTask?.let { ui.removeCallbacks(it) }
-        if (q.isEmpty()) { hideSuggest(); return }
+        if (q.isEmpty()) { if (urlBar.hasFocus()) showQuickPanel() else hideSuggest(); return }
         val id = ++suggestSeq
         val local = localSuggest(q)
         val isUrl = q.startsWith("http") || (!q.contains(" ") && q.contains("."))
@@ -1286,6 +1350,147 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         if (::suggestBox.isInitialized) suggestBox.visibility = View.GONE
     }
 
+    /** Bảng truy cập nhanh khi bấm vào thanh địa chỉ: thẻ trang hiện tại (chia sẻ, sao chép, sửa) và lưới lối tắt. */
+    private fun showQuickPanel() {
+        if (!::suggestBox.isInitialized) return
+        val t = cur ?: return
+        suggestSeq++
+        suggestTask?.let { ui.removeCallbacks(it) }
+        val d = isDark()
+        val fg = if (d) 0xFFE8ECF5.toInt() else 0xFF1B2030.toInt()
+        val sub = (fg and 0x00FFFFFF) or 0x99000000.toInt()
+        val accent = accentColor()
+        val tileBg = if (d) 0xFF2A3350.toInt() else 0xFFF1EFFB.toInt()
+        fun round(color: Int, r: Int): GradientDrawable {
+            val g = GradientDrawable(); g.cornerRadius = dp(r).toFloat(); g.setColor(color); return g
+        }
+        val card = GradientDrawable()
+        card.cornerRadius = dp(18).toFloat()
+        card.setColor(if (d) 0xFF1B2236.toInt() else Color.WHITE)
+        card.setStroke(dp(1), if (d) 0x33FFFFFF else 0x22000000)
+        suggestBox.background = card
+        suggestBox.setPadding(dp(8), dp(8), dp(8), dp(10))
+        suggestBox.removeAllViews()
+        val lp = suggestBox.layoutParams as FrameLayout.LayoutParams
+        lp.gravity = if (prefs.getInt("addrpos", 0) == 1) Gravity.BOTTOM else Gravity.TOP
+        suggestBox.layoutParams = lp
+        val o = TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, o, true)
+
+        fun closePanel() { hideSuggest(); hideKeyboard(); urlBar.clearFocus() }
+
+        // ---- thẻ trang hiện tại
+        val onHome = t.url.startsWith(HOME) || t.url.isBlank()
+        if (!onHome) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(dp(10), dp(8), dp(4), dp(8))
+            row.background = round(tileBg, 14)
+            val host = (Uri.parse(t.url).host ?: t.url).removePrefix("www.")
+            val badge = TextView(this)
+            badge.text = host.take(1).uppercase()
+            badge.gravity = Gravity.CENTER
+            badge.textSize = 16f
+            badge.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            badge.setTextColor(Color.WHITE)
+            badge.background = round(accent, 20)
+            row.addView(badge, LinearLayout.LayoutParams(dp(36), dp(36)))
+            val col = LinearLayout(this)
+            col.orientation = LinearLayout.VERTICAL
+            col.setPadding(dp(10), 0, dp(6), 0)
+            val ttl = TextView(this)
+            ttl.text = t.title.ifBlank { host }
+            ttl.textSize = 15f
+            ttl.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            ttl.maxLines = 1
+            ttl.ellipsize = TextUtils.TruncateAt.END
+            ttl.setTextColor(fg)
+            col.addView(ttl)
+            val u = TextView(this)
+            u.text = t.url.removePrefix("https://").removePrefix("http://").removePrefix("www.")
+            u.textSize = 12f
+            u.maxLines = 1
+            u.ellipsize = TextUtils.TruncateAt.END
+            u.setTextColor(accent)
+            col.addView(u)
+            row.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
+            fun act(glyph: String, size: Float, run: () -> Unit) {
+                val b = TextView(this)
+                b.text = glyph
+                b.textSize = size
+                b.gravity = Gravity.CENTER
+                b.setTextColor(fg)
+                b.setBackgroundResource(o.resourceId)
+                b.setOnClickListener { run() }
+                row.addView(b, LinearLayout.LayoutParams(dp(40), dp(40)))
+            }
+            act("↗", 19f) { closePanel(); shareText(t.url) }
+            act("❐", 18f) { copy(t.url); toast("Đã sao chép liên kết"); closePanel() }
+            act("✎", 18f) {
+                hideSuggest()
+                quiet = true
+                urlBar.setText(t.url)
+                quiet = false
+                urlBar.setSelection(urlBar.text.length)
+            }
+            suggestBox.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+        }
+
+        // ---- lưới lối tắt
+        val items = dials().take(8)
+        val cols = 4
+        var i = 0
+        while (i < items.size) {
+            val line = LinearLayout(this)
+            line.orientation = LinearLayout.HORIZONTAL
+            for (c in 0 until cols) {
+                val cell = LinearLayout(this)
+                cell.orientation = LinearLayout.VERTICAL
+                cell.gravity = Gravity.CENTER_HORIZONTAL
+                cell.setPadding(dp(2), dp(10), dp(2), 0)
+                if (i + c < items.size) {
+                    val dl = items[i + c]
+                    val bubble: View
+                    if (dl.third.contains("soitrangstore.netlify.app")) {
+                        val iv = ImageView(this)
+                        iv.setImageBitmap(BitmapFactory.decodeResource(resources, R.raw.siso_store))
+                        iv.scaleType = ImageView.ScaleType.CENTER_CROP
+                        iv.clipToOutline = true
+                        iv.outlineProvider = object : android.view.ViewOutlineProvider() {
+                            override fun getOutline(v: View, ol: android.graphics.Outline) { ol.setOval(0, 0, v.width, v.height) }
+                        }
+                        bubble = iv
+                    } else {
+                        val tv = TextView(this)
+                        tv.text = dl.first
+                        tv.gravity = Gravity.CENTER
+                        tv.textSize = 20f
+                        tv.setTextColor(accent)
+                        tv.background = round(tileBg, 26)
+                        bubble = tv
+                    }
+                    cell.addView(bubble, LinearLayout.LayoutParams(dp(52), dp(52)))
+                    val nm = TextView(this)
+                    nm.text = dl.second
+                    nm.textSize = 12f
+                    nm.gravity = Gravity.CENTER
+                    nm.maxLines = 1
+                    nm.ellipsize = TextUtils.TruncateAt.END
+                    nm.setTextColor(sub)
+                    val nlp = LinearLayout.LayoutParams(MATCH, WRAP)
+                    nlp.topMargin = dp(5)
+                    cell.addView(nm, nlp)
+                    cell.setOnClickListener { closePanel(); loadInput(dl.third) }
+                }
+                line.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
+            }
+            suggestBox.addView(line, LinearLayout.LayoutParams(MATCH, WRAP))
+            i += cols
+        }
+        suggestBox.visibility = View.VISIBLE
+    }
+
     private fun renderSuggest(q: String, local: List<Sug>, remote: List<String>) {
         val items = ArrayList<Sug>(local)
         val lower = items.map { it.text.lowercase() }.toSet()
@@ -1312,7 +1517,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             row.gravity = Gravity.CENTER_VERTICAL
             row.setBackgroundResource(o.resourceId)
             val ic = TextView(this)
-            ic.text = when (sg.kind) { 1 -> "🕘"; 2 -> "★"; else -> "🔍" }
+            ic.text = when (sg.kind) { 1 -> "↺"; 2 -> "★"; else -> "⌕" }
             ic.textSize = 15f
             ic.gravity = Gravity.CENTER
             ic.setTextColor(accentColor())
@@ -1366,7 +1571,8 @@ document.documentElement.appendChild(b);setInterval(upd,500);
 
     private fun loadHome(t: Tab) {
         val bg = File(filesDir, "bg.jpg").exists()
-        val html = HomePage.html(isDark(), bg, System.currentTimeMillis(), ENGINES[prefs.getInt("engine", 0)].first, dials())
+        val html = HomePage.html(isDark(), bg, System.currentTimeMillis(), ENGINES[prefs.getInt("engine", 0)].first, dials(),
+            prefs.getBoolean("news", true), String.format("#%06X", accentColor() and 0xFFFFFF))
         t.web.loadDataWithBaseURL(HOME, html, "text/html", "utf-8", HOME)
         t.url = HOME
         if (t === cur) setUrlText("")
@@ -1662,22 +1868,35 @@ document.documentElement.appendChild(b);setInterval(upd,500);
 
     private class MenuTile(val glyph: String, val label: String, val on: Boolean, val act: () -> Unit)
 
-    private fun showMenu() {
+    private fun showMenu(animate: Boolean = true) {
         val t = cur ?: return
         val d = isDark()
         val fg = if (d) 0xFFE8ECF5.toInt() else 0xFF1B2030.toInt()
         val sub = (fg and 0x00FFFFFF) or 0x99000000.toInt()
         val accent = accentColor()
         val cardBg = if (d) 0xFF1E2640.toInt() else 0xFFF1EFFB.toInt()
-        val dlg = android.app.Dialog(this)
+        val dlg = object : android.app.Dialog(this) {
+            var panel: View? = null
+            var closing = false
+            /** Đóng ngay, không có hiệu ứng. */
+            fun dismissNow() { closing = true; super.dismiss() }
+            /** Bảng tự trượt về mép phải rồi mới đóng, dù bấm ra ngoài, bấm Quay lại hay chọn một mục. */
+            override fun dismiss() {
+                if (closing) return
+                val v = panel
+                if (v == null || !isShowing || v.width == 0) { dismissNow(); return }
+                closing = true
+                v.animate().translationX(v.width.toFloat()).setDuration(170).withEndAction { super.dismiss() }.start()
+            }
+        }
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
-        box.setPadding(dp(12), dp(14), dp(12), dp(8))
+        box.setPadding(dp(18), dp(14), dp(10), dp(8))
         val r = dp(22).toFloat()
         val bg = GradientDrawable()
         bg.setColor(if (d) 0xFF151B2D.toInt() else 0xFFFFFFFF.toInt())
-        bg.cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        bg.cornerRadii = floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
         box.background = bg
         val body = LinearLayout(this)
         body.orientation = LinearLayout.VERTICAL
@@ -1701,8 +1920,8 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         head.setPadding(dp(14), dp(12), dp(8), dp(12))
         head.background = rounded(cardBg, 20)
         val av = ImageView(this)
-        av.setImageResource(R.mipmap.ic_launcher)
-        av.scaleType = ImageView.ScaleType.CENTER_CROP
+        av.setImageDrawable(DefaultAvatar(d))
+        av.scaleType = ImageView.ScaleType.FIT_XY
         av.clipToOutline = true
         av.outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(v: View, o: android.graphics.Outline) { o.setOval(0, 0, v.width, v.height) }
@@ -1716,7 +1935,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         nm.textSize = 17f
         nm.typeface = android.graphics.Typeface.DEFAULT_BOLD
         nm.setTextColor(fg)
-        nm.maxLines = 1
+        nm.maxLines = 2
         nm.ellipsize = TextUtils.TruncateAt.END
         nm.setOnClickListener { go { renameProfile() } }
         who.addView(nm)
@@ -1737,17 +1956,17 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         gchip.setOnClickListener { go { googleAccount() } }
         av.setOnClickListener { go { googleAccount() } }
         val chips = LinearLayout(this)
-        chips.orientation = LinearLayout.HORIZONTAL
+        chips.orientation = LinearLayout.VERTICAL
         chips.addView(chip)
         val glp = LinearLayout.LayoutParams(WRAP, WRAP)
-        glp.leftMargin = dp(6)
+        glp.topMargin = dp(6)
         chips.addView(gchip, glp)
         val clp = LinearLayout.LayoutParams(WRAP, WRAP)
         clp.topMargin = dp(6)
         who.addView(chips, clp)
         head.addView(who, LinearLayout.LayoutParams(0, WRAP, 1f))
         val gear = TextView(this)
-        gear.text = "⚙"
+        gear.text = "⋮"
         gear.textSize = 22f
         gear.gravity = Gravity.CENTER
         gear.setTextColor(fg)
@@ -1757,7 +1976,9 @@ document.documentElement.appendChild(b);setInterval(upd,500);
 
         // ---- nút bật/tắt nhanh
         val quick = LinearLayout(this)
-        quick.orientation = LinearLayout.HORIZONTAL
+        quick.orientation = LinearLayout.VERTICAL
+        var qRow: LinearLayout? = null
+        var qN = 0
         fun q(glyph: String, name: String, on: Boolean, state: String, reopen: Boolean, act: () -> Unit) {
             val c = LinearLayout(this)
             c.orientation = LinearLayout.VERTICAL
@@ -1788,8 +2009,14 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             s.gravity = Gravity.CENTER
             s.setTextColor(sub)
             c.addView(s)
-            c.setOnClickListener { dlg.dismiss(); act(); if (reopen) showMenu() }
-            quick.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f))
+            c.setOnClickListener { if (reopen) { dlg.dismissNow(); act(); showMenu(false) } else { dlg.dismiss(); act() } }
+            if (qN % 3 == 0) {
+                qRow = LinearLayout(this)
+                qRow!!.orientation = LinearLayout.HORIZONTAL
+                quick.addView(qRow, LinearLayout.LayoutParams(MATCH, WRAP))
+            }
+            qRow!!.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f))
+            qN++
         }
         fun onOff(b: Boolean) = if (b) "Bật" else "Tắt"
         val proxyOn = prefs.getBoolean("proxyOn", false)
@@ -1821,21 +2048,22 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                     val c = LinearLayout(this)
                     c.orientation = LinearLayout.HORIZONTAL
                     c.gravity = Gravity.CENTER_VERTICAL
-                    c.setPadding(dp(14), dp(16), dp(14), dp(16))
-                    c.background = rounded(cardBg, 18)
+                    c.setPadding(dp(10), dp(12), dp(8), dp(12))
+                    c.background = rounded(cardBg, 16)
                     val g = TextView(this)
                     g.text = tile.glyph
-                    g.textSize = 18f
+                    g.textSize = 17f
                     g.setTextColor(accent)
                     g.gravity = Gravity.CENTER
-                    c.addView(g, LinearLayout.LayoutParams(dp(28), WRAP))
+                    c.addView(g, LinearLayout.LayoutParams(dp(22), WRAP))
                     val l = TextView(this)
                     l.text = tile.label
-                    l.textSize = 15f
+                    l.maxLines = 2
+                    l.textSize = 13f
                     l.typeface = android.graphics.Typeface.DEFAULT_BOLD
                     l.setTextColor(fg)
                     val llp = LinearLayout.LayoutParams(0, WRAP, 1f)
-                    llp.leftMargin = dp(8)
+                    llp.leftMargin = dp(6)
                     c.addView(l, llp)
                     c.setOnClickListener { go { tile.act() } }
                     val lp = LinearLayout.LayoutParams(0, WRAP, 1f)
@@ -1854,7 +2082,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("↺", "Lịch sử", false) { showList(history, "Lịch sử") },
             MenuTile("☰", "Danh sách đọc", false) { showList(readingList, "Danh sách đọc (giữ để xóa)") },
             MenuTile("◆", "SISO Store", false) { newTab(STORE_URL, false) },
-            MenuTile("✈", "Trang ngoại tuyến", false) { showOffline() }
+            MenuTile("⇩", "Trang ngoại tuyến", false) { showOffline() }
         ))
 
         // ---- hàng cài đặt nhanh
@@ -1915,10 +2143,10 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("♪", "Đọc to", false) { toggleSpeak(t) },
             MenuTile("▭", "Bản máy tính", t.desktop) { toggleDesktop(t) },
             MenuTile("PDF", "Lưu PDF", false) { savePdf(t) },
-            MenuTile("✈", "Lưu ngoại tuyến", false) { savePageOffline(t) },
+            MenuTile("⇩", "Lưu ngoại tuyến", false) { savePageOffline(t) },
             MenuTile("↩", "Mở lại tab", false) { reopenTab() },
             MenuTile("▣", "Chế độ game", gameMode) { toggleGameMode() },
-            MenuTile("🎮", "Phím ảo", padOn) { togglePad() },
+            MenuTile("▦", "Phím ảo", padOn) { togglePad() },
             MenuTile("▷", "Video nổi", false) { floatVideo() },
             MenuTile("⊠", "Ẩn QC thủ công", false) { startAdPicker() },
             MenuTile("⊕", "Đọc sau", false) {
@@ -1933,7 +2161,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         tl.typeface = android.graphics.Typeface.DEFAULT_BOLD
         tl.setPadding(dp(8), dp(14), 0, dp(2))
         body.addView(tl)
-        tools.chunked(4).forEach { rowTiles ->
+        tools.chunked(3).forEach { rowTiles ->
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
             rowTiles.forEach { tile ->
@@ -1963,7 +2191,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 cell.setOnClickListener { go { tile.act() } }
                 row.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
             }
-            repeat(4 - rowTiles.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
+            repeat(3 - rowTiles.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
             body.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
         }
 
@@ -1991,11 +2219,50 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         fb("Cài đặt", true) { showSettings() }
         fb("Thoát", false) { finishAndRemoveTask() }
         box.addView(foot, LinearLayout.LayoutParams(MATCH, WRAP))
-        dlg.setContentView(box)
+        val dm = resources.displayMetrics
+        val panelW = (dm.widthPixels * prefs.getInt("menuw", 74).coerceIn(30, 100) / 100f).toInt()
+            .coerceIn(dp(220), dm.widthPixels)
+        val panelH = (dm.heightPixels * prefs.getInt("menuh", 92).coerceIn(50, 100) / 100f).toInt()
+        val frame = FrameLayout(this)
+        frame.addView(box, FrameLayout.LayoutParams(MATCH, MATCH))
+        // Tay nắm ở mép trái: kéo sang trái để rộng ra, sang phải để hẹp lại; kích thước được nhớ cho lần sau.
+        val grip = FrameLayout(this)
+        val gbar = View(this)
+        gbar.background = rounded(sub, 3)
+        grip.addView(gbar, FrameLayout.LayoutParams(dp(4), dp(44), Gravity.CENTER))
+        frame.addView(grip, FrameLayout.LayoutParams(dp(20), dp(140), Gravity.START or Gravity.CENTER_VERTICAL))
+        var curW = panelW
+        var startX = 0f
+        var startW = 0
+        grip.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = ev.rawX; startW = curW
+                    v.parent.requestDisallowInterceptTouchEvent(true)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    curW = (startW + (startX - ev.rawX)).toInt().coerceIn(dp(220), dm.widthPixels)
+                    dlg.window?.setLayout(curW, panelH)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    prefs.edit().putInt("menuw", (curW * 100f / dm.widthPixels).toInt().coerceIn(30, 100)).apply()
+                    true
+                }
+                else -> false
+            }
+        }
+        dlg.setContentView(frame)
         dlg.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setGravity(Gravity.BOTTOM)
-            setLayout(MATCH, (resources.displayMetrics.heightPixels * 0.9).toInt())
+            setGravity(Gravity.END or Gravity.BOTTOM)
+            setLayout(panelW, panelH)
+        }
+        dlg.panel = frame
+        if (animate) {
+            frame.translationX = panelW.toFloat()
+            dlg.setOnShowListener { frame.animate().translationX(0f).setDuration(180).start() }
         }
         dlg.show()
     }
@@ -2367,6 +2634,41 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             .show()
     }
 
+    private fun pickMenuSize() {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(24), dp(16), dp(24), dp(8))
+        fun bar(title: String, key: String, min: Int, def: Int) {
+            val label = TextView(this)
+            label.textSize = 15f
+            val sb = SeekBar(this)
+            sb.max = 100 - min
+            val v0 = prefs.getInt(key, def).coerceIn(min, 100)
+            sb.progress = v0 - min
+            label.text = "$title: $v0%"
+            sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(b: SeekBar, p: Int, fromUser: Boolean) {
+                    label.text = "$title: ${p + min}%"
+                    if (fromUser) prefs.edit().putInt(key, p + min).apply()
+                }
+                override fun onStartTrackingTouch(b: SeekBar) {}
+                override fun onStopTrackingTouch(b: SeekBar) {}
+            })
+            val lp = LinearLayout.LayoutParams(MATCH, WRAP)
+            lp.topMargin = dp(10)
+            box.addView(label, lp)
+            box.addView(sb, LinearLayout.LayoutParams(MATCH, WRAP))
+        }
+        bar("Chiều rộng", "menuw", 50, 74)
+        bar("Chiều cao", "menuh", 60, 92)
+        AlertDialog.Builder(this).setTitle("Kích thước menu")
+            .setView(box)
+            .setPositiveButton("Xong", null)
+            .setNeutralButton("Mặc định") { _, _ -> prefs.edit().remove("menuw").remove("menuh").apply() }
+            .setOnDismissListener { refreshSettings() }
+            .show()
+    }
+
     private fun pickAddrPos() {
         AlertDialog.Builder(this).setTitle("Thanh địa chỉ")
             .setSingleChoiceItems(arrayOf("Trên cùng", "Dưới cùng"), prefs.getInt("addrpos", 0)) { dl, i ->
@@ -2561,10 +2863,12 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             switchRow("Hiển thị thanh tab", null, "showtabs", true) { layoutBars() }
             row("Vị trí thanh tab", "Hoặc giữ vào thanh tab rồi kéo tới cạnh bất kỳ", value(TAB_POS[prefs.getInt("tabpos", 0)])) { pickTabPos() }
             row("Độ dày thanh tab", "Kéo thanh trượt để tăng hoặc giảm", value("${prefs.getInt("tabthick", 100)}%")) { pickTabThick() }
+            row("Kích thước menu", "Hoặc kéo tay nắm ở mép trái của menu", value("${prefs.getInt("menuw", 74)}% x ${prefs.getInt("menuh", 92)}%")) { pickMenuSize() }
             row("Thanh địa chỉ", null, value(if (prefs.getInt("addrpos", 0) == 1) "Dưới cùng" else "Trên cùng")) { pickAddrPos() }
             switchRow("Ẩn thanh công cụ khi kéo", "Cuộn xuống để ẩn thanh tab và thanh địa chỉ", "hidebars", false) { setBarsHidden(false) }
             section("Nội dung")
             switchRow("Tự động chuyển trang", "Tự dịch trang nước ngoài sang tiếng Việt (mặc định tắt)", "autotr", false) { }
+            switchRow("Tin tức ở trang bắt đầu", "Hiện tin từ VnExpress (RSS) dưới các lối tắt. Mở trang bắt đầu sẽ tải tin từ vnexpress.net", "news", true) { tabs.filter { it.url.startsWith(HOME) }.forEach { loadHome(it) } }
         } else {
         section("Chung")
         row("SISO Store", "Mở kho ứng dụng của Siso", null) { dismissSettings(); newTab(STORE_URL, false) }
@@ -2595,6 +2899,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         row("Xóa dữ liệu duyệt web", "Cookie, bộ nhớ đệm và lịch sử", null) { confirmClear() }
         section("Nội dung")
         switchRow("Tự động chuyển trang", "Tự dịch trang nước ngoài sang tiếng Việt (mặc định tắt)", "autotr", false) { }
+            switchRow("Tin tức ở trang bắt đầu", "Hiện tin từ VnExpress (RSS) dưới các lối tắt. Mở trang bắt đầu sẽ tải tin từ vnexpress.net", "news", true) { tabs.filter { it.url.startsWith(HOME) }.forEach { loadHome(it) } }
         switchRow("Tiết kiệm dữ liệu", "Không tải ảnh trên trang", "noimg", false) { v ->
             tabs.forEach { t -> t.web.settings.blockNetworkImage = v }
             cur?.web?.reload()
@@ -2847,4 +3152,31 @@ private class CropDrawable(private val bmp: Bitmap) : android.graphics.drawable.
     override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
+}
+
+/** Avatar mặc định kiểu Facebook: nền xám nhạt, một hình tròn làm đầu, một hình cầu lớn phía dưới làm thân. */
+private class DefaultAvatar(dark: Boolean) : android.graphics.drawable.Drawable() {
+    private val bgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (dark) 0xFF3A4260.toInt() else 0xFFCDD1DC.toInt()
+    }
+    private val fgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (dark) 0xFF8F99BC.toInt() else 0xFFFFFFFF.toInt()
+    }
+
+    override fun draw(c: android.graphics.Canvas) {
+        val w = bounds.width().toFloat()
+        val h = bounds.height().toFloat()
+        val l = bounds.left.toFloat()
+        val t = bounds.top.toFloat()
+        c.drawRect(l, t, l + w, t + h, bgPaint)
+        // đầu: hình tròn
+        c.drawCircle(l + w * 0.5f, t + h * 0.36f, w * 0.18f, fgPaint)
+        // thân: hình cầu lớn, phần dưới bị cắt bởi khung tròn của avatar
+        c.drawCircle(l + w * 0.5f, t + h * 1.02f, w * 0.40f, fgPaint)
+    }
+
+    override fun setAlpha(alpha: Int) { bgPaint.alpha = alpha; fgPaint.alpha = alpha }
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) { bgPaint.colorFilter = cf; fgPaint.colorFilter = cf }
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
 }
