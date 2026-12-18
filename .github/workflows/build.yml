@@ -1,0 +1,32 @@
+name: Build APK
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.7
+      - run: gradle assembleDebug --no-daemon
+      - run: cp app/build/outputs/apk/debug/app-debug.apk SisoBrowser.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SisoBrowser-apk
+          path: SisoBrowser.apk
+          if-no-files-found: error
+      # Đẩy tag dạng v1.3.0 thì APK được đính kèm vào mục Releases để tải thẳng.
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          files: SisoBrowser.apk

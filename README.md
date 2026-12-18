@@ -1,1 +1,37 @@
-# SisoBrowser
+# Siso Browser
+
+Trình duyệt Android (Kotlin + WebView). Tính năng: tab, tab ẩn danh, tối/sáng, ép web nền tối,
+chế độ máy tính, hình nền trang chủ, chặn quảng cáo, dịch trang (tự động hoặc thủ công),
+tải video/ảnh, video nổi (PiP), proxy/VPN, dấu trang, lịch sử, tìm trong trang, cỡ chữ,
+tiết kiệm dữ liệu, chọn công cụ tìm kiếm, đặt làm trình duyệt mặc định.
+
+Mới thêm: chế độ đọc, đọc to trang (TTS), lưu trang thành PDF, mở lại tab vừa đóng,
+giữ màn hình sáng, chế độ game (toàn màn hình + khóa xoay), ẩn banner cookie, đếm số quảng cáo/theo dõi đã chặn.
+
+## Build
+- **GitHub Actions**: đẩy repo lên GitHub, vào tab Actions → "Build APK" → tải `SisoBrowser.apk` ở mục Artifacts.
+  Đẩy thêm tag `v1.3.0` (hoặc tạo release) thì APK được đính kèm vào mục Releases.
+- Mọi bản build dùng chung một khoá ký (`app/siso.keystore`) nên cài đè lên bản cũ được, không cần gỡ.
+- **Android Studio**: Open thư mục này → Run.
+
+## Bản 1.1
+- Menu ⋮ mới kiểu Opera: thẻ hồ sơ (đổi tên), nút nhanh VPN / Tiết kiệm / Chặn QC / Chế độ tối / Tự chuyển trang,
+  Dấu trang, Tải xuống, Lịch sử, Trang ngoại tuyến, Hình thức, Đồng bộ và sao lưu, Mật khẩu, Thẻ, Địa chỉ.
+- "Tự động chuyển trang" (tự dịch trang nước ngoài sang tiếng Việt): bật/tắt trong menu hoặc Cài đặt, mặc định TẮT.
+- Giao diện mặc định là SÁNG.
+- Trang ngoại tuyến: lưu trang thành tệp .mht để xem khi không có mạng.
+- Sao lưu / khôi phục dấu trang, lịch sử, lối tắt ra tệp JSON trong Tải xuống/SisoBrowser.
+
+## Bản 1.2
+- Màn **Hình thức** (Cài đặt → Hình thức, hoặc menu ⋮ → Hình thức): chủ đề Theo hệ thống / Sáng / Tối (mặc định Sáng),
+  9 màu nhấn, hình nền, cỡ chữ, chế độ ban đêm (lọc ánh sáng xanh), buộc web tối, hiển thị thanh tab,
+  vị trí thanh tab, vị trí thanh địa chỉ (trên/dưới), ẩn thanh công cụ khi cuộn, tự động chuyển trang (mặc định tắt).
+- **Thanh tab kéo thả**: giữ vào thanh tab rồi kéo tới cạnh trên / dưới / trái / phải màn hình, thả tay là đổi chỗ.
+
+## Bản 1.3
+- **Chặn theo dõi**: chặn tên miền phân tích/theo dõi và xoá tham số theo dõi (utm, fbclid, gclid…) khỏi liên kết;
+  ô nhanh "Theo dõi" trong menu ⋮; tuỳ chọn chặn cookie bên thứ ba (mặc định tắt).
+- **Độ dày thanh tab** chỉnh được (Cài đặt → Hình thức → Bố trí), 60%–180%.
+- Sửa lỗi kéo thanh tab bị đứt giữa chừng khi vuốt.
+- **Ảnh nền cho thanh công cụ** (Cài đặt → Hình thức → Dùng ảnh nền cho thanh công cụ): dùng ảnh đã chọn ở mục Hình nền
+  làm nền sau thanh tab và thanh địa chỉ.

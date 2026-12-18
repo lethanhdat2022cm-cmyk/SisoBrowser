@@ -1,0 +1,2210 @@
+package com.siso.browser
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.DownloadManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.res.ColorStateList
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.Settings
+import android.text.TextUtils
+import android.speech.tts.TextToSpeech
+import android.text.InputType
+import android.util.Patterns
+import android.util.Rational
+import android.util.TypedValue
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.view.View
+import android.view.Window
+import android.view.WindowManager
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.webkit.*
+import android.widget.*
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import androidx.webkit.ProfileStore
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileInputStream
+import java.util.Locale
+
+class MainActivity : AppCompatActivity() {
+
+    companion object {
+        const val HOME = "https://siso.home/"
+        const val PROFILE_DEFAULT = "Sói Trắng [Studio]"
+        val TAB_POS = arrayOf("Trên cùng", "Dưới cùng", "Bên trái", "Bên phải")
+        val ACCENTS = intArrayOf(0, 0xFF6E5BFF.toInt(), 0xFFE8710A.toInt(), 0xFFB744B8.toInt(), 0xFF3D9DB8.toInt(),
+            0xFF2F6FE0.toInt(), 0xFFD64545.toInt(), 0xFF2A8A57.toInt(), 0xFF6F7F94.toInt())
+        const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+        const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        val ENGINES = listOf(
+            "Google" to "https://www.google.com/search?q=",
+            "Bing" to "https://www.bing.com/search?q=",
+            "DuckDuckGo" to "https://duckduckgo.com/?q=",
+            "Cốc Cốc" to "https://coccoc.com/search?query="
+        )
+
+        const val SCAN_JS = """(function(){var r=[],seen={};function add(u,t){if(!u||u.indexOf('http')!==0||seen[u])return;seen[u]=1;r.push({u:u,t:t});}
+document.querySelectorAll('video').forEach(function(v){add(v.currentSrc||v.src,'v');v.querySelectorAll('source').forEach(function(s){add(s.src,'v')});});
+document.querySelectorAll('audio').forEach(function(v){add(v.currentSrc||v.src,'v')});
+document.querySelectorAll('img').forEach(function(i){if((i.naturalWidth||0)>=200&&(i.naturalHeight||0)>=150)add(i.currentSrc||i.src,'i')});
+document.querySelectorAll('meta[property="og:image"],meta[property="og:video"]').forEach(function(m){add(m.content,m.getAttribute('property')==='og:video'?'v':'i')});
+return JSON.stringify(r);})()"""
+
+        const val DEFAULT_DIALS = "Y\tYouTube\thttps://www.youtube.com\nF\tFacebook\thttps://www.facebook.com\nG\tGoogle\thttps://www.google.com\nW\tWikipedia\thttps://vi.wikipedia.org\nT\tTikTok\thttps://www.tiktok.com\nH\tGitHub\thttps://github.com\nD\tDịch\thttps://translate.google.com\nB\tBản đồ\thttps://www.google.com/maps"
+
+        const val READER_JS = """(function(){var o=document.getElementById('__sisoR');if(o){o.remove();return;}
+var a=document.querySelector('article')||document.querySelector('main')||document.body;
+var d=document.createElement('div');d.id='__sisoR';
+d.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483646;overflow:auto;background:#fbf8f1;color:#222;padding:20px 18px 60px;font:18px/1.7 Georgia,serif';
+var w=document.createElement('div');w.style.cssText='max-width:680px;margin:0 auto';
+var h=document.createElement('h1');h.textContent=document.title;h.style.cssText='font-size:24px;line-height:1.3;margin:0 0 16px';w.appendChild(h);
+a.querySelectorAll('h2,h3,p').forEach(function(e){var t=e.textContent.trim();if(t.length<2)return;var n=document.createElement(e.tagName==='P'?'p':'h3');n.textContent=t;n.style.margin='0 0 14px';w.appendChild(n);});
+d.appendChild(w);document.documentElement.appendChild(d);})();"""
+
+        const val PIP_JS = """(function(){
+if(window.__sisoPip)return;window.__sisoPip=1;
+var b=document.createElement('div');b.textContent='\u29C9';
+b.style.cssText='position:fixed;z-index:2147483647;width:38px;height:38px;border-radius:19px;background:rgba(0,0,0,.65);color:#fff;font:22px/38px sans-serif;text-align:center;display:none;box-shadow:0 0 6px rgba(0,0,0,.5)';
+var cur=null;
+function best(){var bv=null,ba=0;document.querySelectorAll('video').forEach(function(v){var r=v.getBoundingClientRect();var w=Math.min(r.right,innerWidth)-Math.max(r.left,0);var h=Math.min(r.bottom,innerHeight)-Math.max(r.top,0);if(w>150&&h>90&&w*h>ba){ba=w*h;bv=v;}});return bv;}
+function upd(){cur=best();if(!cur){b.style.display='none';return;}var r=cur.getBoundingClientRect();b.style.display='block';b.style.left=Math.max(0,Math.min(innerWidth-46,r.right-46))+'px';b.style.top=Math.max(0,r.top+8)+'px';}
+b.addEventListener('click',function(e){e.stopPropagation();e.preventDefault();if(!cur)return;try{Siso.pip();}catch(x){}var f=cur.requestFullscreen||cur.webkitRequestFullscreen||cur.webkitEnterFullscreen;if(f)f.call(cur);},true);
+document.documentElement.appendChild(b);setInterval(upd,500);
+})();"""
+    }
+
+    inner class Tab(val incognito: Boolean) {
+        lateinit var web: WebView
+        lateinit var holder: SwipeRefreshLayout
+        var title = "Tab mới"
+        var url = HOME
+        var desktop = false
+        var lastAutoTr = ""
+        val media = LinkedHashMap<String, String>()
+        var thumb: Bitmap? = null
+    }
+
+    private inner class Bridge {
+        @JavascriptInterface
+        fun pip() { pipPending = true }
+    }
+
+    private lateinit var prefs: SharedPreferences
+    private lateinit var bookmarks: Store
+    private lateinit var history: Store
+    private lateinit var offline: Store
+    private lateinit var root: LinearLayout
+    private lateinit var topBar: LinearLayout
+    private lateinit var tabBar: LinearLayout
+    private lateinit var tabRow: LinearLayout
+    private lateinit var bottomBar: LinearLayout
+    private lateinit var urlBar: EditText
+    private lateinit var progress: ProgressBar
+    private lateinit var content: FrameLayout
+    private lateinit var tabsBtn: TextView
+    private lateinit var plusBtn: TextView
+    private lateinit var topDock: LinearLayout
+    private lateinit var bottomDock: LinearLayout
+    private lateinit var leftDock: LinearLayout
+    private lateinit var rightDock: LinearLayout
+    private lateinit var nightOverlay: View
+    private var dragOverlay: FrameLayout? = null
+    private val dragZones = arrayOfNulls<View>(4)
+    private var dragging = false
+    private var dragTarget = 0
+    private var settingsPage = 0
+    @Volatile private var lastBarToggle = 0L
+    private lateinit var fab: TextView
+    private val iconViews = mutableListOf<TextView>()
+    private val tabs = mutableListOf<Tab>()
+    private var cur: Tab? = null
+    private var mobileUa = ""
+    private var customView: View? = null
+    private var customCb: WebChromeClient.CustomViewCallback? = null
+    private var fullscreen: FrameLayout? = null
+    @Volatile private var pipPending = false
+    private var fileCb: ValueCallback<Array<Uri>>? = null
+    private var tts: TextToSpeech? = null
+    private var speaking = false
+    private var gameMode = false
+    private var switcher: FrameLayout? = null
+    private var settingsView: FrameLayout? = null
+    private var switcherPrivate = false
+    private val closedTabs = ArrayDeque<String>()
+    @Volatile private var blockedCount = 0
+
+    private val chooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        fileCb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data))
+        fileCb = null
+    }
+    private val pickBg = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) saveBg(uri)
+    }
+    private val pickBackup = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) importBackup(uri)
+    }
+
+    // ---------------------------------------------------------------- lifecycle
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        prefs = getSharedPreferences("siso", MODE_PRIVATE)
+        AppCompatDelegate.setDefaultNightMode(nightMode(prefs.getInt("night", 1)))
+        super.onCreate(savedInstanceState)
+        bookmarks = Store(this, "bookmarks")
+        history = Store(this, "history")
+        offline = Store(this, "offline")
+        buildUi()
+        applyNightFilter()
+        applyProxy()
+        applyKeepOn(prefs.getBoolean("keepon", false))
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { onBack() }
+        })
+        if (Build.VERSION.SDK_INT <= 28) requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
+        newTab(intent?.data?.toString() ?: HOME, false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.data?.let { newTab(it.toString(), false) }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyTheme()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (customView != null) enterPip()
+    }
+
+    override fun onDestroy() {
+        tabs.forEach { try { it.web.destroy() } catch (e: Exception) { } }
+        tts?.shutdown()
+        super.onDestroy()
+    }
+
+    private fun nightMode(v: Int) = when (v) {
+        1 -> AppCompatDelegate.MODE_NIGHT_NO
+        2 -> AppCompatDelegate.MODE_NIGHT_YES
+        else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+    }
+
+    private fun isDark() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    // ---------------------------------------------------------------- UI
+
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    /** Độ dày thanh tab do người dùng chỉnh (60%–180%, mặc định 100%). */
+    private fun tabScale() = prefs.getInt("tabthick", 100).coerceIn(60, 180) / 100f
+    private fun th(n: Int) = (dp(n) * tabScale()).toInt()
+    private fun thText(sz: Float) = sz * tabScale().coerceIn(0.85f, 1.3f)
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+
+    private fun iconBtn(label: String, size: Float = 20f, click: () -> Unit): TextView {
+        val tv = TextView(this)
+        tv.text = label
+        tv.textSize = size
+        tv.gravity = Gravity.CENTER
+        val o = TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, o, true)
+        tv.setBackgroundResource(o.resourceId)
+        tv.setOnClickListener { click() }
+        iconViews.add(tv)
+        return tv
+    }
+
+    private fun buildUi() {
+        root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+
+        topBar = LinearLayout(this)
+        topBar.orientation = LinearLayout.HORIZONTAL
+        topBar.gravity = Gravity.CENTER_VERTICAL
+        topBar.setPadding(dp(8), dp(6), dp(4), dp(6))
+
+        urlBar = EditText(this)
+        urlBar.hint = "Tìm kiếm hoặc nhập địa chỉ"
+        urlBar.setSingleLine(true)
+        urlBar.textSize = 15f
+        urlBar.imeOptions = EditorInfo.IME_ACTION_GO
+        urlBar.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        urlBar.setSelectAllOnFocus(true)
+        urlBar.setPadding(dp(16), 0, dp(16), 0)
+        urlBar.setOnEditorActionListener { _, id, ev ->
+            if (id == EditorInfo.IME_ACTION_GO || (ev != null && ev.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                loadInput(urlBar.text.toString())
+                hideKeyboard()
+                urlBar.clearFocus()
+                true
+            } else false
+        }
+        topBar.addView(iconBtn("←") { cur?.web?.let { if (it.canGoBack()) it.goBack() } }, LinearLayout.LayoutParams(dp(38), dp(44)))
+        topBar.addView(iconBtn("→") { cur?.web?.let { if (it.canGoForward()) it.goForward() } }, LinearLayout.LayoutParams(dp(38), dp(44)))
+        topBar.addView(iconBtn("⌂") { cur?.let { loadHome(it) } }, LinearLayout.LayoutParams(dp(38), dp(44)))
+        topBar.addView(urlBar, LinearLayout.LayoutParams(0, dp(42), 1f))
+        tabsBtn = iconBtn("1", 13f) { showTabs() }
+        tabsBtn.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        val tlp = LinearLayout.LayoutParams(dp(26), dp(26))
+        tlp.setMargins(dp(8), 0, dp(8), 0)
+        topBar.addView(tabsBtn, tlp)
+        topBar.addView(iconBtn("⋮", 24f) { showMenu() }, LinearLayout.LayoutParams(dp(34), dp(44)))
+
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        progress.isIndeterminate = false
+        progress.max = 100
+        progress.visibility = View.GONE
+
+        content = FrameLayout(this)
+        fab = TextView(this)
+        fab.text = "↓"
+        fab.textSize = 22f
+        fab.gravity = Gravity.CENTER
+        fab.visibility = View.GONE
+        fab.setOnClickListener { showMedia() }
+        val flp = FrameLayout.LayoutParams(dp(50), dp(50), Gravity.END or Gravity.BOTTOM)
+        flp.setMargins(0, 0, dp(16), dp(16))
+        content.addView(fab, flp)
+
+        bottomBar = LinearLayout(this)
+        tabBar = TabBarLayout(this)
+        tabRow = LinearLayout(this)
+        plusBtn = iconBtn("＋", 20f) { newTab(HOME, false) }
+        topDock = LinearLayout(this)
+        topDock.orientation = LinearLayout.VERTICAL
+        bottomDock = LinearLayout(this)
+        bottomDock.orientation = LinearLayout.VERTICAL
+        leftDock = LinearLayout(this)
+        rightDock = LinearLayout(this)
+        val mid = LinearLayout(this)
+        mid.orientation = LinearLayout.HORIZONTAL
+        mid.addView(leftDock, LinearLayout.LayoutParams(WRAP, MATCH))
+        mid.addView(content, LinearLayout.LayoutParams(0, MATCH, 1f))
+        mid.addView(rightDock, LinearLayout.LayoutParams(WRAP, MATCH))
+        nightOverlay = View(this)
+        nightOverlay.setBackgroundColor(0x33FF8A00)
+        nightOverlay.visibility = View.GONE
+        content.addView(nightOverlay, FrameLayout.LayoutParams(MATCH, MATCH))
+        layoutBars()
+        root.addView(topDock, LinearLayout.LayoutParams(MATCH, WRAP))
+        root.addView(progress, LinearLayout.LayoutParams(MATCH, dp(3)))
+        root.addView(mid, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        root.addView(bottomDock, LinearLayout.LayoutParams(MATCH, WRAP))
+        setContentView(root)
+        applyTheme()
+    }
+
+    private fun applyTheme() {
+        val d = isDark()
+        val bg = if (d) 0xFF0E1220.toInt() else 0xFFF2F4F8.toInt()
+        val fg = if (d) 0xFFE8ECF5.toInt() else 0xFF1B2030.toInt()
+        val field = if (d) 0xFF1B2236.toInt() else 0xFFFFFFFF.toInt()
+        val accent = accentColor()
+        val ui = uiBackground(bg)
+        if (ui != null) {
+            // Ảnh nền cho giao diện: nền nằm ở root, các thanh để trong suốt cho ảnh lộ ra.
+            root.background = ui
+            topBar.setBackgroundColor(Color.TRANSPARENT)
+            tabBar.setBackgroundColor(Color.TRANSPARENT)
+            bottomBar.setBackgroundColor(Color.TRANSPARENT)
+        } else {
+            root.setBackgroundColor(bg)
+            topBar.setBackgroundColor(bg)
+            tabBar.setBackgroundColor(bg)
+            bottomBar.setBackgroundColor(bg)
+        }
+        urlBar.setTextColor(fg)
+        urlBar.setHintTextColor((fg and 0x00FFFFFF) or 0x88000000.toInt())
+        val pill = GradientDrawable()
+        pill.cornerRadius = dp(21).toFloat()
+        pill.setColor(field)
+        urlBar.background = pill
+        iconViews.forEach { it.setTextColor(fg) }
+        val box = GradientDrawable()
+        box.cornerRadius = dp(7).toFloat()
+        box.setStroke(dp(2), fg)
+        tabsBtn.background = box
+        progress.progressTintList = ColorStateList.valueOf(accent)
+        val oval = GradientDrawable()
+        oval.shape = GradientDrawable.OVAL
+        oval.setColor(accent)
+        fab.background = oval
+        fab.setTextColor(if (d) 0xFF0E1220.toInt() else Color.WHITE)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        val c = WindowInsetsControllerCompat(window, window.decorView)
+        c.isAppearanceLightStatusBars = !d
+        c.isAppearanceLightNavigationBars = !d
+        tabs.forEach { applyWebDark(it) }
+        refreshTabStrip()
+    }
+
+    private fun applyWebDark(t: Tab) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(t.web.settings, isDark() && prefs.getBoolean("webdark", true))
+        }
+    }
+
+    private fun hideKeyboard() {
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(urlBar.windowToken, 0)
+    }
+
+    private fun display(url: String) = if (url.startsWith(HOME)) "" else if (url.startsWith("file:")) "Trang ngoại tuyến" else url
+
+    private fun updateCount() { tabsBtn.text = "${tabs.size}"; refreshTabStrip() }
+
+    private fun refreshTabStrip() {
+        if (!::tabRow.isInitialized || dragging) return
+        val vertical = prefs.getInt("tabpos", 0) >= 2
+        tabRow.removeAllViews()
+        val fg = if (isDark()) 0xFFE8ECF5.toInt() else 0xFF1B2030.toInt()
+        tabs.forEach { tb ->
+            val home = tb.url.startsWith(HOME)
+            val chip = LinearLayout(this)
+            chip.orientation = LinearLayout.HORIZONTAL
+            chip.gravity = Gravity.CENTER_VERTICAL
+            chip.setPadding(dp(10), 0, dp(2), 0)
+            val bg = GradientDrawable()
+            bg.cornerRadius = dp(10).toFloat()
+            if (tb === cur) bg.setStroke(dp(1), fg)
+            chip.background = bg
+            val label = TextView(this)
+            label.text = (if (tb.incognito) "" else if (home) "⌂ " else "") + (if (home) "Trang bắt đầu" else tb.title.ifBlank { tb.url })
+            label.setTextColor(fg)
+            label.textSize = thText(13f)
+            label.maxLines = 1
+            label.ellipsize = TextUtils.TruncateAt.END
+            if (!vertical) label.maxWidth = dp(120)
+            chip.addView(label, LinearLayout.LayoutParams(if (vertical) 0 else WRAP, WRAP, if (vertical) 1f else 0f))
+            val x = TextView(this)
+            x.text = "✕"
+            x.setTextColor(fg)
+            x.textSize = thText(13f)
+            x.gravity = Gravity.CENTER
+            x.setPadding(dp(8), 0, dp(8), 0)
+            x.setOnClickListener { closeTab(tb) }
+            chip.addView(x, LinearLayout.LayoutParams(WRAP, MATCH))
+            chip.setOnClickListener { switchTo(tb) }
+            val lp = LinearLayout.LayoutParams(if (vertical) MATCH else WRAP, th(34))
+            if (vertical) lp.setMargins(0, 0, 0, dp(4)) else lp.setMargins(0, 0, dp(4), 0)
+            tabRow.addView(chip, lp)
+        }
+    }
+    private fun updateFab() { fab.visibility = if (cur?.media?.isNotEmpty() == true) View.VISIBLE else View.GONE }
+
+    // ---------------------------------------------------------------- tabs
+
+    private fun newTab(url: String, incognito: Boolean) {
+        val t = Tab(incognito)
+        val w = WebView(this)
+        if (incognito) {
+            try {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                    ProfileStore.getInstance().getOrCreateProfile("incognito")
+                    WebViewCompat.setProfile(w, "incognito")
+                }
+            } catch (e: Exception) { }
+        }
+        t.web = w
+        setupWeb(t)
+        t.holder = SwipeRefreshLayout(this)
+        t.holder.addView(w, ViewGroup.LayoutParams(MATCH, MATCH))
+        t.holder.setOnRefreshListener { w.reload() }
+        t.holder.setOnChildScrollUpCallback { _, _ -> w.scrollY > 0 }
+        content.addView(t.holder, 0, FrameLayout.LayoutParams(MATCH, MATCH))
+        tabs.add(t)
+        switchTo(t)
+        if (url == HOME) loadHome(t) else w.loadUrl(url)
+        if (incognito) toast("Tab ẩn danh: không lưu lịch sử")
+    }
+
+    private fun switchTo(t: Tab) {
+        val old = cur
+        if (old != null && old !== t && tabs.contains(old)) capture(old)
+        cur = t
+        tabs.forEach { it.holder.visibility = if (it === t) View.VISIBLE else View.GONE }
+        urlBar.setText(display(t.url))
+        urlBar.clearFocus()
+        progress.visibility = View.GONE
+        updateCount()
+        updateFab()
+    }
+
+    private fun closeTab(t: Tab) {
+        val i = tabs.indexOf(t)
+        if (!t.incognito && t.url.startsWith("http")) closedTabs.addLast(t.url)
+        tabs.remove(t)
+        content.removeView(t.holder)
+        t.holder.removeAllViews()
+        try { t.web.stopLoading(); t.web.destroy() } catch (e: Exception) { }
+        if (t.incognito && tabs.none { it.incognito }) {
+            try {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) ProfileStore.getInstance().deleteProfile("incognito")
+            } catch (e: Exception) { }
+        }
+        if (tabs.isEmpty()) newTab(HOME, false)
+        else if (cur === t || cur == null) switchTo(tabs[minOf(i, tabs.size - 1)])
+        else updateCount()
+    }
+
+    private fun capture(t: Tab) {
+        try {
+            val w = t.web
+            if (w.width <= 0 || w.height <= 0) return
+            val bmp = Bitmap.createBitmap(w.width / 4, w.height / 4, Bitmap.Config.RGB_565)
+            val c = android.graphics.Canvas(bmp)
+            c.scale(0.25f, 0.25f)
+            w.draw(c)
+            t.thumb = bmp
+        } catch (e: Exception) { }
+    }
+
+    private fun dismissSwitcher() {
+        switcher?.let { (root.parent as ViewGroup).removeView(it) }
+        switcher = null
+    }
+
+    private fun showTabs() {
+        cur?.let { capture(it) }
+        dismissSwitcher()
+        val d = isDark()
+        val fg = if (d) 0xFFEDEBFF.toInt() else 0xFF1F1A3D.toInt()
+        val rowBg = if (d) 0x33FFFFFF else 0xB3FFFFFF.toInt()
+        val accent = accentColor()
+        val f = FrameLayout(this)
+        f.isClickable = true
+        f.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (d) intArrayOf(0xFF1B1836.toInt(), 0xFF3B3080.toInt()) else intArrayOf(0xFFE8E3FF.toInt(), 0xFFB5A8FF.toInt())
+        )
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        val list = LinearLayout(this)
+        list.orientation = LinearLayout.VERTICAL
+        list.setPadding(dp(16), dp(6), dp(16), dp(16))
+        val seg = LinearLayout(this)
+        seg.gravity = Gravity.CENTER
+        seg.setPadding(dp(8), dp(10), dp(8), dp(6))
+
+        lateinit var fill: () -> Unit
+        fun pill(label: String, priv: Boolean) {
+            val tv = TextView(this)
+            tv.text = label
+            tv.textSize = 15f
+            tv.gravity = Gravity.CENTER
+            tv.setPadding(dp(22), dp(9), dp(22), dp(9))
+            val on = switcherPrivate == priv
+            val bg = GradientDrawable()
+            bg.cornerRadius = dp(20).toFloat()
+            bg.setColor(if (on) (if (d) 0x44FFFFFF else 0xFFFFFFFF.toInt()) else 0x00000000)
+            tv.background = bg
+            tv.setTextColor(fg)
+            tv.setOnClickListener {
+                switcherPrivate = priv
+                seg.removeAllViews()
+                pill("Hoạt động", false)
+                pill("Riêng tư", true)
+                fill()
+            }
+            seg.addView(tv)
+        }
+        pill("Hoạt động", false)
+        pill("Riêng tư", true)
+
+        fill = {
+            list.removeAllViews()
+            val shown = tabs.filter { it.incognito == switcherPrivate }
+            if (shown.isEmpty()) {
+                val e = TextView(this)
+                e.text = if (switcherPrivate) "Chưa có tab riêng tư" else "Chưa có tab nào"
+                e.setTextColor(fg)
+                e.gravity = Gravity.CENTER
+                e.setPadding(0, dp(40), 0, 0)
+                list.addView(e)
+            }
+            shown.forEach { tb ->
+                val home = tb.url.startsWith(HOME)
+                val active = tb === cur
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                row.setPadding(dp(4), dp(4), dp(4), dp(4))
+                val bg = GradientDrawable()
+                bg.cornerRadius = dp(18).toFloat()
+                bg.setColor(if (active) accent else rowBg)
+                row.background = bg
+                val img = ImageView(this)
+                img.scaleType = ImageView.ScaleType.CENTER_CROP
+                val th = tb.thumb
+                if (th != null) img.setImageBitmap(th) else img.setBackgroundColor(0x33808080)
+                img.clipToOutline = true
+                val ob = GradientDrawable()
+                ob.cornerRadius = dp(14).toFloat()
+                img.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                if (th != null) img.background = ob
+                row.addView(img, LinearLayout.LayoutParams(dp(60), dp(60)))
+                val txt = LinearLayout(this)
+                txt.orientation = LinearLayout.VERTICAL
+                txt.setPadding(dp(12), 0, dp(8), 0)
+                val title = TextView(this)
+                title.text = if (home) "Trang bắt đầu" else tb.title.ifBlank { tb.url }
+                title.setTextColor(if (active) Color.WHITE else fg)
+                title.textSize = 15f
+                title.maxLines = 1
+                title.ellipsize = TextUtils.TruncateAt.END
+                val sub = TextView(this)
+                sub.text = if (home) "Tab mới" else tb.url
+                sub.setTextColor(if (active) 0xCCFFFFFF.toInt() else (fg and 0x00FFFFFF) or 0xAA000000.toInt())
+                sub.textSize = 13f
+                sub.maxLines = 1
+                sub.ellipsize = TextUtils.TruncateAt.END
+                txt.addView(title)
+                txt.addView(sub)
+                row.addView(txt, LinearLayout.LayoutParams(0, WRAP, 1f))
+                val x = TextView(this)
+                x.text = "✕"
+                x.textSize = 16f
+                x.gravity = Gravity.CENTER
+                x.setTextColor(if (active) Color.WHITE else fg)
+                x.setOnClickListener { closeTab(tb); if (switcher != null) fill() }
+                row.addView(x, LinearLayout.LayoutParams(dp(44), dp(44)))
+                row.setOnClickListener { switchTo(tb); dismissSwitcher() }
+                val lp = LinearLayout.LayoutParams(MATCH, WRAP)
+                lp.setMargins(0, 0, 0, dp(8))
+                list.addView(row, lp)
+            }
+        }
+        fill()
+
+        val sv = ScrollView(this)
+        sv.addView(list)
+        col.addView(seg, LinearLayout.LayoutParams(MATCH, WRAP))
+        col.addView(sv, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = Gravity.CENTER_VERTICAL
+        val bb = GradientDrawable()
+        bb.cornerRadius = dp(30).toFloat()
+        bb.setColor(if (d) 0x33FFFFFF else 0xCCFFFFFF.toInt())
+        bar.background = bb
+        fun bt(label: String, size: Float, click: () -> Unit): TextView {
+            val tv = TextView(this)
+            tv.text = label
+            tv.textSize = size
+            tv.gravity = Gravity.CENTER
+            tv.setTextColor(fg)
+            tv.setOnClickListener { click() }
+            bar.addView(tv, LinearLayout.LayoutParams(0, dp(52), 1f))
+            return tv
+        }
+        bt("▦", 20f) { toast("Nhóm tab sẽ có ở bản sau") }
+        bt("↺", 22f) { showList(history, "Lịch sử") }
+        val fab = TextView(this)
+        fab.text = "＋"
+        fab.textSize = 26f
+        fab.gravity = Gravity.CENTER
+        fab.setTextColor(Color.WHITE)
+        val fb = GradientDrawable()
+        fb.shape = GradientDrawable.OVAL
+        fb.setColor(accent)
+        fab.background = fb
+        fab.setOnClickListener { dismissSwitcher(); newTab(HOME, switcherPrivate) }
+        bar.addView(fab, LinearLayout.LayoutParams(dp(60), dp(60)))
+        val cnt = bt("${tabs.size}", 13f) { dismissSwitcher() }
+        val cb = GradientDrawable()
+        cb.cornerRadius = dp(7).toFloat()
+        cb.setStroke(dp(2), fg)
+        cnt.background = cb
+        (cnt.layoutParams as LinearLayout.LayoutParams).apply { width = dp(26); height = dp(26); weight = 0f; setMargins(dp(24), 0, dp(24), 0) }
+        bt("⋮", 24f) { showMenu() }
+        val blp = LinearLayout.LayoutParams(MATCH, dp(60))
+        blp.setMargins(dp(8), dp(4), dp(8), dp(10))
+        col.addView(bar, blp)
+
+        f.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+        (root.parent as ViewGroup).addView(f, ViewGroup.LayoutParams(MATCH, MATCH))
+        switcher = f
+    }
+
+    private fun onBack() {
+        if (settingsView != null) { dismissSettings(); return }
+        if (switcher != null) { dismissSwitcher(); return }
+        if (gameMode) { toggleGameMode(); return }
+        if (customView != null) { hideCustom(); return }
+        val t = cur
+        if (t != null && t.web.canGoBack()) { t.web.goBack(); return }
+        if (t != null && tabs.size > 1) { closeTab(t); return }
+        finish()
+    }
+
+    // ---------------------------------------------------------------- web setup
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupWeb(t: Tab) {
+        val w = t.web
+        val s = w.settings
+        s.javaScriptEnabled = true
+        s.domStorageEnabled = true
+        s.mediaPlaybackRequiresUserGesture = false
+        s.setSupportZoom(true)
+        s.builtInZoomControls = true
+        s.displayZoomControls = false
+        s.loadWithOverviewMode = true
+        s.useWideViewPort = true
+        s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        s.allowFileAccess = false
+        s.allowContentAccess = false
+        s.textZoom = prefs.getInt("zoom", 100)
+        s.blockNetworkImages = prefs.getBoolean("noimg", false)
+        if (t.incognito) { s.cacheMode = WebSettings.LOAD_NO_CACHE; s.saveFormData = false }
+        if (mobileUa.isEmpty()) mobileUa = s.userAgentString.replace("; wv", "").replace("Version/4.0 ", "")
+        s.userAgentString = mobileUa
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, !prefs.getBoolean("block3p", false))
+        w.addJavascriptInterface(Bridge(), "Siso")
+        applyWebDark(t)
+        w.setOnScrollChangeListener { _, _, y, _, oy ->
+            if (t === cur && prefs.getBoolean("hidebars", false) && System.currentTimeMillis() - lastBarToggle > 500) {
+                if (y - oy > 24) setBarsHidden(true) else if (oy - y > 24) setBarsHidden(false)
+            }
+        }
+
+        w.setDownloadListener { url, _, cd, mime, _ ->
+            if (url.startsWith("blob:")) toast("Không tải được liên kết blob") else download(url, cd, mime)
+        }
+
+        w.setOnLongClickListener {
+            if (t.url.startsWith(HOME)) return@setOnLongClickListener true // trang chủ: chặn bôi đen / chép chữ
+            val r = w.hitTestResult
+            val ex = r.extra
+            if (ex == null) false else when (r.type) {
+                WebView.HitTestResult.IMAGE_TYPE, WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> { showLinkMenu(ex, true); true }
+                WebView.HitTestResult.SRC_ANCHOR_TYPE -> { showLinkMenu(ex, false); true }
+                else -> false
+            }
+        }
+
+        w.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+                val u = r.url
+                if (u.host == "siso.home" && u.path == "/go") { loadInput(u.getQueryParameter("q") ?: ""); return true }
+                if (u.host == "siso.home" && u.path == "/add") { addDial(); return true }
+                if (u.host == "siso.home" && u.path == "/del") { delDial(u.getQueryParameter("i")?.toIntOrNull() ?: -1); return true }
+                val sc = u.scheme ?: return false
+                if ((sc == "http" || sc == "https") && r.isForMainFrame && r.method == "GET" && prefs.getBoolean("trackblock", true)) {
+                    val clean = TrackerBlock.clean(u.toString())
+                    if (clean != u.toString()) { blockedCount++; v.loadUrl(clean); return true }
+                }
+                if (sc == "http" || sc == "https" || sc == "about" || sc == "data" || sc == "blob" || sc == "javascript") return false
+                try {
+                    val i = if (sc == "intent") Intent.parseUri(u.toString(), Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, u)
+                    i.component = null
+                    i.selector = null
+                    startActivity(i)
+                } catch (e: Exception) { toast("Không mở được liên kết") }
+                return true
+            }
+
+            override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
+                val u = r.url
+                val host = u.host ?: return null
+                if (host == "siso.home" && u.path == "/bg") {
+                    val f = File(filesDir, "bg.jpg")
+                    if (f.exists()) return WebResourceResponse("image/jpeg", null, FileInputStream(f))
+                }
+                if (prefs.getBoolean("adblock", true) && AdBlock.blocked(host)) {
+                    blockedCount++
+                    return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                }
+                if (!r.isForMainFrame && prefs.getBoolean("trackblock", true) && TrackerBlock.blocked(host)) {
+                    blockedCount++
+                    return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                }
+                val str = u.toString()
+                val path = (u.path ?: "").lowercase()
+                val isMedia = listOf(".mp4", ".webm", ".m3u8", ".mpd", ".mp3", ".m4a", ".mkv", ".mov", ".flv").any { path.endsWith(it) } ||
+                    str.contains("videoplayback")
+                if (isMedia) runOnUiThread { t.media[str] = "v"; if (t === cur) updateFab() }
+                return null
+            }
+
+            override fun onPageStarted(v: WebView, url: String, f: Bitmap?) {
+                v.settings.allowFileAccess = url.startsWith("file:")
+                t.url = url
+                t.media.clear()
+                refreshTabStrip()
+                if (t === cur) {
+                    urlBar.setText(display(url))
+                    progress.visibility = View.VISIBLE
+                    updateFab()
+                }
+            }
+
+            override fun onPageFinished(v: WebView, url: String) {
+                t.holder.isRefreshing = false
+                t.url = url
+                t.title = v.title ?: url
+                refreshTabStrip()
+                if (prefs.getBoolean("adblock", true)) v.evaluateJavascript(AdBlock.CSS_JS, null)
+                v.evaluateJavascript(PIP_JS, null)
+                if (!t.incognito && url.startsWith("http") && !url.startsWith(HOME)) history.add(Store.Item(t.title, url))
+                if (t === cur && prefs.getBoolean("autotr", false) && url.startsWith("http") &&
+                    !(Uri.parse(url).host ?: "").endsWith(".translate.goog") && t.lastAutoTr != url
+                ) {
+                    v.evaluateJavascript("(document.documentElement.lang||'').toLowerCase()") { r ->
+                        val lang = r.trim('"')
+                        if (lang.isNotEmpty() && !lang.startsWith("vi") && t.lastAutoTr != url) {
+                            t.lastAutoTr = url
+                            translatePage(t)
+                        }
+                    }
+                }
+            }
+
+            override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
+                if (r.isForMainFrame) {
+                    val html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
+                        "<body style='font-family:sans-serif;padding:32px;text-align:center'><h2>Không mở được trang</h2>" +
+                        "<p style='opacity:.7'>${e.description}</p><p style='opacity:.5;word-break:break-all'>${r.url}</p></body></html>"
+                    v.loadDataWithBaseURL(r.url.toString(), html, "text/html", "utf-8", r.url.toString())
+                }
+            }
+        }
+
+        w.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(v: WebView, p: Int) {
+                if (t === cur) {
+                    progress.progress = p
+                    progress.visibility = if (p in 1..99) View.VISIBLE else View.GONE
+                }
+            }
+
+            override fun onReceivedTitle(v: WebView, title: String?) { if (title != null) t.title = title }
+            override fun onShowCustomView(view: View, cb: CustomViewCallback) { showCustom(view, cb) }
+            override fun onHideCustomView() { hideCustom() }
+
+            override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
+                fileCb?.onReceiveValue(null)
+                fileCb = cb
+                return try { chooser.launch(p.createIntent()); true } catch (e: Exception) { fileCb = null; false }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- fullscreen / PiP
+
+    private fun showCustom(v: View, cb: WebChromeClient.CustomViewCallback) {
+        if (customView != null) { cb.onCustomViewHidden(); return }
+        customView = v
+        customCb = cb
+        val f = FrameLayout(this)
+        f.setBackgroundColor(Color.BLACK)
+        f.addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
+        fullscreen = f
+        (window.decorView as ViewGroup).addView(f, FrameLayout.LayoutParams(MATCH, MATCH))
+        val c = WindowInsetsControllerCompat(window, window.decorView)
+        c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        c.hide(WindowInsetsCompat.Type.systemBars())
+        if (pipPending) { pipPending = false; enterPip() }
+    }
+
+    private fun hideCustom() {
+        val f = fullscreen
+        if (f != null) (window.decorView as ViewGroup).removeView(f)
+        fullscreen = null
+        customView = null
+        WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        customCb?.onCustomViewHidden()
+        customCb = null
+    }
+
+    private fun enterPip() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+            } catch (e: Exception) { toast("Máy không hỗ trợ video nổi") }
+        } else toast("Cần Android 8.0 trở lên để dùng video nổi")
+    }
+
+    private fun floatVideo() {
+        toast("Bấm nút video nổi ở góc video, hoặc mở toàn màn hình rồi vuốt về Home")
+    }
+
+    // ---------------------------------------------------------------- loading
+
+    private fun loadHome(t: Tab) {
+        val bg = File(filesDir, "bg.jpg").exists()
+        val html = HomePage.html(isDark(), bg, System.currentTimeMillis(), ENGINES[prefs.getInt("engine", 0)].first, dials())
+        t.web.loadDataWithBaseURL(HOME, html, "text/html", "utf-8", HOME)
+        t.url = HOME
+        if (t === cur) urlBar.setText("")
+    }
+
+    private fun loadInput(raw: String) {
+        val t = cur ?: return
+        val s = raw.trim()
+        if (s.isEmpty()) return
+        val url = when {
+            s.startsWith("http://") || s.startsWith("https://") || s.startsWith("about:") -> s
+            !s.contains(" ") && Patterns.WEB_URL.matcher(s).matches() -> if (s.contains("://")) s else "https://$s"
+            else -> ENGINES[prefs.getInt("engine", 0)].second + Uri.encode(s)
+        }
+        t.web.loadUrl(url)
+    }
+
+    // ---------------------------------------------------------------- translate
+
+    private fun translatePage(tab: Tab? = cur) {
+        val t = tab ?: return
+        val u = t.url
+        if (!u.startsWith("http")) { toast("Hãy mở một trang web trước"); return }
+        val uri = Uri.parse(u)
+        val host = uri.host ?: return
+        if (host.endsWith(".translate.goog")) { t.web.loadUrl(untranslate(uri)); return }
+        val nh = host.replace("-", "--").replace(".", "-") + ".translate.goog"
+        val q = uri.encodedQuery
+        val sb = StringBuilder("https://").append(nh).append(uri.encodedPath ?: "/").append("?")
+        if (!q.isNullOrEmpty()) sb.append(q).append("&")
+        sb.append("_x_tr_sl=auto&_x_tr_tl=vi&_x_tr_hl=vi&_x_tr_pto=wapp")
+        t.web.loadUrl(sb.toString())
+    }
+
+    private fun untranslate(uri: Uri): String {
+        val h = (uri.host ?: "").removeSuffix(".translate.goog").replace("--", "\u0000").replace("-", ".").replace("\u0000", "-")
+        val q = uri.encodedQuery?.split("&")?.filter { !it.startsWith("_x_tr_") }?.joinToString("&")
+        return "https://$h${uri.encodedPath ?: "/"}" + (if (!q.isNullOrEmpty()) "?$q" else "")
+    }
+
+    // ---------------------------------------------------------------- downloads / media
+
+    private fun download(url: String, cd: String? = null, mime: String? = null) {
+        try {
+            val name = URLUtil.guessFileName(url, cd, mime)
+            val req = DownloadManager.Request(Uri.parse(url))
+            req.setTitle(name)
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            req.addRequestHeader("User-Agent", cur?.web?.settings?.userAgentString ?: mobileUa)
+            CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
+            cur?.url?.let { if (it.startsWith("http")) req.addRequestHeader("Referer", it) }
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "SisoBrowser/$name")
+            (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+            toast("Đang tải: $name")
+        } catch (e: Exception) { toast("Lỗi tải: ${e.message}") }
+    }
+
+    private fun copy(text: String) {
+        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("url", text))
+    }
+
+    private fun showMedia() {
+        val t = cur ?: return
+        t.web.evaluateJavascript(SCAN_JS) { raw ->
+            val found = LinkedHashMap<String, String>()
+            t.media.keys.forEach { found[it] = "v" }
+            try {
+                val s = JSONTokener(raw).nextValue()
+                if (s is String) {
+                    val a = JSONArray(s)
+                    for (i in 0 until a.length()) {
+                        val o = a.getJSONObject(i)
+                        if (!found.containsKey(o.getString("u"))) found[o.getString("u")] = o.getString("t")
+                    }
+                }
+            } catch (e: Exception) { }
+            if (found.isEmpty()) { toast("Không tìm thấy video/ảnh nào trong trang"); return@evaluateJavascript }
+            val urls = found.keys.toList()
+            fun hls(u: String) = u.contains(".m3u8") || u.contains(".mpd")
+            val labels = urls.map { u ->
+                (if (found[u] == "v") "Video: " else "Ảnh: ") + (if (hls(u)) "HLS " else "") + (Uri.parse(u).lastPathSegment ?: u).take(45)
+            }.toTypedArray()
+            val checked = BooleanArray(urls.size) { urls.size == 1 }
+            AlertDialog.Builder(this).setTitle("Tải về (${urls.size})")
+                .setMultiChoiceItems(labels, checked) { _, i, c -> checked[i] = c }
+                .setPositiveButton("Tải") { _, _ ->
+                    urls.forEachIndexed { i, u ->
+                        if (checked[i]) {
+                            if (hls(u)) { copy(u); toast("Luồng HLS không tải trực tiếp được, đã chép liên kết") } else download(u)
+                        }
+                    }
+                }
+                .setNegativeButton("Đóng", null).show()
+        }
+    }
+
+    private fun showLinkMenu(url: String, image: Boolean) {
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        fun add(l: String, a: () -> Unit) { items.add(l to a) }
+        add("Mở trong tab mới") { newTab(url, false) }
+        add("Mở trong tab ẩn danh") { newTab(url, true) }
+        add("Sao chép liên kết") { copy(url); toast("Đã chép") }
+        if (image) add("Tải ảnh về") { download(url) }
+        AlertDialog.Builder(this).setTitle(url.take(60))
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+    }
+
+    private var uiBgBmp: Bitmap? = null
+
+    /** Ảnh nền (cắt vừa khung) phủ lớp mờ cùng màu chủ đề để chữ trên thanh vẫn đọc được; null nếu tắt hoặc chưa có ảnh. */
+    private fun uiBackground(bg: Int): android.graphics.drawable.Drawable? {
+        if (!prefs.getBoolean("uibg", false)) return null
+        val f = File(filesDir, "bg.jpg")
+        if (!f.exists()) return null
+        if (uiBgBmp == null) {
+            uiBgBmp = try {
+                val o = BitmapFactory.Options()
+                o.inJustDecodeBounds = true
+                BitmapFactory.decodeFile(f.path, o)
+                var ss = 1
+                while (o.outWidth / ss > 1600 || o.outHeight / ss > 1600) ss *= 2
+                val o2 = BitmapFactory.Options()
+                o2.inSampleSize = ss
+                BitmapFactory.decodeFile(f.path, o2)
+            } catch (e: Throwable) { null }
+        }
+        val b = uiBgBmp ?: return null
+        val scrim = android.graphics.drawable.ColorDrawable((bg and 0x00FFFFFF) or 0xB8000000.toInt())
+        return android.graphics.drawable.LayerDrawable(arrayOf(CropDrawable(b), scrim))
+    }
+
+    private fun saveBg(uri: Uri) {
+        try {
+            val o = BitmapFactory.Options()
+            o.inJustDecodeBounds = true
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
+            var ss = 1
+            while (o.outWidth / ss > 2000 || o.outHeight / ss > 2000) ss *= 2
+            val o2 = BitmapFactory.Options()
+            o2.inSampleSize = ss
+            val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o2) }
+            if (bmp == null) { toast("Không đọc được ảnh"); return }
+            File(filesDir, "bg.jpg").outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            tabs.filter { it.url.startsWith(HOME) }.forEach { loadHome(it) }
+            uiBgBmp = null
+            applyTheme()
+            toast("Đã đổi hình nền")
+        } catch (e: Exception) { toast("Không đọc được ảnh") }
+    }
+
+    // ---------------------------------------------------------------- proxy / VPN
+
+    private fun applyProxy() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) return
+        val p = prefs.getString("proxy", "") ?: ""
+        val ex = ContextCompat.getMainExecutor(this)
+        try {
+            if (prefs.getBoolean("proxyOn", false) && p.isNotBlank()) {
+                ProxyController.getInstance().setProxyOverride(ProxyConfig.Builder().addProxyRule(p.trim()).build(), ex, Runnable { })
+            } else {
+                ProxyController.getInstance().clearProxyOverride(ex, Runnable { })
+            }
+        } catch (e: Exception) { toast("Proxy không hợp lệ") }
+    }
+
+    private fun showProxy() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) toast("WebView của máy chưa hỗ trợ proxy, hãy dùng VPN hệ thống")
+        val et = EditText(this)
+        et.setText(prefs.getString("proxy", ""))
+        et.hint = "vd: 1.2.3.4:8080 hoặc socks5://1.2.3.4:1080"
+        et.setSingleLine(true)
+        val box = FrameLayout(this)
+        box.setPadding(dp(20), dp(8), dp(20), 0)
+        box.addView(et)
+        AlertDialog.Builder(this).setTitle("VPN / Proxy")
+            .setMessage("Mọi lưu lượng của Siso Browser sẽ đi qua máy chủ proxy này. Muốn VPN cho cả máy, hãy dùng app VPN (WireGuard...) qua nút bên dưới.")
+            .setView(box)
+            .setPositiveButton("Bật") { _, _ ->
+                prefs.edit().putString("proxy", et.text.toString()).putBoolean("proxyOn", true).apply()
+                applyProxy(); cur?.web?.reload(); toast("Đã bật proxy")
+            }
+            .setNegativeButton("Tắt") { _, _ ->
+                prefs.edit().putBoolean("proxyOn", false).apply()
+                applyProxy(); cur?.web?.reload(); toast("Đã tắt proxy")
+            }
+            .setNeutralButton("VPN hệ thống") { _, _ ->
+                try { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } catch (e: Exception) { toast("Không mở được cài đặt VPN") }
+            }.show()
+    }
+
+    // ---------------------------------------------------------------- menu
+
+    private fun ck(on: Boolean) = if (on) "● " else "○ "
+    private fun toggle(k: String, def: Boolean): Boolean {
+        val v = !prefs.getBoolean(k, def)
+        prefs.edit().putBoolean(k, v).apply()
+        return v
+    }
+
+    private class MenuTile(val glyph: String, val label: String, val on: Boolean, val act: () -> Unit)
+
+    private fun showMenu() {
+        val t = cur ?: return
+        val d = isDark()
+        val fg = if (d) 0xFFE8ECF5.toInt() else 0xFF1B2030.toInt()
+        val sub = (fg and 0x00FFFFFF) or 0x99000000.toInt()
+        val accent = accentColor()
+        val cardBg = if (d) 0xFF1E2640.toInt() else 0xFFF1EFFB.toInt()
+        val dlg = android.app.Dialog(this)
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(12), dp(14), dp(12), dp(8))
+        val r = dp(22).toFloat()
+        val bg = GradientDrawable()
+        bg.setColor(if (d) 0xFF151B2D.toInt() else 0xFFFFFFFF.toInt())
+        bg.cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        box.background = bg
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        val scroll = ScrollView(this)
+        scroll.isVerticalScrollBarEnabled = false
+        scroll.addView(body)
+        box.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+        fun rounded(color: Int, radius: Int): GradientDrawable {
+            val g = GradientDrawable()
+            g.cornerRadius = dp(radius).toFloat()
+            g.setColor(color)
+            return g
+        }
+        fun go(act: () -> Unit) { dlg.dismiss(); act() }
+
+        // ---- hồ sơ
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.HORIZONTAL
+        head.gravity = Gravity.CENTER_VERTICAL
+        head.setPadding(dp(14), dp(12), dp(8), dp(12))
+        head.background = rounded(cardBg, 20)
+        val av = ImageView(this)
+        av.setImageResource(R.mipmap.ic_launcher)
+        av.scaleType = ImageView.ScaleType.CENTER_CROP
+        av.clipToOutline = true
+        av.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: View, o: android.graphics.Outline) { o.setOval(0, 0, v.width, v.height) }
+        }
+        head.addView(av, LinearLayout.LayoutParams(dp(52), dp(52)))
+        val who = LinearLayout(this)
+        who.orientation = LinearLayout.VERTICAL
+        who.setPadding(dp(12), 0, dp(8), 0)
+        val nm = TextView(this)
+        nm.text = prefs.getString("profile", PROFILE_DEFAULT) ?: PROFILE_DEFAULT
+        nm.textSize = 17f
+        nm.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        nm.setTextColor(fg)
+        nm.maxLines = 1
+        nm.ellipsize = TextUtils.TruncateAt.END
+        nm.setOnClickListener { go { renameProfile() } }
+        who.addView(nm)
+        val chip = TextView(this)
+        chip.text = "Sao lưu dữ liệu"
+        chip.textSize = 12f
+        chip.setTextColor(accent)
+        chip.setPadding(dp(10), dp(4), dp(10), dp(4))
+        chip.background = rounded((accent and 0x00FFFFFF) or 0x22000000, 14)
+        chip.setOnClickListener { go { showBackup() } }
+        val clp = LinearLayout.LayoutParams(WRAP, WRAP)
+        clp.topMargin = dp(6)
+        who.addView(chip, clp)
+        head.addView(who, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val gear = TextView(this)
+        gear.text = "⚙"
+        gear.textSize = 22f
+        gear.gravity = Gravity.CENTER
+        gear.setTextColor(fg)
+        gear.setOnClickListener { go { showSettings() } }
+        head.addView(gear, LinearLayout.LayoutParams(dp(44), dp(44)))
+        body.addView(head, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        // ---- nút bật/tắt nhanh
+        val quick = LinearLayout(this)
+        quick.orientation = LinearLayout.HORIZONTAL
+        fun q(glyph: String, name: String, on: Boolean, state: String, reopen: Boolean, act: () -> Unit) {
+            val c = LinearLayout(this)
+            c.orientation = LinearLayout.VERTICAL
+            c.gravity = Gravity.CENTER_HORIZONTAL
+            c.setPadding(0, dp(12), 0, dp(4))
+            val g = TextView(this)
+            g.text = glyph
+            g.textSize = if (glyph.length > 2) 12f else 19f
+            g.gravity = Gravity.CENTER
+            g.setTextColor(if (on) Color.WHITE else fg)
+            val gb = GradientDrawable()
+            gb.shape = GradientDrawable.OVAL
+            gb.setColor(if (on) accent else cardBg)
+            g.background = gb
+            c.addView(g, LinearLayout.LayoutParams(dp(46), dp(46)))
+            val l = TextView(this)
+            l.text = name
+            l.textSize = 11f
+            l.gravity = Gravity.CENTER
+            l.maxLines = 1
+            l.setTextColor(fg)
+            val llp = LinearLayout.LayoutParams(WRAP, WRAP)
+            llp.topMargin = dp(4)
+            c.addView(l, llp)
+            val s = TextView(this)
+            s.text = state
+            s.textSize = 10f
+            s.gravity = Gravity.CENTER
+            s.setTextColor(sub)
+            c.addView(s)
+            c.setOnClickListener { dlg.dismiss(); act(); if (reopen) showMenu() }
+            quick.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f))
+        }
+        fun onOff(b: Boolean) = if (b) "Bật" else "Tắt"
+        val proxyOn = prefs.getBoolean("proxyOn", false)
+        val saver = prefs.getBoolean("noimg", false)
+        val ads = prefs.getBoolean("adblock", true)
+        val track = prefs.getBoolean("trackblock", true)
+        val autoTr = prefs.getBoolean("autotr", false)
+        q("VPN", "VPN", proxyOn, onOff(proxyOn), false) { showProxy() }
+        q("◈", "Tiết kiệm", saver, onOff(saver), true) {
+            val v = toggle("noimg", false)
+            tabs.forEach { it.web.settings.blockNetworkImages = v }
+            cur?.web?.reload()
+        }
+        q("⊘", "Chặn QC", ads, onOff(ads), true) { toggle("adblock", true); cur?.web?.reload() }
+        q("⊗", "Theo dõi", track, onOff(track), true) { toggle("trackblock", true); cur?.web?.reload() }
+        q("◐", "Chế độ tối", d, if (d) "Tối" else "Sáng", false) { setNight(if (d) 1 else 2) }
+        q("⇄", "Tự chuyển", autoTr, onOff(autoTr), true) {
+            val v = toggle("autotr", false)
+            toast(if (v) "Đã bật tự động chuyển trang" else "Đã tắt tự động chuyển trang")
+        }
+        body.addView(quick, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        // ---- thẻ lối tắt (2 cột)
+        fun cards(items: List<MenuTile>) {
+            items.chunked(2).forEach { pair ->
+                val rowL = LinearLayout(this)
+                rowL.orientation = LinearLayout.HORIZONTAL
+                pair.forEach { tile ->
+                    val c = LinearLayout(this)
+                    c.orientation = LinearLayout.HORIZONTAL
+                    c.gravity = Gravity.CENTER_VERTICAL
+                    c.setPadding(dp(14), dp(16), dp(14), dp(16))
+                    c.background = rounded(cardBg, 18)
+                    val g = TextView(this)
+                    g.text = tile.glyph
+                    g.textSize = 18f
+                    g.setTextColor(accent)
+                    g.gravity = Gravity.CENTER
+                    c.addView(g, LinearLayout.LayoutParams(dp(28), WRAP))
+                    val l = TextView(this)
+                    l.text = tile.label
+                    l.textSize = 15f
+                    l.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    l.setTextColor(fg)
+                    val llp = LinearLayout.LayoutParams(0, WRAP, 1f)
+                    llp.leftMargin = dp(8)
+                    c.addView(l, llp)
+                    c.setOnClickListener { go { tile.act() } }
+                    val lp = LinearLayout.LayoutParams(0, WRAP, 1f)
+                    lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+                    rowL.addView(c, lp)
+                }
+                if (pair.size == 1) rowL.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                body.addView(rowL, LinearLayout.LayoutParams(MATCH, WRAP))
+            }
+        }
+        val gap = LinearLayout.LayoutParams(MATCH, dp(6))
+        body.addView(View(this), gap)
+        cards(listOf(
+            MenuTile("☆", "Dấu trang", false) { showList(bookmarks, "Dấu trang (giữ để xóa)") },
+            MenuTile("↓", "Tải xuống", false) { openDownloads() },
+            MenuTile("↺", "Lịch sử", false) { showList(history, "Lịch sử") },
+            MenuTile("✈", "Trang ngoại tuyến", false) { showOffline() }
+        ))
+
+        // ---- hàng cài đặt nhanh
+        fun listRow(glyph: String, title: String, subtitle: String, act: () -> Unit) {
+            val rw = LinearLayout(this)
+            rw.orientation = LinearLayout.HORIZONTAL
+            rw.gravity = Gravity.CENTER_VERTICAL
+            rw.setPadding(dp(8), dp(10), dp(8), dp(10))
+            val g = TextView(this)
+            g.text = glyph
+            g.textSize = 17f
+            g.gravity = Gravity.CENTER
+            g.setTextColor(accent)
+            g.background = rounded(cardBg, 12)
+            rw.addView(g, LinearLayout.LayoutParams(dp(40), dp(40)))
+            val tx = LinearLayout(this)
+            tx.orientation = LinearLayout.VERTICAL
+            tx.setPadding(dp(14), 0, 0, 0)
+            val a = TextView(this)
+            a.text = title
+            a.textSize = 16f
+            a.setTextColor(fg)
+            tx.addView(a)
+            val b = TextView(this)
+            b.text = subtitle
+            b.textSize = 13f
+            b.maxLines = 1
+            b.ellipsize = TextUtils.TruncateAt.END
+            b.setTextColor(sub)
+            tx.addView(b)
+            rw.addView(tx, LinearLayout.LayoutParams(0, WRAP, 1f))
+            rw.setOnClickListener { go { act() } }
+            body.addView(rw, LinearLayout.LayoutParams(MATCH, WRAP))
+        }
+        body.addView(View(this), gap)
+        listRow("✎", "Hình thức", "Chủ đề, hình nền, cỡ chữ") { showAppearance() }
+        listRow("⟳", "Đồng bộ và sao lưu", "Sao lưu / khôi phục dấu trang, lịch sử") { showBackup() }
+        listRow("⚿", "Mật khẩu", "Mở trình quản lý mật khẩu của Google") { newTab("https://passwords.google.com", false) }
+        listRow("▤", "Thẻ", "Phương thức thanh toán đã lưu (Google Pay)") { newTab("https://pay.google.com/gp/w/home/paymentmethods", false) }
+        listRow("⌖", "Địa chỉ", "Thông tin cá nhân và địa chỉ (Tài khoản Google)") { newTab("https://myaccount.google.com/personal-info", false) }
+
+        // ---- công cụ
+        val marked = bookmarks.has(t.url)
+        val tools = listOf(
+            MenuTile("＋", "Tab mới", false) { newTab(HOME, false) },
+            MenuTile("◐", "Tab ẩn danh", false) { newTab(HOME, true) },
+            MenuTile(if (marked) "★" else "☆", if (marked) "Bỏ dấu trang" else "Thêm dấu trang", marked) { toggleBookmark(t) },
+            MenuTile("↓", "Tải video/ảnh", false) { showMedia() },
+            MenuTile("↗", "Chia sẻ", false) {
+                val i = Intent(Intent.ACTION_SEND)
+                i.type = "text/plain"
+                i.putExtra(Intent.EXTRA_TEXT, t.url)
+                startActivity(Intent.createChooser(i, null))
+            },
+            MenuTile("Aa", "Tìm trong trang", false) { findInPage() },
+            MenuTile("文", "Dịch trang", false) { translatePage() },
+            MenuTile("¶", "Chế độ đọc", false) { t.web.evaluateJavascript(READER_JS, null) },
+            MenuTile("♪", "Đọc to", false) { toggleSpeak(t) },
+            MenuTile("▭", "Bản máy tính", t.desktop) { toggleDesktop(t) },
+            MenuTile("PDF", "Lưu PDF", false) { savePdf(t) },
+            MenuTile("✈", "Lưu ngoại tuyến", false) { savePageOffline(t) },
+            MenuTile("↩", "Mở lại tab", false) { reopenTab() },
+            MenuTile("▣", "Chế độ game", gameMode) { toggleGameMode() },
+            MenuTile("▷", "Video nổi", false) { floatVideo() }
+        )
+        val tl = TextView(this)
+        tl.text = "Công cụ"
+        tl.textSize = 13f
+        tl.setTextColor(accent)
+        tl.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        tl.setPadding(dp(8), dp(14), 0, dp(2))
+        body.addView(tl)
+        tools.chunked(4).forEach { rowTiles ->
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            rowTiles.forEach { tile ->
+                val cell = LinearLayout(this)
+                cell.orientation = LinearLayout.VERTICAL
+                cell.gravity = Gravity.CENTER_HORIZONTAL
+                cell.setPadding(dp(2), dp(8), dp(2), dp(8))
+                val g = TextView(this)
+                g.text = tile.glyph
+                g.textSize = if (tile.glyph.length > 2) 13f else 20f
+                g.gravity = Gravity.CENTER
+                g.setTextColor(if (tile.on) Color.WHITE else fg)
+                val gb = GradientDrawable()
+                gb.shape = GradientDrawable.OVAL
+                gb.setColor(if (tile.on) accent else cardBg)
+                g.background = gb
+                cell.addView(g, LinearLayout.LayoutParams(dp(48), dp(48)))
+                val l = TextView(this)
+                l.text = tile.label
+                l.textSize = 11f
+                l.gravity = Gravity.CENTER
+                l.maxLines = 2
+                l.setTextColor(fg)
+                val llp = LinearLayout.LayoutParams(WRAP, WRAP)
+                llp.topMargin = dp(4)
+                cell.addView(l, llp)
+                cell.setOnClickListener { go { tile.act() } }
+                row.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
+            }
+            repeat(4 - rowTiles.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
+            body.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+        }
+
+        // ---- chân menu
+        val note = TextView(this)
+        note.text = "Đã chặn $blockedCount quảng cáo / theo dõi"
+        note.textSize = 12f
+        note.gravity = Gravity.CENTER
+        note.setTextColor(sub)
+        val nlp = LinearLayout.LayoutParams(MATCH, WRAP)
+        nlp.topMargin = dp(6)
+        box.addView(note, nlp)
+        val foot = LinearLayout(this)
+        foot.orientation = LinearLayout.HORIZONTAL
+        fun fb(label: String, strong: Boolean, click: () -> Unit) {
+            val tv = TextView(this)
+            tv.text = label
+            tv.textSize = 15f
+            tv.gravity = Gravity.CENTER
+            tv.setTextColor(if (strong) accent else fg)
+            if (strong) tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            tv.setOnClickListener { dlg.dismiss(); click() }
+            foot.addView(tv, LinearLayout.LayoutParams(0, dp(48), 1f))
+        }
+        fb("Cài đặt", true) { showSettings() }
+        fb("Thoát", false) { finishAndRemoveTask() }
+        box.addView(foot, LinearLayout.LayoutParams(MATCH, WRAP))
+        dlg.setContentView(box)
+        dlg.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.BOTTOM)
+            setLayout(MATCH, (resources.displayMetrics.heightPixels * 0.9).toInt())
+        }
+        dlg.show()
+    }
+
+    private fun renameProfile() {
+        val et = EditText(this)
+        et.setSingleLine(true)
+        et.setText(prefs.getString("profile", PROFILE_DEFAULT))
+        val box = FrameLayout(this)
+        box.setPadding(dp(20), dp(8), dp(20), 0)
+        box.addView(et)
+        AlertDialog.Builder(this).setTitle("Tên hồ sơ").setView(box)
+            .setPositiveButton("Lưu") { _, _ ->
+                val n = et.text.toString().trim()
+                if (n.isNotEmpty()) prefs.edit().putString("profile", n).apply()
+                showMenu()
+            }
+            .setNegativeButton("Hủy", null).show()
+    }
+
+    private fun showAppearance() { showSettings(0, 1) }
+
+    private fun openDownloads() {
+        try { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (e: Exception) { toast("Không mở được mục Tải xuống") }
+    }
+
+    // ---------------------------------------------------------------- trang ngoại tuyến
+
+    private fun savePageOffline(t: Tab) {
+        if (!t.url.startsWith("http")) { toast("Hãy mở một trang web trước"); return }
+        val dir = File(filesDir, "offline")
+        dir.mkdirs()
+        val f = File(dir, "p${System.currentTimeMillis()}.mht")
+        try {
+            t.web.saveWebArchive(f.absolutePath, false) { path ->
+                if (path == null) toast("Không lưu được trang")
+                else {
+                    offline.add(Store.Item(t.title.ifBlank { t.url }, "file://$path"))
+                    toast("Đã lưu trang để xem ngoại tuyến")
+                }
+            }
+        } catch (e: Exception) { toast("Không lưu được trang") }
+    }
+
+    private fun openOffline(url: String) {
+        val t = cur ?: return
+        t.web.settings.allowFileAccess = true
+        t.web.loadUrl(url)
+    }
+
+    private fun showOffline() {
+        val l = offline.list()
+        val b = AlertDialog.Builder(this).setTitle("Trang ngoại tuyến (giữ để xóa)")
+            .setPositiveButton("Lưu trang này") { _, _ -> cur?.let { savePageOffline(it) } }
+            .setNegativeButton("Đóng", null)
+        if (l.isEmpty()) b.setMessage("Chưa có trang nào. Mở một trang web rồi bấm \"Lưu trang này\" để xem lại khi không có mạng.")
+        else b.setItems(l.map { it.title.take(60) }.toTypedArray()) { _, i -> openOffline(l[i].url) }
+        val d = b.show()
+        if (l.isNotEmpty()) d.listView.setOnItemLongClickListener { _, _, pos, _ ->
+            try { File(Uri.parse(l[pos].url).path ?: "").delete() } catch (e: Exception) { }
+            offline.remove(l[pos].url)
+            d.dismiss()
+            toast("Đã xóa trang ngoại tuyến")
+            true
+        }
+    }
+
+    // ---------------------------------------------------------------- sao lưu / khôi phục
+
+    private fun showBackup() {
+        AlertDialog.Builder(this).setTitle("Đồng bộ và sao lưu")
+            .setMessage("Siso Browser chưa có tài khoản đồng bộ đám mây. Bạn có thể sao lưu dấu trang, lịch sử và lối tắt ra một tệp, rồi khôi phục trên máy khác.")
+            .setPositiveButton("Sao lưu") { _, _ -> exportBackup() }
+            .setNegativeButton("Khôi phục") { _, _ -> pickBackup.launch("*/*") }
+            .setNeutralButton("Đóng", null).show()
+    }
+
+    private fun storeJson(s: Store): JSONArray {
+        val a = JSONArray()
+        s.list().forEach { a.put(JSONObject().put("t", it.title).put("u", it.url)) }
+        return a
+    }
+
+    private fun exportBackup() {
+        try {
+            val o = JSONObject()
+            o.put("bookmarks", storeJson(bookmarks))
+            o.put("history", storeJson(history))
+            o.put("dials", prefs.getString("dials", DEFAULT_DIALS))
+            o.put("profile", prefs.getString("profile", PROFILE_DEFAULT))
+            val bytes = o.toString(2).toByteArray()
+            val name = "siso-backup.json"
+            if (Build.VERSION.SDK_INT >= 29) {
+                val cv = ContentValues()
+                cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                cv.put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SisoBrowser")
+                val u = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+                if (u == null) { toast("Không tạo được tệp sao lưu"); return }
+                contentResolver.openOutputStream(u)?.use { it.write(bytes) }
+            } else {
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "SisoBrowser")
+                dir.mkdirs()
+                File(dir, name).writeBytes(bytes)
+            }
+            toast("Đã lưu vào Tải xuống/SisoBrowser/$name")
+        } catch (e: Exception) { toast("Lỗi sao lưu: ${e.message}") }
+    }
+
+    private fun importBackup(uri: Uri) {
+        try {
+            val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+            val o = JSONObject(text)
+            fun items(a: JSONArray?): List<Store.Item> {
+                val out = mutableListOf<Store.Item>()
+                if (a != null) for (i in 0 until a.length()) {
+                    val x = a.getJSONObject(i)
+                    out.add(Store.Item(x.optString("t"), x.optString("u")))
+                }
+                return out
+            }
+            bookmarks.set(items(o.optJSONArray("bookmarks")))
+            history.set(items(o.optJSONArray("history")))
+            if (o.has("dials")) prefs.edit().putString("dials", o.getString("dials")).apply()
+            if (o.has("profile")) prefs.edit().putString("profile", o.getString("profile")).apply()
+            tabs.filter { it.url.startsWith(HOME) }.forEach { loadHome(it) }
+            toast("Đã khôi phục dữ liệu")
+        } catch (e: Exception) { toast("Tệp sao lưu không hợp lệ") }
+    }
+
+    // ---------------------------------------------------------------- bố trí thanh tab / thanh địa chỉ
+
+    private fun accentColor(): Int {
+        val i = prefs.getInt("accent", 1).coerceIn(0, ACCENTS.size - 1)
+        return if (i == 0) (if (isDark()) 0xFF8FA3C7.toInt() else 0xFF2A3350.toInt()) else ACCENTS[i]
+    }
+
+    private fun applyNightFilter() {
+        nightOverlay.visibility = if (prefs.getBoolean("nightfilter", false)) View.VISIBLE else View.GONE
+    }
+
+    private fun setBarsHidden(h: Boolean) {
+        lastBarToggle = System.currentTimeMillis()
+        val v = if (h && prefs.getBoolean("hidebars", false)) View.GONE else View.VISIBLE
+        topDock.visibility = v
+        bottomDock.visibility = v
+    }
+
+    /** Đặt thanh tab và thanh địa chỉ vào đúng cạnh theo cài đặt. */
+    private fun layoutBars() {
+        (tabBar.parent as? ViewGroup)?.removeView(tabBar)
+        (topBar.parent as? ViewGroup)?.removeView(topBar)
+        (tabRow.parent as? ViewGroup)?.removeView(tabRow)
+        (plusBtn.parent as? ViewGroup)?.removeView(plusBtn)
+        tabBar.removeAllViews()
+        listOf(topDock, bottomDock, leftDock, rightDock).forEach { it.removeAllViews() }
+        val pos = prefs.getInt("tabpos", 0)
+        val vertical = pos >= 2
+        tabBar.orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        tabBar.gravity = if (vertical) Gravity.TOP else Gravity.CENTER_VERTICAL
+        tabRow.orientation = tabBar.orientation
+        if (vertical) {
+            val sv = ScrollView(this)
+            sv.isVerticalScrollBarEnabled = false
+            sv.addView(tabRow)
+            tabBar.addView(sv, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            tabBar.addView(plusBtn, LinearLayout.LayoutParams(MATCH, th(38)))
+            tabBar.setPadding(dp(4), dp(4), dp(4), dp(4))
+        } else {
+            val sc = HorizontalScrollView(this)
+            sc.isHorizontalScrollBarEnabled = false
+            sc.addView(tabRow)
+            tabBar.addView(sc, LinearLayout.LayoutParams(0, th(38), 1f))
+            tabBar.addView(plusBtn, LinearLayout.LayoutParams(th(38), th(38)))
+            tabBar.setPadding(dp(4), dp(4), dp(4), 0)
+        }
+        tabBar.visibility = if (prefs.getBoolean("showtabs", true) && !gameMode) View.VISIBLE else View.GONE
+        val tabLp = if (vertical) LinearLayout.LayoutParams(th(116), MATCH) else LinearLayout.LayoutParams(MATCH, WRAP)
+        when (pos) {
+            0 -> topDock.addView(tabBar, tabLp)
+            1 -> bottomDock.addView(tabBar, tabLp)
+            2 -> leftDock.addView(tabBar, tabLp)
+            else -> rightDock.addView(tabBar, tabLp)
+        }
+        val addr = LinearLayout.LayoutParams(MATCH, WRAP)
+        if (prefs.getInt("addrpos", 0) == 1) bottomDock.addView(topBar, addr) else topDock.addView(topBar, addr)
+    }
+
+    /**
+     * Thanh tab tự xử lý cử chỉ kéo ở tầng cha (onInterceptTouchEvent), nên chạy trước
+     * HorizontalScrollView/ScrollView bên trong. Nhờ vậy vùng cuộn không giành được cử chỉ
+     * và không còn gửi CANCEL làm đứt thao tác kéo giữa chừng.
+     * - Giữ lâu: bắt đầu kéo.
+     * - Vuốt vuông góc với thanh tab: bắt đầu kéo.
+     * - Vuốt dọc theo thanh tab: cuộn các tab như bình thường.
+     */
+    private inner class TabBarLayout(ctx: android.content.Context) : LinearLayout(ctx) {
+        private var sx = 0f
+        private var sy = 0f
+        private val slop = dp(14)
+        private val moveSlop = ViewConfiguration.get(ctx).scaledTouchSlop
+        private val longPress = Runnable { if (!dragging) startTabDrag() }
+
+        private fun track(ev: MotionEvent) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sx = ev.rawX; sy = ev.rawY
+                    removeCallbacks(longPress)
+                    postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                }
+                MotionEvent.ACTION_MOVE -> if (!dragging) {
+                    val vertical = prefs.getInt("tabpos", 0) >= 2
+                    val dx = Math.abs(ev.rawX - sx)
+                    val dy = Math.abs(ev.rawY - sy)
+                    val across = if (vertical) dx else dy
+                    val along = if (vertical) dy else dx
+                    if (across > slop && across > along) startTabDrag()
+                    else if (along > moveSlop || across > moveSlop) removeCallbacks(longPress)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
+            }
+        }
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            track(ev)
+            return dragging
+        }
+
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            track(ev)
+            if (dragging) {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> updateDrag(ev.rawX, ev.rawY)
+                    MotionEvent.ACTION_UP -> finishDrag(true)
+                    MotionEvent.ACTION_CANCEL -> finishDrag(false)
+                }
+            }
+            return true
+        }
+
+        // Con (ScrollView) không được phép chặn cha, nếu không thanh tab sẽ không còn thấy cử chỉ kéo.
+        override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) { }
+    }
+
+    private fun startTabDrag() {
+        if (dragging) return
+        dragging = true
+        tabBar.parent?.requestDisallowInterceptTouchEvent(true)
+        tabBar.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        tabBar.alpha = 0.55f
+        dragTarget = prefs.getInt("tabpos", 0)
+        val f = FrameLayout(this)
+        val th = dp(48)
+        fun zone(g: Int, w: Int, h: Int): View {
+            val z = View(this)
+            f.addView(z, FrameLayout.LayoutParams(w, h, g))
+            return z
+        }
+        dragZones[0] = zone(Gravity.TOP, MATCH, th)
+        dragZones[1] = zone(Gravity.BOTTOM, MATCH, th)
+        dragZones[2] = zone(Gravity.START, th, MATCH)
+        dragZones[3] = zone(Gravity.END, th, MATCH)
+        val hint = TextView(this)
+        hint.text = "Kéo thanh tab tới cạnh màn hình rồi thả tay"
+        hint.textSize = 14f
+        hint.setTextColor(Color.WHITE)
+        hint.setPadding(dp(16), dp(10), dp(16), dp(10))
+        val hb = GradientDrawable()
+        hb.cornerRadius = dp(18).toFloat()
+        hb.setColor(0xCC000000.toInt())
+        hint.background = hb
+        f.addView(hint, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+        (root.parent as ViewGroup).addView(f, ViewGroup.LayoutParams(MATCH, MATCH))
+        dragOverlay = f
+        paintZones()
+    }
+
+    private fun paintZones() {
+        val base = accentColor() and 0x00FFFFFF
+        for (i in 0..3) dragZones[i]?.setBackgroundColor(base or (if (i == dragTarget) 0xB0000000.toInt() else 0x44000000))
+    }
+
+    private fun updateDrag(rawX: Float, rawY: Float) {
+        val loc = IntArray(2)
+        root.getLocationOnScreen(loc)
+        val x = rawX - loc[0]
+        val y = rawY - loc[1]
+        val dist = floatArrayOf(y, root.height - y, x, root.width - x)
+        var best = 0
+        for (i in 1..3) if (dist[i] < dist[best]) best = i
+        if (best != dragTarget) { dragTarget = best; paintZones() }
+    }
+
+    private fun finishDrag(commit: Boolean) {
+        dragging = false
+        tabBar.alpha = 1f
+        dragOverlay?.let { (root.parent as ViewGroup).removeView(it) }
+        dragOverlay = null
+        if (commit && dragTarget != prefs.getInt("tabpos", 0)) {
+            prefs.edit().putInt("tabpos", dragTarget).apply()
+            root.post { layoutBars(); refreshTabStrip(); refreshSettings() }
+            toast("Đã chuyển thanh tab: " + TAB_POS[dragTarget])
+        }
+    }
+
+    private fun pickTabPos() {
+        AlertDialog.Builder(this).setTitle("Vị trí thanh tab")
+            .setSingleChoiceItems(TAB_POS, prefs.getInt("tabpos", 0)) { dl, i ->
+                prefs.edit().putInt("tabpos", i).apply()
+                layoutBars(); refreshTabStrip(); refreshSettings()
+                dl.dismiss()
+            }.show()
+    }
+
+    private fun pickTabThick() {
+        val min = 60
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(24), dp(16), dp(24), dp(8))
+        val label = TextView(this)
+        label.textSize = 16f
+        label.gravity = Gravity.CENTER
+        val bar = SeekBar(this)
+        bar.max = 180 - min
+        val cur0 = prefs.getInt("tabthick", 100).coerceIn(min, 180)
+        bar.progress = cur0 - min
+        label.text = "$cur0%"
+        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
+                val v = p + min
+                label.text = "$v%"
+                if (fromUser) {
+                    prefs.edit().putInt("tabthick", v).apply()
+                    layoutBars(); refreshTabStrip()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar) {}
+            override fun onStopTrackingTouch(sb: SeekBar) {}
+        })
+        box.addView(label, LinearLayout.LayoutParams(MATCH, WRAP))
+        box.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+        AlertDialog.Builder(this).setTitle("Độ dày thanh tab")
+            .setView(box)
+            .setPositiveButton("Xong", null)
+            .setNeutralButton("Mặc định") { _, _ ->
+                prefs.edit().putInt("tabthick", 100).apply()
+                layoutBars(); refreshTabStrip()
+            }
+            .setOnDismissListener { refreshSettings() }
+            .show()
+    }
+
+    private fun pickAddrPos() {
+        AlertDialog.Builder(this).setTitle("Thanh địa chỉ")
+            .setSingleChoiceItems(arrayOf("Trên cùng", "Dưới cùng"), prefs.getInt("addrpos", 0)) { dl, i ->
+                prefs.edit().putInt("addrpos", i).apply()
+                layoutBars(); refreshSettings()
+                dl.dismiss()
+            }.show()
+    }
+
+    private fun dismissSettings() {
+        settingsView?.let { (root.parent as ViewGroup).removeView(it) }
+        settingsView = null
+    }
+
+    private fun refreshSettings() {
+        val v = settingsView ?: return
+        showSettings(v.findViewWithTag<ScrollView>("sv")?.scrollY ?: 0, settingsPage)
+    }
+
+    private fun confirmClear() {
+        AlertDialog.Builder(this).setTitle("Xóa dữ liệu duyệt web?")
+            .setMessage("Cookie, bộ nhớ đệm và lịch sử sẽ bị xóa.")
+            .setPositiveButton("Xóa") { _, _ -> clearData() }
+            .setNegativeButton("Hủy", null).show()
+    }
+
+    private fun showSettings(scrollY: Int = 0, page: Int = 0) {
+        settingsPage = page
+        dismissSwitcher()
+        dismissSettings()
+        val d = isDark()
+        val bg = if (d) 0xFF0E1220.toInt() else 0xFFF2F4F8.toInt()
+        val card = if (d) 0xFF1B2236.toInt() else 0xFFFFFFFF.toInt()
+        val fg = if (d) 0xFFE8ECF5.toInt() else 0xFF1B2030.toInt()
+        val sub = (fg and 0x00FFFFFF) or 0x99000000.toInt()
+        val line = (fg and 0x00FFFFFF) or 0x1F000000
+        val accent = accentColor()
+        val f = FrameLayout(this)
+        f.isClickable = true
+        f.setBackgroundColor(bg)
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        val head = LinearLayout(this)
+        head.gravity = Gravity.CENTER_VERTICAL
+        val back = TextView(this)
+        back.text = "←"
+        back.textSize = 22f
+        back.gravity = Gravity.CENTER
+        back.setTextColor(fg)
+        back.setOnClickListener { dismissSettings() }
+        head.addView(back, LinearLayout.LayoutParams(dp(56), dp(56)))
+        val ttl = TextView(this)
+        ttl.text = if (page == 1) "Hình thức" else "Cài đặt"
+        ttl.textSize = 20f
+        ttl.setTextColor(fg)
+        ttl.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        head.addView(ttl)
+        col.addView(head, LinearLayout.LayoutParams(MATCH, WRAP))
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.setPadding(dp(16), 0, dp(16), dp(24))
+        val sv = ScrollView(this)
+        sv.tag = "sv"
+        sv.addView(body)
+        col.addView(sv, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+        var cardView: LinearLayout? = null
+        fun section(title: String) {
+            val h = TextView(this)
+            h.text = title
+            h.textSize = 13f
+            h.setTextColor(accent)
+            h.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            h.setPadding(dp(8), dp(20), 0, dp(8))
+            body.addView(h)
+            val c = LinearLayout(this)
+            c.orientation = LinearLayout.VERTICAL
+            val cb = GradientDrawable()
+            cb.cornerRadius = dp(18).toFloat()
+            cb.setColor(card)
+            c.background = cb
+            c.clipToOutline = true
+            body.addView(c, LinearLayout.LayoutParams(MATCH, WRAP))
+            cardView = c
+        }
+        fun row(title: String, subtitle: String?, right: View?, click: () -> Unit) {
+            val c = cardView ?: return
+            if (c.childCount > 0) {
+                val dv = View(this)
+                dv.setBackgroundColor(line)
+                val dl = LinearLayout.LayoutParams(MATCH, 1)
+                dl.leftMargin = dp(16)
+                c.addView(dv, dl)
+            }
+            val r = LinearLayout(this)
+            r.orientation = LinearLayout.HORIZONTAL
+            r.gravity = Gravity.CENTER_VERTICAL
+            r.setPadding(dp(16), dp(14), dp(16), dp(14))
+            val txt = LinearLayout(this)
+            txt.orientation = LinearLayout.VERTICAL
+            val a = TextView(this)
+            a.text = title
+            a.textSize = 16f
+            a.setTextColor(fg)
+            txt.addView(a)
+            if (subtitle != null) {
+                val b = TextView(this)
+                b.text = subtitle
+                b.textSize = 13f
+                b.setTextColor(sub)
+                txt.addView(b)
+            }
+            r.addView(txt, LinearLayout.LayoutParams(0, WRAP, 1f))
+            if (right != null) r.addView(right)
+            val o = TypedValue()
+            theme.resolveAttribute(android.R.attr.selectableItemBackground, o, true)
+            r.setBackgroundResource(o.resourceId)
+            r.setOnClickListener { click() }
+            c.addView(r, LinearLayout.LayoutParams(MATCH, WRAP))
+        }
+        fun value(text: String): TextView {
+            val v = TextView(this)
+            v.text = "$text  ›"
+            v.textSize = 14f
+            v.setTextColor(sub)
+            return v
+        }
+        fun switchRow(title: String, subtitle: String?, key: String, def: Boolean, onChange: (Boolean) -> Unit) {
+            val sw = Switch(this)
+            sw.isChecked = prefs.getBoolean(key, def)
+            sw.setOnCheckedChangeListener { _, v -> prefs.edit().putBoolean(key, v).apply(); onChange(v) }
+            row(title, subtitle, sw) { sw.toggle() }
+        }
+
+        val night = when (prefs.getInt("night", 1)) { 1 -> "Sáng"; 2 -> "Tối"; else -> "Theo hệ thống" }
+        val version = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0" } catch (e: Exception) { "1.0" }
+
+        if (page == 1) {
+            section("Chủ đề")
+            val curNight = prefs.getInt("night", 1)
+            val trow = LinearLayout(this)
+            trow.orientation = LinearLayout.HORIZONTAL
+            trow.setPadding(dp(10), dp(12), dp(10), dp(6))
+            listOf("Theo hệ thống" to 0, "Sáng" to 1, "Tối" to 2).forEach { (nm, v) ->
+                val tv = TextView(this)
+                tv.text = (if (curNight == v) "✓ " else "") + nm
+                tv.textSize = 13f
+                tv.gravity = Gravity.CENTER
+                tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                tv.setTextColor(when (v) { 2 -> Color.WHITE; 1 -> 0xFF1B2030.toInt(); else -> fg })
+                val gb = GradientDrawable()
+                gb.cornerRadius = dp(14).toFloat()
+                gb.setColor(when (v) { 2 -> 0xFF0E1220.toInt(); 1 -> Color.WHITE; else -> bg })
+                gb.setStroke(dp(2), if (curNight == v) accent else line)
+                tv.background = gb
+                tv.setOnClickListener { setNight(v) }
+                val lp = LinearLayout.LayoutParams(0, dp(64), 1f)
+                lp.setMargins(dp(4), 0, dp(4), 0)
+                trow.addView(tv, lp)
+            }
+            cardView?.addView(trow, LinearLayout.LayoutParams(MATCH, WRAP))
+            val hs = HorizontalScrollView(this)
+            hs.isHorizontalScrollBarEnabled = false
+            val srow = LinearLayout(this)
+            srow.setPadding(dp(10), dp(6), dp(10), dp(12))
+            val curAcc = prefs.getInt("accent", 1)
+            ACCENTS.indices.forEach { i ->
+                val dot = View(this)
+                val col = if (i == 0) (if (d) 0xFF8FA3C7.toInt() else 0xFF2A3350.toInt()) else ACCENTS[i]
+                val gd = GradientDrawable()
+                gd.shape = GradientDrawable.OVAL
+                gd.setColor(col)
+                if (i == curAcc) gd.setStroke(dp(3), fg)
+                dot.background = gd
+                dot.setOnClickListener { prefs.edit().putInt("accent", i).apply(); applyTheme(); refreshSettings() }
+                val lp = LinearLayout.LayoutParams(dp(34), dp(34))
+                lp.setMargins(dp(5), 0, dp(5), 0)
+                srow.addView(dot, lp)
+            }
+            hs.addView(srow)
+            cardView?.addView(hs, LinearLayout.LayoutParams(MATCH, WRAP))
+            row("Hình nền", "Chọn ảnh từ máy làm nền trang chủ", null) { pickBgMenu() }
+            switchRow("Dùng ảnh nền cho thanh công cụ", "Hiện ảnh nền sau thanh tab và thanh địa chỉ (cần chọn ảnh ở mục Hình nền)", "uibg", false) {
+                if (it && !File(filesDir, "bg.jpg").exists()) toast("Hãy chọn ảnh ở mục Hình nền trước")
+                uiBgBmp = null
+                applyTheme()
+            }
+            row("Cỡ chữ", null, value("${prefs.getInt("zoom", 100)}%")) { pickZoom() }
+            switchRow("Chế độ ban đêm", "Lọc ánh sáng xanh, màn hình ấm hơn", "nightfilter", false) { applyNightFilter() }
+            switchRow("Buộc các trang web tối", "Chỉ áp dụng cho chủ đề tối", "webdark", true) { tabs.forEach { t -> applyWebDark(t) } }
+            section("Bố trí")
+            switchRow("Hiển thị thanh tab", null, "showtabs", true) { layoutBars() }
+            row("Vị trí thanh tab", "Hoặc giữ vào thanh tab rồi kéo tới cạnh bất kỳ", value(TAB_POS[prefs.getInt("tabpos", 0)])) { pickTabPos() }
+            row("Độ dày thanh tab", "Kéo thanh trượt để tăng hoặc giảm", value("${prefs.getInt("tabthick", 100)}%")) { pickTabThick() }
+            row("Thanh địa chỉ", null, value(if (prefs.getInt("addrpos", 0) == 1) "Dưới cùng" else "Trên cùng")) { pickAddrPos() }
+            switchRow("Ẩn thanh công cụ khi kéo", "Cuộn xuống để ẩn thanh tab và thanh địa chỉ", "hidebars", false) { setBarsHidden(false) }
+            section("Nội dung")
+            switchRow("Tự động chuyển trang", "Tự dịch trang nước ngoài sang tiếng Việt (mặc định tắt)", "autotr", false) { }
+        } else {
+        section("Chung")
+        row("Công cụ tìm kiếm", null, value(ENGINES[prefs.getInt("engine", 0)].first)) { pickEngine() }
+        row("Đặt làm trình duyệt mặc định", "Mở liên kết từ ứng dụng khác bằng Siso Browser", null) {
+            try { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } catch (e: Exception) { toast("Không mở được cài đặt") }
+        }
+        section("Giao diện")
+        row("Chủ đề", null, value(night)) { pickNight() }
+        switchRow("Ép trang web sang nền tối", "Chỉ áp dụng khi chủ đề tối", "webdark", true) { tabs.forEach { t -> applyWebDark(t) } }
+        row("Cỡ chữ", null, value("${prefs.getInt("zoom", 100)}%")) { pickZoom() }
+        row("Hình nền", "Chọn ảnh từ máy làm nền, hoặc về nền mặc định", null) { pickBgMenu() }
+        section("Quyền riêng tư và bảo mật")
+        switchRow("Chặn quảng cáo", "Chặn theo danh sách tên miền và ẩn banner cookie", "adblock", true) { cur?.web?.reload() }
+        switchRow("Chặn theo dõi", "Chặn trình theo dõi và phân tích, xoá tham số theo dõi (utm, fbclid…) khỏi liên kết", "trackblock", true) { cur?.web?.reload() }
+        switchRow("Chặn cookie bên thứ ba", "Ngăn trang khác gắn cookie theo dõi bạn. Có thể làm hỏng một số đăng nhập nhúng", "block3p", false) {
+            val allow = !prefs.getBoolean("block3p", false)
+            tabs.forEach { CookieManager.getInstance().setAcceptThirdPartyCookies(it.web, allow) }
+            cur?.web?.reload()
+        }
+        row("VPN / Proxy", null, value(if (prefs.getBoolean("proxyOn", false)) "Đang bật" else "Tắt")) { showProxy() }
+        row("Xóa dữ liệu duyệt web", "Cookie, bộ nhớ đệm và lịch sử", null) { confirmClear() }
+        section("Nội dung")
+        switchRow("Tự động chuyển trang", "Tự dịch trang nước ngoài sang tiếng Việt (mặc định tắt)", "autotr", false) { }
+        switchRow("Tiết kiệm dữ liệu", "Không tải ảnh trên trang", "noimg", false) { v ->
+            tabs.forEach { t -> t.web.settings.blockNetworkImages = v }
+            cur?.web?.reload()
+        }
+        section("Nâng cao")
+        switchRow("Giữ màn hình luôn sáng", null, "keepon", false) { v -> applyKeepOn(v) }
+        row("Chế độ game", "Toàn màn hình và khóa xoay", null) { dismissSettings(); toggleGameMode() }
+        section("Giới thiệu")
+        row("Siso Browser", "Phiên bản $version", null) { }
+        }
+
+        f.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+        (root.parent as ViewGroup).addView(f, ViewGroup.LayoutParams(MATCH, MATCH))
+        settingsView = f
+        sv.post { sv.scrollTo(0, scrollY) }
+    }
+
+    private fun toggleDesktop(t: Tab) {
+        t.desktop = !t.desktop
+        val s = t.web.settings
+        s.userAgentString = if (t.desktop) DESKTOP_UA else mobileUa
+        s.useWideViewPort = true
+        s.loadWithOverviewMode = true
+        t.web.reload()
+        toast(if (t.desktop) "Đã bật chế độ máy tính" else "Đã về chế độ điện thoại")
+    }
+
+    private fun setNight(i: Int) {
+        prefs.edit().putInt("night", i).apply()
+        AppCompatDelegate.setDefaultNightMode(nightMode(i))
+        window.decorView.post { applyTheme(); refreshSettings(); tabs.filter { it.url.startsWith(HOME) }.forEach { loadHome(it) } }
+    }
+
+    private fun pickNight() {
+        val names = arrayOf("Theo hệ thống", "Sáng", "Tối")
+        AlertDialog.Builder(this).setTitle("Giao diện")
+            .setSingleChoiceItems(names, prefs.getInt("night", 1)) { d, i ->
+                setNight(i)
+                d.dismiss()
+            }.show()
+    }
+
+    private fun pickZoom() {
+        val vals = intArrayOf(80, 100, 120, 150, 180)
+        val names = vals.map { "$it%" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Cỡ chữ")
+            .setSingleChoiceItems(names, vals.indexOf(prefs.getInt("zoom", 100))) { d, i ->
+                prefs.edit().putInt("zoom", vals[i]).apply()
+                tabs.forEach { it.web.settings.textZoom = vals[i] }
+                d.dismiss()
+                refreshSettings()
+            }.show()
+    }
+
+    private fun pickEngine() {
+        val names = ENGINES.map { it.first }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Công cụ tìm kiếm")
+            .setSingleChoiceItems(names, prefs.getInt("engine", 0)) { d, i ->
+                prefs.edit().putInt("engine", i).apply()
+                tabs.filter { it.url.startsWith(HOME) }.forEach { loadHome(it) }
+                d.dismiss()
+                refreshSettings()
+            }.show()
+    }
+
+    private fun pickBgMenu() {
+        AlertDialog.Builder(this).setTitle("Hình nền")
+            .setItems(arrayOf("Chọn ảnh từ máy", "Về nền mặc định")) { _, i ->
+                if (i == 0) pickBg.launch("image/*") else {
+                    File(filesDir, "bg.jpg").delete()
+                    uiBgBmp = null
+                    applyTheme()
+                    tabs.filter { it.url.startsWith(HOME) }.forEach { loadHome(it) }
+                }
+            }.show()
+    }
+
+    private fun findInPage() {
+        val t = cur ?: return
+        val et = EditText(this)
+        et.setSingleLine(true)
+        et.hint = "Từ cần tìm"
+        val box = FrameLayout(this)
+        box.setPadding(dp(20), dp(8), dp(20), 0)
+        box.addView(et)
+        AlertDialog.Builder(this).setTitle("Tìm trong trang").setView(box)
+            .setPositiveButton("Tìm") { _, _ -> t.web.findAllAsync(et.text.toString()) }
+            .setNegativeButton("Xóa đánh dấu") { _, _ -> t.web.clearMatches() }.show()
+    }
+
+    private fun toggleBookmark(t: Tab) {
+        if (t.url.startsWith(HOME)) { toast("Không thêm được trang chủ"); return }
+        if (bookmarks.has(t.url)) { bookmarks.remove(t.url); toast("Đã bỏ dấu trang") }
+        else { bookmarks.add(Store.Item(t.title.ifBlank { t.url }, t.url)); toast("Đã thêm dấu trang") }
+    }
+
+    private fun showList(store: Store, title: String) {
+        val l = store.list()
+        if (l.isEmpty()) { toast("Chưa có gì"); return }
+        val names = l.map { it.title.take(60) + "\n" + it.url.take(60) }.toTypedArray()
+        val b = AlertDialog.Builder(this).setTitle(title)
+            .setItems(names) { _, i -> cur?.web?.loadUrl(l[i].url) }
+            .setNegativeButton("Đóng", null)
+        if (store === history) b.setNeutralButton("Xóa hết") { _, _ -> store.clear(); toast("Đã xóa lịch sử") }
+        val d = b.show()
+        if (store === bookmarks) d.listView.setOnItemLongClickListener { _, _, pos, _ ->
+            store.remove(l[pos].url); d.dismiss(); toast("Đã xóa dấu trang"); true
+        }
+    }
+
+    // ---------------------------------------------------------------- tiện ích mới
+
+    private fun applyKeepOn(on: Boolean) {
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun toggleGameMode() {
+        gameMode = !gameMode
+        val c = WindowInsetsControllerCompat(window, window.decorView)
+        if (gameMode) {
+            c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            c.hide(WindowInsetsCompat.Type.systemBars())
+            topBar.visibility = View.GONE
+            tabBar.visibility = View.GONE
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
+            toast("Chế độ game: bấm Quay lại để thoát")
+        } else {
+            c.show(WindowInsetsCompat.Type.systemBars())
+            topBar.visibility = View.VISIBLE
+            tabBar.visibility = if (prefs.getBoolean("showtabs", true)) View.VISIBLE else View.GONE
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    private fun savePdf(t: Tab) {
+        try {
+            val pm = getSystemService(PRINT_SERVICE) as android.print.PrintManager
+            val name = t.title.ifBlank { "trang" }.take(40)
+            pm.print(name, t.web.createPrintDocumentAdapter(name), android.print.PrintAttributes.Builder().build())
+        } catch (e: Exception) { toast("Không lưu được PDF") }
+    }
+
+    private fun reopenTab() {
+        val u = closedTabs.removeLastOrNull()
+        if (u == null) toast("Chưa có tab nào vừa đóng") else newTab(u, false)
+    }
+
+    private fun toggleSpeak(t: Tab) {
+        if (speaking) { tts?.stop(); speaking = false; toast("Đã dừng đọc"); return }
+        val js = "(function(){var a=document.querySelector('article')||document.querySelector('main')||document.body;return a.innerText.slice(0,30000)})()"
+        t.web.evaluateJavascript(js) { raw ->
+            val text = try { JSONTokener(raw).nextValue() as? String } catch (e: Exception) { null } ?: ""
+            if (text.isBlank()) toast("Trang không có chữ để đọc") else speakText(text)
+        }
+    }
+
+    private fun speakText(text: String) {
+        val go = {
+            tts?.language = Locale("vi", "VN")
+            speaking = true
+            text.chunked(3500).forEachIndexed { i, c ->
+                tts?.speak(c, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "siso$i")
+            }
+            toast("Đang đọc trang")
+        }
+        if (tts == null) {
+            tts = TextToSpeech(this) { st -> if (st == TextToSpeech.SUCCESS) go() else toast("Máy không có giọng đọc") }
+        } else go()
+    }
+
+    // ---------------------------------------------------------------- lối tắt trang chủ
+
+    private fun dials(): List<Triple<String, String, String>> {
+        val raw = prefs.getString("dials", null) ?: DEFAULT_DIALS
+        return raw.lines().filter { it.isNotBlank() }.mapNotNull {
+            val p = it.split("\t")
+            if (p.size == 3) Triple(p[0], p[1], p[2]) else null
+        }
+    }
+
+    private fun saveDials(l: List<Triple<String, String, String>>) {
+        prefs.edit().putString("dials", l.joinToString("\n") { it.first + "\t" + it.second + "\t" + it.third }).apply()
+        tabs.filter { it.url.startsWith(HOME) }.forEach { loadHome(it) }
+    }
+
+    private fun addDial() {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(20), dp(8), dp(20), 0)
+        val n = EditText(this)
+        n.hint = "Tên"
+        n.setSingleLine(true)
+        val u = EditText(this)
+        u.hint = "Địa chỉ, vd: netlify.com"
+        u.setSingleLine(true)
+        box.addView(n)
+        box.addView(u)
+        AlertDialog.Builder(this).setTitle("Thêm lối tắt").setView(box)
+            .setPositiveButton("Thêm") { _, _ ->
+                var url = u.text.toString().trim()
+                if (url.isEmpty()) return@setPositiveButton
+                if (!url.contains("://")) url = "https://" + url
+                val name = n.text.toString().trim().ifBlank { url.substringAfter("://").removePrefix("www.") }
+                val l = dials().toMutableList()
+                l.add(Triple(name.take(1).uppercase(), name.take(20), url))
+                saveDials(l)
+            }
+            .setNegativeButton("Hủy", null).show()
+    }
+
+    private fun delDial(i: Int) {
+        val l = dials().toMutableList()
+        if (i !in l.indices) return
+        AlertDialog.Builder(this).setTitle("Xóa lối tắt \"" + l[i].second + "\"?")
+            .setPositiveButton("Xóa") { _, _ -> l.removeAt(i); saveDials(l) }
+            .setNegativeButton("Hủy", null).show()
+    }
+
+    private fun clearData() {
+        CookieManager.getInstance().removeAllCookies(null)
+        WebStorage.getInstance().deleteAllData()
+        cur?.web?.clearCache(true)
+        cur?.web?.clearFormData()
+        history.clear()
+        toast("Đã xóa cookie, bộ nhớ đệm và lịch sử")
+    }
+}
+
+/** Vẽ ảnh phủ kín khung theo kiểu center-crop (không méo). */
+private class CropDrawable(private val bmp: Bitmap) : android.graphics.drawable.Drawable() {
+    private val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    override fun draw(c: android.graphics.Canvas) {
+        val w = bounds.width().toFloat()
+        val h = bounds.height().toFloat()
+        if (w <= 0f || h <= 0f) return
+        val sc = Math.max(w / bmp.width, h / bmp.height)
+        val sw = w / sc
+        val sh = h / sc
+        val l = (bmp.width - sw) / 2f
+        val t = (bmp.height - sh) / 2f
+        c.drawBitmap(bmp, android.graphics.Rect(l.toInt(), t.toInt(), (l + sw).toInt(), (t + sh).toInt()), bounds, paint)
+    }
+    override fun setAlpha(a: Int) { paint.alpha = a }
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
+}
