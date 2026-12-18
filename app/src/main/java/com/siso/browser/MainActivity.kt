@@ -24,7 +24,12 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.text.TextUtils
 import android.speech.tts.TextToSpeech
+import android.text.Editable
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextWatcher
+import android.text.style.StyleSpan
 import android.util.Patterns
 import android.util.Rational
 import android.util.TypedValue
@@ -75,6 +80,7 @@ class MainActivity : AppCompatActivity() {
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        const val SIGNIN_UA = "Mozilla/5.0 (Android 14; Mobile; rv:125.0) Gecko/125.0 Firefox/125.0"
         val ENGINES = listOf(
             "Google" to "https://www.google.com/search?q=",
             "Bing" to "https://www.bing.com/search?q=",
@@ -178,7 +184,27 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     private lateinit var tabRow: LinearLayout
     private lateinit var bottomBar: LinearLayout
     private lateinit var urlBar: EditText
-    private lateinit var progress: ProgressBar
+    private lateinit var progress: LoadBar
+    private lateinit var loader: LoaderView
+    private lateinit var suggestBox: LinearLayout
+    private var loaderArmed = false
+    private var loaderToken = 0
+    private lateinit var padLayer: FrameLayout
+    private lateinit var pad: PadView
+    private lateinit var padBar: LinearLayout
+    private lateinit var padCorner: LinearLayout
+    private var padOn = false
+    private var padEdit = false
+    private var padEnteredGame = false
+    private val padHeld = HashSet<Int>()
+    private var quiet = false
+    private var suggestSeq = 0
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+    private var suggestTask: Runnable? = null
+    private val sugCache = object : LinkedHashMap<String, List<String>>(32, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, List<String>>) = size > 40
+    }
+    private class Sug(val text: String, val kind: Int, val url: String?)
     private lateinit var content: FrameLayout
     private lateinit var tabsBtn: TextView
     private lateinit var plusBtn: TextView
@@ -314,12 +340,22 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         urlBar.setPadding(dp(16), 0, dp(16), 0)
         urlBar.setOnEditorActionListener { _, id, ev ->
             if (id == EditorInfo.IME_ACTION_GO || (ev != null && ev.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                hideSuggest()
                 loadInput(urlBar.text.toString())
                 hideKeyboard()
                 urlBar.clearFocus()
                 true
             } else false
         }
+        urlBar.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+            override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+            override fun afterTextChanged(e: Editable?) {
+                if (quiet || !urlBar.hasFocus()) return
+                onTyped(e?.toString()?.trim() ?: "")
+            }
+        })
+        urlBar.setOnFocusChangeListener { _, f -> if (!f) hideSuggest() }
         topBar.addView(iconBtn("←") { cur?.web?.let { if (it.canGoBack()) it.goBack() } }, LinearLayout.LayoutParams(dp(38), dp(44)))
         topBar.addView(iconBtn("→") { cur?.web?.let { if (it.canGoForward()) it.goForward() } }, LinearLayout.LayoutParams(dp(38), dp(44)))
         topBar.addView(iconBtn("⌂") { cur?.let { loadHome(it) } }, LinearLayout.LayoutParams(dp(38), dp(44)))
@@ -331,10 +367,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         topBar.addView(tabsBtn, tlp)
         topBar.addView(iconBtn("⋮", 24f) { showMenu() }, LinearLayout.LayoutParams(dp(34), dp(44)))
 
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
-        progress.isIndeterminate = false
-        progress.max = 100
-        progress.visibility = View.GONE
+        progress = LoadBar(this)
 
         content = FrameLayout(this)
         fab = TextView(this)
@@ -365,6 +398,16 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         nightOverlay = View(this)
         nightOverlay.setBackgroundColor(0x33FF8A00)
         nightOverlay.visibility = View.GONE
+        loader = LoaderView(this, BitmapFactory.decodeResource(resources, R.drawable.siso_mask))
+        content.addView(loader, FrameLayout.LayoutParams(MATCH, MATCH))
+        suggestBox = LinearLayout(this)
+        suggestBox.orientation = LinearLayout.VERTICAL
+        suggestBox.visibility = View.GONE
+        suggestBox.elevation = dp(10).toFloat()
+        val slp = FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP)
+        slp.setMargins(dp(8), dp(6), dp(8), dp(6))
+        content.addView(suggestBox, slp)
+        buildPad()
         content.addView(nightOverlay, FrameLayout.LayoutParams(MATCH, MATCH))
         layoutBars()
         root.addView(topDock, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -405,7 +448,9 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         box.cornerRadius = dp(7).toFloat()
         box.setStroke(dp(2), fg)
         tabsBtn.background = box
-        progress.progressTintList = ColorStateList.valueOf(accent)
+        progress.accent = accent
+        loader.accent = accent
+        loader.dark = d
         val oval = GradientDrawable()
         oval.shape = GradientDrawable.OVAL
         oval.setColor(accent)
@@ -495,7 +540,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         content.addView(t.holder, 0, FrameLayout.LayoutParams(MATCH, MATCH))
         tabs.add(t)
         if (foreground) switchTo(t) else { t.holder.visibility = View.GONE; updateCount() }
-        if (url == HOME) loadHome(t) else w.loadUrl(url)
+        if (url == HOME) loadHome(t) else { if (foreground) armLoader(); w.loadUrl(url) }
         if (incognito) toast("Tab ẩn danh: không lưu lịch sử")
     }
 
@@ -504,9 +549,11 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         if (old != null && old !== t && tabs.contains(old)) capture(old)
         cur = t
         tabs.forEach { it.holder.visibility = if (it === t) View.VISIBLE else View.GONE }
-        urlBar.setText(display(t.url))
+        setUrlText(display(t.url))
         urlBar.clearFocus()
-        progress.visibility = View.GONE
+        progress.reset()
+        hideLoader()
+        if (padOn) { pad.releaseAll(); loadPad() }
         updateCount()
         updateFab()
     }
@@ -709,8 +756,11 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     }
 
     private fun onBack() {
+        if (suggestBox.visibility == View.VISIBLE) { hideSuggest(); urlBar.clearFocus(); hideKeyboard(); return }
         if (settingsView != null) { dismissSettings(); return }
         if (switcher != null) { dismissSwitcher(); return }
+        if (padEdit) { endPadEdit(); return }
+        if (padOn) { closePad(); return }
         if (gameMode) { toggleGameMode(); return }
         if (customView != null) { hideCustom(); return }
         val t = cur
@@ -781,6 +831,10 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 if (u.host == "siso.home" && u.path == "/add") { addDial(); return true }
                 if (u.host == "siso.home" && u.path == "/del") { delDial(u.getQueryParameter("i")?.toIntOrNull() ?: -1); return true }
                 val sc = u.scheme ?: return false
+                if ((sc == "http" || sc == "https") && r.isForMainFrame) {
+                    val want = if (u.host == "accounts.google.com") SIGNIN_UA else if (t.desktop) DESKTOP_UA else mobileUa
+                    if (v.settings.userAgentString != want) { v.settings.userAgentString = want; v.loadUrl(u.toString()); return true }
+                }
                 if ((sc == "http" || sc == "https") && r.isForMainFrame && r.method == "GET" && prefs.getBoolean("trackblock", true)) {
                     val clean = TrackerBlock.clean(u.toString())
                     if (clean != u.toString()) { blockedCount++; v.loadUrl(clean); return true }
@@ -798,6 +852,9 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
                 val u = r.url
                 val host = u.host ?: return null
+                if (host == "siso.home" && u.path == "/logo") {
+                    return WebResourceResponse("image/png", null, resources.openRawResource(R.raw.siso_store))
+                }
                 if (host == "siso.home" && u.path == "/bg") {
                     val f = File(filesDir, "bg.jpg")
                     if (f.exists()) return WebResourceResponse("image/jpeg", null, FileInputStream(f))
@@ -825,14 +882,20 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 t.media.clear()
                 refreshTabStrip()
                 if (t === cur) {
-                    urlBar.setText(display(url))
-                    progress.visibility = View.VISIBLE
+                    setUrlText(display(url))
+                    progress.start()
                     updateFab()
                 }
             }
 
+            override fun onPageCommitVisible(v: WebView, url: String) {
+                if (t === cur) hideLoader()
+            }
+
             override fun onPageFinished(v: WebView, url: String) {
                 t.holder.isRefreshing = false
+                if (t === cur) { progress.finish(); hideLoader() }
+                if (!t.incognito && Uri.parse(url).host == "myaccount.google.com" && googleSignedIn()) toast("Đã đăng nhập Google")
                 t.url = url
                 t.title = v.title ?: url
                 refreshTabStrip()
@@ -855,6 +918,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
 
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
                 if (r.isForMainFrame) {
+                    if (t === cur) { progress.finish(); hideLoader() }
                     val html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
                         "<body style='font-family:sans-serif;padding:32px;text-align:center'><h2>Không mở được trang</h2>" +
                         "<p style='opacity:.7'>${e.description}</p><p style='opacity:.5;word-break:break-all'>${r.url}</p></body></html>"
@@ -866,8 +930,8 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         w.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(v: WebView, p: Int) {
                 if (t === cur) {
-                    progress.progress = p
-                    progress.visibility = if (p in 1..99) View.VISIBLE else View.GONE
+                    progress.update(p)
+                    if (p >= 75) hideLoader()
                 }
             }
 
@@ -922,6 +986,382 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         toast("Bấm nút video nổi ở góc video, hoặc mở toàn màn hình rồi vuốt về Home")
     }
 
+    // ---------------------------------------------------------------- phím ảo cho game web PC
+
+    private fun padBtn(label: String, click: () -> Unit): TextView {
+        val tv = TextView(this)
+        tv.text = label
+        tv.textSize = 14f
+        tv.gravity = Gravity.CENTER
+        tv.setTextColor(Color.WHITE)
+        tv.setPadding(dp(12), 0, dp(12), 0)
+        val b = GradientDrawable()
+        b.cornerRadius = dp(18).toFloat()
+        b.setColor(0xCC000000.toInt())
+        tv.background = b
+        tv.setOnClickListener { click() }
+        return tv
+    }
+
+    private fun buildPad() {
+        padLayer = FrameLayout(this)
+        padLayer.visibility = View.GONE
+        pad = PadView(this, { code, down -> padKey(code, down) }, { ev -> cur?.web?.dispatchTouchEvent(ev) })
+        padLayer.addView(pad, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        padBar = LinearLayout(this)
+        padBar.orientation = LinearLayout.HORIZONTAL
+        padBar.visibility = View.GONE
+        val bl = LinearLayout.LayoutParams(WRAP, dp(36))
+        bl.setMargins(dp(3), 0, dp(3), 0)
+        padBar.addView(padBtn("＋ Nút") { addPadKey() }, bl)
+        padBar.addView(padBtn("＋ Cần") { addPadStick() }, bl)
+        padBar.addView(padBtn("◐") { padOpacityDialog() }, bl)
+        padBar.addView(padBtn("↺") { padResetDialog() }, bl)
+        padBar.addView(padBtn("✓ Xong") { endPadEdit() }, bl)
+        padLayer.addView(padBar, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).also { it.topMargin = dp(8) })
+
+        padCorner = LinearLayout(this)
+        padCorner.orientation = LinearLayout.HORIZONTAL
+        padCorner.alpha = 0.6f
+        val cl = LinearLayout.LayoutParams(dp(38), dp(34))
+        cl.setMargins(dp(3), 0, dp(3), 0)
+        padCorner.addView(padBtn("✎") { startPadEdit() }.also { it.setPadding(0, 0, 0, 0) }, cl)
+        padCorner.addView(padBtn("✕") { closePad() }.also { it.setPadding(0, 0, 0, 0) }, cl)
+        padLayer.addView(padCorner, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END).also { it.setMargins(0, dp(8), dp(8), 0) })
+
+        pad.onEdit = { item -> editPadItem(item) }
+        pad.onChanged = { savePad() }
+        content.addView(padLayer, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+
+    /** Gửi phím thật vào trang. Phím Shift/Ctrl/Alt đang giữ được tính vào các phím khác. */
+    private fun padKey(code: Int, down: Boolean) {
+        val w = cur?.web ?: return
+        if (!w.hasFocus()) w.requestFocus()
+        if (down) padHeld.add(code) else padHeld.remove(code)
+        var meta = 0
+        if (padHeld.contains(KeyEvent.KEYCODE_SHIFT_LEFT)) meta = meta or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        if (padHeld.contains(KeyEvent.KEYCODE_CTRL_LEFT)) meta = meta or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        if (padHeld.contains(KeyEvent.KEYCODE_ALT_LEFT)) meta = meta or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
+        val now = android.os.SystemClock.uptimeMillis()
+        w.dispatchKeyEvent(KeyEvent(now, now, if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code, 0, meta))
+    }
+
+    private fun padKeyName() = "pad_" + (try { Uri.parse(cur?.url ?: "").host } catch (e: Exception) { null } ?: "default")
+
+    private fun loadPad() {
+        pad.accent = accentColor()
+        pad.opacity = prefs.getInt("padalpha", 60).coerceIn(20, 100) / 100f
+        pad.items = PadStore.fromJson(prefs.getString(padKeyName(), null))
+            ?: PadStore.fromJson(prefs.getString("pad_default", null))
+            ?: PadStore.default()
+    }
+
+    private fun savePad() {
+        val json = PadStore.toJson(pad.items)
+        prefs.edit().putString(padKeyName(), json).putString("pad_default", json).apply()
+    }
+
+    private fun togglePad() {
+        if (padOn) { closePad(); return }
+        val t = cur ?: return
+        if (!t.url.startsWith("http")) { toast("Hãy mở trang web game trước"); return }
+        padOn = true
+        if (!gameMode) { toggleGameMode(); padEnteredGame = true }
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (!t.desktop) toggleDesktop(t)
+        loadPad()
+        pad.editing = false
+        padBar.visibility = View.GONE
+        padCorner.visibility = View.VISIBLE
+        padLayer.visibility = View.VISIBLE
+        cur?.web?.requestFocus()
+        toast("Phím ảo: bấm ✎ để chỉnh nút, ✕ để tắt")
+    }
+
+    private fun closePad() {
+        pad.releaseAll()
+        padHeld.clear()
+        padOn = false
+        padEdit = false
+        pad.editing = false
+        padLayer.visibility = View.GONE
+        if (padEnteredGame && gameMode) toggleGameMode()
+        padEnteredGame = false
+    }
+
+    private fun startPadEdit() {
+        padEdit = true
+        pad.editing = true
+        padBar.visibility = View.VISIBLE
+        padCorner.visibility = View.GONE
+        toast("Kéo nút để di chuyển, chạm nút để sửa")
+    }
+
+    private fun endPadEdit() {
+        savePad()
+        padEdit = false
+        pad.editing = false
+        padBar.visibility = View.GONE
+        padCorner.visibility = View.VISIBLE
+    }
+
+    private fun addPadKey() {
+        val item = PadItem(0, "E", "E", 0.5f, 0.5f, 28f)
+        pad.items.add(item)
+        pad.invalidate()
+        editPadItem(item)
+    }
+
+    private fun addPadStick() {
+        AlertDialog.Builder(this).setTitle("Loại cần điều hướng")
+            .setItems(arrayOf("WASD", "Mũi tên")) { _, i ->
+                pad.items.add(PadItem(i + 1, "", "", 0.25f, 0.6f, 56f))
+                pad.invalidate()
+                savePad()
+            }.show()
+    }
+
+    private fun editPadItem(item: PadItem) {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(20), dp(8), dp(20), 0)
+        val keyEt = EditText(this)
+        val lblEt = EditText(this)
+        if (item.type == 0) {
+            keyEt.hint = "Phím (ví dụ: E, Space, Shift)"
+            keyEt.setText(item.key)
+            keyEt.setSingleLine(true)
+            lblEt.hint = "Nhãn hiển thị (để trống = tên phím)"
+            lblEt.setText(item.label)
+            lblEt.setSingleLine(true)
+            box.addView(keyEt)
+            box.addView(lblEt)
+            val help = TextView(this)
+            help.text = "Phím hỗ trợ: " + PadKeys.HELP
+            help.textSize = 11f
+            help.setPadding(0, dp(4), 0, dp(8))
+            box.addView(help)
+        }
+        val tvSize = TextView(this)
+        val sb = SeekBar(this)
+        val lo = if (item.type == 0) 16 else 40
+        val hi = if (item.type == 0) 70 else 100
+        sb.max = hi - lo
+        sb.progress = (item.size.toInt() - lo).coerceIn(0, hi - lo)
+        tvSize.text = "Cỡ: ${sb.progress + lo}"
+        sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(b: SeekBar, p: Int, fromUser: Boolean) {
+                item.size = (p + lo).toFloat()
+                tvSize.text = "Cỡ: ${p + lo}"
+                pad.invalidate()
+            }
+            override fun onStartTrackingTouch(b: SeekBar) {}
+            override fun onStopTrackingTouch(b: SeekBar) {}
+        })
+        box.addView(tvSize)
+        box.addView(sb)
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(if (item.type == 0) "Sửa nút" else if (item.type == 1) "Cần điều hướng (WASD)" else "Cần điều hướng (mũi tên)")
+            .setView(box)
+            .setPositiveButton("Lưu", null)
+            .setNegativeButton("Xoá") { _, _ -> pad.items.remove(item); pad.invalidate(); savePad() }
+            .setNeutralButton(if (item.type == 0) "Huỷ" else "Đổi kiểu") { _, _ ->
+                if (item.type != 0) { item.type = if (item.type == 1) 2 else 1; pad.invalidate() }
+                savePad()
+            }
+            .show()
+        dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            if (item.type == 0) {
+                if (PadKeys.code(keyEt.text.toString()) == null) { toast("Phím không hợp lệ"); return@setOnClickListener }
+                item.key = keyEt.text.toString().trim().uppercase()
+                item.label = lblEt.text.toString().trim()
+            }
+            pad.invalidate()
+            savePad()
+            dlg.dismiss()
+        }
+    }
+
+    private fun padOpacityDialog() {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(20), dp(12), dp(20), 0)
+        val sb = SeekBar(this)
+        sb.max = 80
+        sb.progress = prefs.getInt("padalpha", 60).coerceIn(20, 100) - 20
+        sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(b: SeekBar, p: Int, fromUser: Boolean) {
+                prefs.edit().putInt("padalpha", p + 20).apply()
+                pad.opacity = (p + 20) / 100f
+                pad.invalidate()
+            }
+            override fun onStartTrackingTouch(b: SeekBar) {}
+            override fun onStopTrackingTouch(b: SeekBar) {}
+        })
+        box.addView(sb)
+        AlertDialog.Builder(this).setTitle("Độ đậm của nút ảo").setView(box).setPositiveButton("Xong", null).show()
+    }
+
+    private fun padResetDialog() {
+        AlertDialog.Builder(this).setTitle("Đặt lại bố cục mặc định?")
+            .setPositiveButton("Đặt lại") { _, _ ->
+                prefs.edit().remove(padKeyName()).remove("pad_default").apply()
+                pad.items = PadStore.default()
+            }
+            .setNegativeButton("Huỷ", null).show()
+    }
+
+    // ---------------------------------------------------------------- loading effect
+
+    private fun setUrlText(text: String) {
+        quiet = true
+        urlBar.setText(text)
+        quiet = false
+        hideSuggest()
+    }
+
+    /** Chỉ hiện màn logo khi trang mở từ thanh địa chỉ và sau ~0,3 giây vẫn chưa có hình. */
+    private fun armLoader() {
+        loaderArmed = true
+        val tk = ++loaderToken
+        ui.postDelayed({ if (loaderArmed && tk == loaderToken) loader.show() }, 280)
+        ui.postDelayed({ if (tk == loaderToken) hideLoader() }, 10000) // chốt an toàn, ví dụ khi liên kết chỉ để tải tệp
+    }
+
+    private fun hideLoader() {
+        loaderArmed = false
+        loader.hide()
+    }
+
+    // ---------------------------------------------------------------- gợi ý từ khoá
+
+    private fun onTyped(q: String) {
+        suggestTask?.let { ui.removeCallbacks(it) }
+        if (q.isEmpty()) { hideSuggest(); return }
+        val id = ++suggestSeq
+        val local = localSuggest(q)
+        val isUrl = q.startsWith("http") || (!q.contains(" ") && q.contains("."))
+        val remoteOk = prefs.getBoolean("suggest", true) && cur?.incognito != true && !isUrl
+        val engine = ENGINES[prefs.getInt("engine", 0)].first
+        val key = engine + "|" + q.lowercase()
+        val cached = sugCache[key]
+        renderSuggest(q, local, cached ?: emptyList())
+        if (!remoteOk || cached != null) return
+        val task = Runnable {
+            Thread {
+                val r = Suggest.remote(engine, q)
+                runOnUiThread {
+                    if (r.isNotEmpty()) sugCache[key] = r
+                    if (id == suggestSeq && urlBar.hasFocus()) renderSuggest(q, local, r)
+                }
+            }.start()
+        }
+        suggestTask = task
+        ui.postDelayed(task, 120)
+    }
+
+    private fun localSuggest(q: String): List<Sug> {
+        val k = q.lowercase()
+        val out = ArrayList<Sug>()
+        val seen = HashSet<String>()
+        fun scan(l: List<Store.Item>, kind: Int) {
+            for (i in l) {
+                if (out.size >= 3) return
+                if ((i.title.lowercase().contains(k) || i.url.lowercase().contains(k)) && seen.add(i.url))
+                    out.add(Sug(i.title.ifBlank { i.url }, kind, i.url))
+            }
+        }
+        try {
+            scan(bookmarks.list(), 2)
+            if (cur?.incognito != true) scan(history.list(), 1)
+        } catch (e: Exception) { }
+        return out
+    }
+
+    private fun hideSuggest() {
+        suggestSeq++
+        suggestTask?.let { ui.removeCallbacks(it) }
+        if (::suggestBox.isInitialized) suggestBox.visibility = View.GONE
+    }
+
+    private fun renderSuggest(q: String, local: List<Sug>, remote: List<String>) {
+        val items = ArrayList<Sug>(local)
+        val lower = items.map { it.text.lowercase() }.toSet()
+        for (r in remote) { if (items.size >= 7) break; if (r.lowercase() !in lower) items.add(Sug(r, 0, null)) }
+        if (items.isEmpty()) { suggestBox.visibility = View.GONE; return }
+        val d = isDark()
+        val fg = if (d) 0xFFE8ECF5.toInt() else 0xFF1B2030.toInt()
+        val sub = (fg and 0x00FFFFFF) or 0x99000000.toInt()
+        val card = GradientDrawable()
+        card.cornerRadius = dp(18).toFloat()
+        card.setColor(if (d) 0xFF1B2236.toInt() else Color.WHITE)
+        card.setStroke(dp(1), if (d) 0x33FFFFFF else 0x22000000)
+        suggestBox.background = card
+        suggestBox.setPadding(0, dp(6), 0, dp(6))
+        suggestBox.removeAllViews()
+        val lp = suggestBox.layoutParams as FrameLayout.LayoutParams
+        lp.gravity = if (prefs.getInt("addrpos", 0) == 1) Gravity.BOTTOM else Gravity.TOP
+        suggestBox.layoutParams = lp
+        val o = TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackground, o, true)
+        for (sg in items) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setBackgroundResource(o.resourceId)
+            val ic = TextView(this)
+            ic.text = when (sg.kind) { 1 -> "🕘"; 2 -> "★"; else -> "🔍" }
+            ic.textSize = 15f
+            ic.gravity = Gravity.CENTER
+            ic.setTextColor(accentColor())
+            row.addView(ic, LinearLayout.LayoutParams(dp(44), dp(48)))
+            val col = LinearLayout(this)
+            col.orientation = LinearLayout.VERTICAL
+            val tv = TextView(this)
+            tv.textSize = 15f
+            tv.maxLines = 1
+            tv.ellipsize = TextUtils.TruncateAt.END
+            tv.setTextColor(fg)
+            val sp = SpannableString(sg.text)
+            // phần người dùng đã gõ giữ nguyên, phần gợi ý thêm vào in đậm
+            if (sg.kind == 0 && sg.text.startsWith(q, true)) sp.setSpan(StyleSpan(android.graphics.Typeface.BOLD), q.length, sg.text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            tv.text = sp
+            col.addView(tv)
+            if (sg.url != null) {
+                val u = TextView(this)
+                u.text = sg.url.removePrefix("https://").removePrefix("http://").removePrefix("www.")
+                u.textSize = 11.5f
+                u.maxLines = 1
+                u.ellipsize = TextUtils.TruncateAt.END
+                u.setTextColor(sub)
+                col.addView(u)
+            }
+            row.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
+            val fillBtn = TextView(this)
+            fillBtn.text = "↖"
+            fillBtn.textSize = 18f
+            fillBtn.gravity = Gravity.CENTER
+            fillBtn.setTextColor(sub)
+            val fillText = sg.url ?: sg.text
+            fillBtn.setOnClickListener {
+                urlBar.setText(fillText)
+                urlBar.setSelection(urlBar.text.length)
+            }
+            row.addView(fillBtn, LinearLayout.LayoutParams(dp(44), dp(48)))
+            row.setOnClickListener {
+                val target = sg.url ?: sg.text
+                hideSuggest()
+                hideKeyboard()
+                urlBar.clearFocus()
+                loadInput(target)
+            }
+            suggestBox.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+        }
+        suggestBox.visibility = View.VISIBLE
+    }
+
     // ---------------------------------------------------------------- loading
 
     private fun loadHome(t: Tab) {
@@ -929,7 +1369,13 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         val html = HomePage.html(isDark(), bg, System.currentTimeMillis(), ENGINES[prefs.getInt("engine", 0)].first, dials())
         t.web.loadDataWithBaseURL(HOME, html, "text/html", "utf-8", HOME)
         t.url = HOME
-        if (t === cur) urlBar.setText("")
+        if (t === cur) setUrlText("")
+    }
+
+    /** Google chặn đăng nhập trong WebView ("Trình duyệt này có thể không an toàn"), nên trang đăng nhập dùng UA kiểu Firefox. */
+    private fun applyUa(t: Tab, host: String?) {
+        val want = if (host == "accounts.google.com") SIGNIN_UA else if (t.desktop) DESKTOP_UA else mobileUa
+        if (t.web.settings.userAgentString != want) t.web.settings.userAgentString = want
     }
 
     private fun loadInput(raw: String) {
@@ -941,6 +1387,8 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             !s.contains(" ") && Patterns.WEB_URL.matcher(s).matches() -> if (s.contains("://")) s else "https://$s"
             else -> ENGINES[prefs.getInt("engine", 0)].second + Uri.encode(s)
         }
+        armLoader()
+        applyUa(t, Uri.parse(url).host)
         t.web.loadUrl(url)
     }
 
@@ -1279,9 +1727,24 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         chip.setPadding(dp(10), dp(4), dp(10), dp(4))
         chip.background = rounded((accent and 0x00FFFFFF) or 0x22000000, 14)
         chip.setOnClickListener { go { showBackup() } }
+        val signed = googleSignedIn()
+        val gchip = TextView(this)
+        gchip.text = if (signed) "Đã đăng nhập Google" else "Đăng nhập Google"
+        gchip.textSize = 12f
+        gchip.setTextColor(if (signed) Color.WHITE else accent)
+        gchip.setPadding(dp(10), dp(4), dp(10), dp(4))
+        gchip.background = rounded(if (signed) accent else (accent and 0x00FFFFFF) or 0x22000000, 14)
+        gchip.setOnClickListener { go { googleAccount() } }
+        av.setOnClickListener { go { googleAccount() } }
+        val chips = LinearLayout(this)
+        chips.orientation = LinearLayout.HORIZONTAL
+        chips.addView(chip)
+        val glp = LinearLayout.LayoutParams(WRAP, WRAP)
+        glp.leftMargin = dp(6)
+        chips.addView(gchip, glp)
         val clp = LinearLayout.LayoutParams(WRAP, WRAP)
         clp.topMargin = dp(6)
-        who.addView(chip, clp)
+        who.addView(chips, clp)
         head.addView(who, LinearLayout.LayoutParams(0, WRAP, 1f))
         val gear = TextView(this)
         gear.text = "⚙"
@@ -1455,6 +1918,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("✈", "Lưu ngoại tuyến", false) { savePageOffline(t) },
             MenuTile("↩", "Mở lại tab", false) { reopenTab() },
             MenuTile("▣", "Chế độ game", gameMode) { toggleGameMode() },
+            MenuTile("🎮", "Phím ảo", padOn) { togglePad() },
             MenuTile("▷", "Video nổi", false) { floatVideo() },
             MenuTile("⊠", "Ẩn QC thủ công", false) { startAdPicker() },
             MenuTile("⊕", "Đọc sau", false) {
@@ -1534,6 +1998,25 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             setLayout(MATCH, (resources.displayMetrics.heightPixels * 0.9).toInt())
         }
         dlg.show()
+    }
+
+    /** Có cookie phiên của Google trong WebView nghĩa là người dùng đã tự đăng nhập. */
+    private fun googleSignedIn(): Boolean {
+        val c = try { CookieManager.getInstance().getCookie("https://accounts.google.com") } catch (e: Exception) { null } ?: return false
+        return Regex("(^|;\\s*)(SAPISID|__Secure-1PSID)=").containsMatchIn(c)
+    }
+
+    private fun googleAccount() {
+        if (!googleSignedIn()) {
+            newTab("https://accounts.google.com/ServiceLogin?hl=vi&continue=https%3A%2F%2Fmyaccount.google.com%2F", false)
+            toast("Hãy đăng nhập tài khoản Google của bạn")
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Tài khoản Google")
+            .setMessage("Bạn đang đăng nhập Google trong Siso Browser. Gmail, YouTube, Drive… dùng chung phiên này.")
+            .setPositiveButton("Mở tài khoản") { _, _ -> newTab("https://myaccount.google.com/", false) }
+            .setNegativeButton("Đăng xuất") { _, _ -> newTab("https://accounts.google.com/Logout?hl=vi", false) }
+            .setNeutralButton("Đóng", null).show()
     }
 
     private fun renameProfile() {
@@ -2086,6 +2569,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         section("Chung")
         row("SISO Store", "Mở kho ứng dụng của Siso", null) { dismissSettings(); newTab(STORE_URL, false) }
         row("Công cụ tìm kiếm", null, value(ENGINES[prefs.getInt("engine", 0)].first)) { pickEngine() }
+        switchRow("Gợi ý khi tìm kiếm", "Gửi chữ đang gõ tới công cụ tìm kiếm để lấy gợi ý. Tab ẩn danh không gửi", "suggest", true) { hideSuggest() }
         row("Đặt làm trình duyệt mặc định", "Mở liên kết từ ứng dụng khác bằng Siso Browser", null) {
             try { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } catch (e: Exception) { toast("Không mở được cài đặt") }
         }

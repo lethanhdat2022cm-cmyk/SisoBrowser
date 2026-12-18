@@ -41,3 +41,14 @@ giữ màn hình sáng, chế độ game (toàn màn hình + khóa xoay), ẩn b
   Xoá toàn bộ ở Cài đặt → Quyền riêng tư và bảo mật.
 - **Danh sách đọc** (menu ⋮ → Danh sách đọc, "Đọc sau" để thêm trang đang mở).
 - **SISO Store** (https://soitrangstore.netlify.app/): có sẵn trong lối tắt trang chủ (đầu danh sách), menu ⋮ và Cài đặt → Chung.
+
+## Bản 1.4
+- **Gợi ý khi tìm kiếm**: gõ vào thanh địa chỉ sẽ hiện danh sách gợi ý từ khoá (theo công cụ tìm kiếm đang chọn) cùng dấu trang / lịch sử khớp chữ đã gõ.
+  Chạm để mở, bấm ↖ để chép gợi ý lên thanh địa chỉ rồi sửa tiếp. Tắt ở Cài đặt → Gợi ý khi tìm kiếm; tab ẩn danh không gửi chữ đang gõ đi đâu cả.
+- **Hiệu ứng tải mới**: thanh tải gradient theo màu nhấn, có vệt sáng và đầu phát sáng, chạy ngay khi bắt đầu mở trang và lao nốt khi xong (không còn giật layout khi bắt đầu/kết thúc tải).
+  Trang mở từ thanh địa chỉ mà chậm sẽ hiện màn chờ logo sói Siso Store (vòng sáng quay, vệt sáng lướt qua logo); trang tải nhanh thì không hiện.
+- Màn khởi động có logo sói. Ô **SISO Store** ở trang chủ dùng logo thay cho chữ S.
+- **Phím ảo cho game web PC** (menu ⋮ → Phím ảo): tự bật chế độ máy tính, chế độ game và xoay ngang. Nút gửi phím thật vào trang; cần điều hướng WASD hoặc mũi tên;
+  chạm vào chỗ trống được chuyển nguyên cho trang (làm chuột, kéo xoay camera). Bấm ✎ để tự chỉnh: kéo để di chuyển, chạm để đổi phím / nhãn / cỡ / xoá,
+  thêm nút hoặc cần, chỉnh độ đậm, đặt lại. Bố cục lưu theo từng trang web.
+- **Đăng nhập Google**: chạm ảnh hồ sơ hoặc nút "Đăng nhập Google" trong menu ⋮ để tự đăng nhập tài khoản của bạn; phiên này dùng chung cho Gmail, YouTube, Drive… trong các tab. Đã đăng nhập thì nút đổi thành "Đã đăng nhập Google" (mở tài khoản / đăng xuất).

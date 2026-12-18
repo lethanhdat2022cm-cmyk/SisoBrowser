@@ -5,7 +5,7 @@ object HomePage {
         val tiles = StringBuilder()
         dials.forEachIndexed { i, d ->
             fun esc(x: String) = x.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
-            tiles.append("<a href=\"").append(esc(d.third)).append("\" ontouchstart=\"dn(").append(i).append(")\" ontouchend=\"up()\" ontouchmove=\"up()\" onclick=\"if(lp){lp=0;return false}\"><i>").append(esc(d.first)).append("</i>").append(esc(d.second)).append("</a>")
+            tiles.append("<a href=\"").append(esc(d.third)).append("\" ontouchstart=\"dn(").append(i).append(")\" ontouchend=\"up()\" ontouchmove=\"up()\" onclick=\"if(lp){lp=0;return false}\"><i>").append(if (d.third.contains("soitrangstore.netlify.app")) "<img src=\"https://siso.home/logo\" alt=\"\">" else esc(d.first)).append("</i>").append(esc(d.second)).append("</a>")
         }
         tiles.append("<a href=\"https://siso.home/add\"><i>＋</i>Thêm</a>")
         val fg = if (hasBg) "#ffffff" else if (dark) "#E8ECF5" else "#1B2030"
@@ -36,7 +36,8 @@ input{width:100%;height:52px;border-radius:26px;border:0;padding:0 22px;font-siz
 input::placeholder{color:%FG%;opacity:.55}
 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:28px}
 .grid a{display:flex;flex-direction:column;align-items:center;text-decoration:none;color:%FG%;font-size:12px}
-.grid i{width:56px;height:56px;border-radius:50%;background:%FIELD%;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:26px;margin-bottom:7px}
+.grid i{width:56px;height:56px;border-radius:50%;background:%FIELD%;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:26px;margin-bottom:7px;overflow:hidden}
+.grid i img{width:100%;height:100%;object-fit:cover;transform:scale(1.2);pointer-events:none}
 </style></head><body><div class="shade"></div><div class="c">
 <div class="brand">Siso</div><div class="clock" id="t"></div><div id="d"></div>
 <form onsubmit="go();return false"><input id="q" type="search" placeholder="Tìm bằng %ENGINE% hoặc nhập địa chỉ" autocomplete="off"></form>
