@@ -100,6 +100,32 @@ var h=document.createElement('h1');h.textContent=document.title;h.style.cssText=
 a.querySelectorAll('h2,h3,p').forEach(function(e){var t=e.textContent.trim();if(t.length<2)return;var n=document.createElement(e.tagName==='P'?'p':'h3');n.textContent=t;n.style.margin='0 0 14px';w.appendChild(n);});
 d.appendChild(w);document.documentElement.appendChild(d);})();"""
 
+        const val AD_PICK_JS = """(function(){
+if(window.__sisoPick)return;window.__sisoPick=1;
+var box=document.createElement('div');
+box.style.cssText='position:fixed;z-index:2147483646;pointer-events:none;border:2px solid #ff3b30;background:rgba(255,59,48,.25);display:none;box-sizing:border-box';
+var bar=document.createElement('div');
+bar.style.cssText='position:fixed;left:8px;right:8px;top:8px;z-index:2147483647;background:rgba(0,0,0,.88);color:#fff;font:14px sans-serif;padding:10px 12px;border-radius:12px;display:flex;align-items:center;gap:10px';
+var msg=document.createElement('span');msg.style.flex='1';msg.textContent='Chạm vào quảng cáo cần ẩn';
+var done=document.createElement('button');done.textContent='Xong';done.style.cssText='border:0;border-radius:8px;padding:6px 14px;font:14px sans-serif;background:#fff;color:#000';
+bar.appendChild(msg);bar.appendChild(done);
+document.documentElement.appendChild(box);document.documentElement.appendChild(bar);
+var n=0;
+function ok(e){return e&&e.nodeType===1&&e!==document.body&&e!==document.documentElement&&!bar.contains(e)&&e!==box;}
+function show(e){if(!ok(e)){box.style.display='none';return;}var r=e.getBoundingClientRect();box.style.display='block';box.style.left=r.left+'px';box.style.top=r.top+'px';box.style.width=r.width+'px';box.style.height=r.height+'px';}
+function sel(e){var p=[];while(e&&e.nodeType===1&&e!==document.body&&e!==document.documentElement){
+if(e.id&&/^[A-Za-z][A-Za-z0-9_-]*$/.test(e.id)&&document.querySelectorAll('#'+e.id).length===1){p.unshift('#'+e.id);return p.join(' > ');}
+var i=1,s=e;while((s=s.previousElementSibling)){if(s.tagName===e.tagName)i++;}
+p.unshift(e.tagName.toLowerCase()+':nth-of-type('+i+')');e=e.parentElement;}
+p.unshift('body');return p.join(' > ');}
+function click(ev){if(bar.contains(ev.target))return;ev.preventDefault();ev.stopPropagation();var e=ev.target;if(!ok(e))return;
+var s=sel(e);e.style.setProperty('display','none','important');box.style.display='none';
+try{Siso.hideAd(s);}catch(x){}n++;msg.textContent='Đã ẩn '+n+' mục. Chạm tiếp hoặc bấm Xong';}
+function touch(ev){if(bar.contains(ev.target))return;show(ev.target);}
+document.addEventListener('click',click,true);document.addEventListener('touchstart',touch,true);document.addEventListener('touchmove',touch,true);
+done.onclick=function(ev){ev.stopPropagation();document.removeEventListener('click',click,true);document.removeEventListener('touchstart',touch,true);document.removeEventListener('touchmove',touch,true);box.remove();bar.remove();window.__sisoPick=0;try{Siso.pickDone();}catch(x){}};
+})();"""
+
         const val PIP_JS = """(function(){
 if(window.__sisoPip)return;window.__sisoPip=1;
 var b=document.createElement('div');b.textContent='\u29C9';
@@ -126,12 +152,25 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     private inner class Bridge {
         @JavascriptInterface
         fun pip() { pipPending = true }
+
+        // Chỉ nhận khi người dùng đang ở chế độ chọn quảng cáo, và chỉ lưu cho trang đang mở.
+        @JavascriptInterface
+        fun hideAd(sel: String) {
+            if (!adPicking || !Regex("^[#A-Za-z0-9_:()> .\\-]{1,500}$").matches(sel)) return
+            val host = Uri.parse(cur?.url ?: return).host ?: return
+            saveAdRule(host, sel)
+        }
+
+        @JavascriptInterface
+        fun pickDone() { adPicking = false }
     }
 
     private lateinit var prefs: SharedPreferences
     private lateinit var bookmarks: Store
     private lateinit var history: Store
     private lateinit var offline: Store
+    private lateinit var readingList: Store
+    @Volatile private var adPicking = false
     private lateinit var root: LinearLayout
     private lateinit var topBar: LinearLayout
     private lateinit var tabBar: LinearLayout
@@ -192,6 +231,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         bookmarks = Store(this, "bookmarks")
         history = Store(this, "history")
         offline = Store(this, "offline")
+        readingList = Store(this, "reading")
         buildUi()
         applyNightFilter()
         applyProxy()
@@ -434,7 +474,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
 
     // ---------------------------------------------------------------- tabs
 
-    private fun newTab(url: String, incognito: Boolean) {
+    private fun newTab(url: String, incognito: Boolean, foreground: Boolean = true) {
         val t = Tab(incognito)
         val w = WebView(this)
         if (incognito) {
@@ -453,7 +493,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         t.holder.setOnChildScrollUpCallback { _, _ -> w.scrollY > 0 }
         content.addView(t.holder, 0, FrameLayout.LayoutParams(MATCH, MATCH))
         tabs.add(t)
-        switchTo(t)
+        if (foreground) switchTo(t) else { t.holder.visibility = View.GONE; updateCount() }
         if (url == HOME) loadHome(t) else w.loadUrl(url)
         if (incognito) toast("Tab ẩn danh: không lưu lịch sử")
     }
@@ -719,7 +759,16 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             val ex = r.extra
             if (ex == null) false else when (r.type) {
                 WebView.HitTestResult.IMAGE_TYPE, WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> { showLinkMenu(ex, true); true }
-                WebView.HitTestResult.SRC_ANCHOR_TYPE -> { showLinkMenu(ex, false); true }
+                WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
+                    var shown = false
+                    val h = android.os.Handler(android.os.Looper.getMainLooper(), android.os.Handler.Callback { m ->
+                        if (!shown) { shown = true; showLinkMenu(ex, false, m.data?.getString("title")) }
+                        true
+                    })
+                    w.requestFocusNodeHref(h.obtainMessage())
+                    h.postDelayed({ if (!shown) { shown = true; showLinkMenu(ex, false, null) } }, 600)
+                    true
+                }
                 else -> false
             }
         }
@@ -770,6 +819,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
 
             override fun onPageStarted(v: WebView, url: String, f: Bitmap?) {
                 v.settings.allowFileAccess = url.startsWith("file:")
+                adPicking = false
                 t.url = url
                 t.media.clear()
                 refreshTabStrip()
@@ -786,6 +836,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 t.title = v.title ?: url
                 refreshTabStrip()
                 if (prefs.getBoolean("adblock", true)) v.evaluateJavascript(AdBlock.CSS_JS, null)
+                Uri.parse(url).host?.let { h -> adRulesJs(h)?.let { js -> v.evaluateJavascript(js, null) } }
                 v.evaluateJavascript(PIP_JS, null)
                 if (!t.incognito && url.startsWith("http") && !url.startsWith(HOME)) history.add(Store.Item(t.title, url))
                 if (t === cur && prefs.getBoolean("autotr", false) && url.startsWith("http") &&
@@ -971,15 +1022,101 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         }
     }
 
-    private fun showLinkMenu(url: String, image: Boolean) {
+    private fun showLinkMenu(url: String, image: Boolean, text: String? = null) {
         val items = ArrayList<Pair<String, () -> Unit>>()
         fun add(l: String, a: () -> Unit) { items.add(l to a) }
-        add("Mở trong tab mới") { newTab(url, false) }
-        add("Mở trong tab ẩn danh") { newTab(url, true) }
-        add("Sao chép liên kết") { copy(url); toast("Đã chép") }
-        if (image) add("Tải ảnh về") { download(url) }
+        val web = url.startsWith("http://") || url.startsWith("https://")
+        add("Mở bằng thẻ mới và chuyển đến") { newTab(url, false) }
+        add("Mở bằng thẻ mới (chạy nền)") { newTab(url, false, false); toast("Đã mở tab nền") }
+        add("Mở bằng thẻ ẩn danh") { newTab(url, true) }
+        if (web) add("Mở bằng ứng dụng khác") { openExternal(url) }
+        if (web && !image) add("Xem trước trang") { previewPage(url) }
+        add("Sao chép địa chỉ liên kết") { copy(url); toast("Đã chép") }
+        if (!image && !text.isNullOrBlank()) add("Sao chép văn bản liên kết") { copy(text.trim()); toast("Đã chép") }
+        add(if (image) "Tải ảnh về" else "Tải đường liên kết xuống") { download(url) }
+        if (web && !image) add("Thêm vào danh sách đọc") {
+            readingList.add(Store.Item(text?.trim().takeUnless { it.isNullOrEmpty() } ?: url, url))
+            toast("Đã thêm vào danh sách đọc")
+        }
+        add("Chia sẻ đường liên kết") { shareText(url) }
+        add("Ẩn quảng cáo thủ công") { startAdPicker() }
         AlertDialog.Builder(this).setTitle(url.take(60))
             .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+    }
+
+    private fun openExternal(url: String) {
+        try {
+            val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+            startActivity(Intent.createChooser(i, "Mở bằng"))
+        } catch (e: Exception) { toast("Không mở được liên kết") }
+    }
+
+    private fun shareText(text: String) {
+        try {
+            val i = Intent(Intent.ACTION_SEND)
+            i.type = "text/plain"
+            i.putExtra(Intent.EXTRA_TEXT, text)
+            startActivity(Intent.createChooser(i, "Chia sẻ"))
+        } catch (e: Exception) { toast("Không chia sẻ được") }
+    }
+
+    /** Xem nhanh trang trong hộp thoại mà không mở tab. */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun previewPage(url: String) {
+        val w = WebView(this)
+        w.settings.javaScriptEnabled = true
+        w.settings.domStorageEnabled = true
+        w.settings.allowFileAccess = false
+        w.settings.allowContentAccess = false
+        w.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+        w.webViewClient = WebViewClient()
+        val box = FrameLayout(this)
+        box.addView(w, FrameLayout.LayoutParams(MATCH, (resources.displayMetrics.heightPixels * 0.65).toInt()))
+        AlertDialog.Builder(this).setTitle(url.take(60))
+            .setView(box)
+            .setPositiveButton("Mở trong tab mới") { _, _ -> newTab(url, false) }
+            .setNegativeButton("Đóng", null)
+            .setOnDismissListener { box.removeAllViews(); w.destroy() }
+            .show()
+        w.loadUrl(url)
+    }
+
+    // ---------------------------------------------------------------- ẩn quảng cáo thủ công
+
+    private fun adRules(): JSONObject = try { JSONObject(prefs.getString("adrules", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+
+    @Synchronized
+    private fun saveAdRule(host: String, sel: String) {
+        val o = adRules()
+        val a = o.optJSONArray(host) ?: JSONArray()
+        for (i in 0 until a.length()) if (a.optString(i) == sel) return
+        a.put(sel)
+        o.put(host, a)
+        prefs.edit().putString("adrules", o.toString()).apply()
+    }
+
+    private fun adRuleCount(): Int {
+        val o = adRules()
+        var n = 0
+        o.keys().forEach { n += o.optJSONArray(it)?.length() ?: 0 }
+        return n
+    }
+
+    /** JS ẩn các mục người dùng đã chọn trên trang thuộc tên miền này; null nếu chưa có mục nào. */
+    private fun adRulesJs(host: String): String? {
+        val a = adRules().optJSONArray(host) ?: return null
+        if (a.length() == 0) return null
+        val css = StringBuilder()
+        for (i in 0 until a.length()) css.append(a.optString(i)).append("{display:none!important}")
+        return "(function(){var s=document.createElement('style');s.textContent=" + JSONObject.quote(css.toString()) +
+            ";(document.head||document.documentElement).appendChild(s);})();"
+    }
+
+    private fun startAdPicker() {
+        val t = cur ?: return
+        if (!t.url.startsWith("http") || t.url.startsWith(HOME)) { toast("Hãy mở một trang web rồi thử lại"); return }
+        adPicking = true
+        t.web.evaluateJavascript(AD_PICK_JS, null)
     }
 
     private var uiBgBmp: Bitmap? = null
@@ -1251,6 +1388,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("☆", "Dấu trang", false) { showList(bookmarks, "Dấu trang (giữ để xóa)") },
             MenuTile("↓", "Tải xuống", false) { openDownloads() },
             MenuTile("↺", "Lịch sử", false) { showList(history, "Lịch sử") },
+            MenuTile("☰", "Danh sách đọc", false) { showList(readingList, "Danh sách đọc (giữ để xóa)") },
             MenuTile("✈", "Trang ngoại tuyến", false) { showOffline() }
         ))
 
@@ -1315,7 +1453,12 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("✈", "Lưu ngoại tuyến", false) { savePageOffline(t) },
             MenuTile("↩", "Mở lại tab", false) { reopenTab() },
             MenuTile("▣", "Chế độ game", gameMode) { toggleGameMode() },
-            MenuTile("▷", "Video nổi", false) { floatVideo() }
+            MenuTile("▷", "Video nổi", false) { floatVideo() },
+            MenuTile("⊠", "Ẩn QC thủ công", false) { startAdPicker() },
+            MenuTile("⊕", "Đọc sau", false) {
+                if (!t.url.startsWith("http") || t.url.startsWith(HOME)) toast("Không thêm được trang này")
+                else { readingList.add(Store.Item(t.title.ifBlank { t.url }, t.url)); toast("Đã thêm vào danh sách đọc") }
+            }
         )
         val tl = TextView(this)
         tl.text = "Công cụ"
@@ -1956,6 +2099,11 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             tabs.forEach { CookieManager.getInstance().setAcceptThirdPartyCookies(it.web, allow) }
             cur?.web?.reload()
         }
+        row("Quảng cáo đã ẩn thủ công", "Chạm để xoá toàn bộ", value("${adRuleCount()}")) {
+            AlertDialog.Builder(this).setTitle("Xoá các mục đã ẩn?")
+                .setPositiveButton("Xoá") { _, _ -> prefs.edit().remove("adrules").apply(); refreshSettings() }
+                .setNegativeButton("Huỷ", null).show()
+        }
         row("VPN / Proxy", null, value(if (prefs.getBoolean("proxyOn", false)) "Đang bật" else "Tắt")) { showProxy() }
         row("Xóa dữ liệu duyệt web", "Cookie, bộ nhớ đệm và lịch sử", null) { confirmClear() }
         section("Nội dung")
@@ -2065,8 +2213,8 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             .setNegativeButton("Đóng", null)
         if (store === history) b.setNeutralButton("Xóa hết") { _, _ -> store.clear(); toast("Đã xóa lịch sử") }
         val d = b.show()
-        if (store === bookmarks) d.listView.setOnItemLongClickListener { _, _, pos, _ ->
-            store.remove(l[pos].url); d.dismiss(); toast("Đã xóa dấu trang"); true
+        if (store === bookmarks || store === readingList) d.listView.setOnItemLongClickListener { _, _, pos, _ ->
+            store.remove(l[pos].url); d.dismiss(); toast("Đã xóa khỏi danh sách"); true
         }
     }
 

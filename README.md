@@ -35,3 +35,8 @@ giữ màn hình sáng, chế độ game (toàn màn hình + khóa xoay), ẩn b
 - Sửa lỗi kéo thanh tab bị đứt giữa chừng khi vuốt.
 - **Ảnh nền cho thanh công cụ** (Cài đặt → Hình thức → Dùng ảnh nền cho thanh công cụ): dùng ảnh đã chọn ở mục Hình nền
   làm nền sau thanh tab và thanh địa chỉ.
+- **Menu giữ liên kết** đầy đủ hơn: mở tab mới và chuyển đến / mở tab nền / tab ẩn danh, mở bằng ứng dụng khác,
+  xem trước trang, sao chép địa chỉ và văn bản liên kết, tải đường liên kết, thêm vào danh sách đọc, chia sẻ.
+- **Ẩn quảng cáo thủ công**: chạm vào mục cần ẩn trên trang, app nhớ theo từng trang web (menu ⋮ hoặc giữ liên kết).
+  Xoá toàn bộ ở Cài đặt → Quyền riêng tư và bảo mật.
+- **Danh sách đọc** (menu ⋮ → Danh sách đọc, "Đọc sau" để thêm trang đang mở).
