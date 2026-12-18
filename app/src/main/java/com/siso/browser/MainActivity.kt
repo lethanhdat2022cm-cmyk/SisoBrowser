@@ -89,7 +89,8 @@ document.querySelectorAll('img').forEach(function(i){if((i.naturalWidth||0)>=200
 document.querySelectorAll('meta[property="og:image"],meta[property="og:video"]').forEach(function(m){add(m.content,m.getAttribute('property')==='og:video'?'v':'i')});
 return JSON.stringify(r);})()"""
 
-        const val DEFAULT_DIALS = "Y\tYouTube\thttps://www.youtube.com\nF\tFacebook\thttps://www.facebook.com\nG\tGoogle\thttps://www.google.com\nW\tWikipedia\thttps://vi.wikipedia.org\nT\tTikTok\thttps://www.tiktok.com\nH\tGitHub\thttps://github.com\nD\tDịch\thttps://translate.google.com\nB\tBản đồ\thttps://www.google.com/maps"
+        const val STORE_URL = "https://soitrangstore.netlify.app/"
+        const val DEFAULT_DIALS = "S\tSISO Store\thttps://soitrangstore.netlify.app/\nY\tYouTube\thttps://www.youtube.com\nF\tFacebook\thttps://www.facebook.com\nG\tGoogle\thttps://www.google.com\nW\tWikipedia\thttps://vi.wikipedia.org\nT\tTikTok\thttps://www.tiktok.com\nH\tGitHub\thttps://github.com\nD\tDịch\thttps://translate.google.com\nB\tBản đồ\thttps://www.google.com/maps"
 
         const val READER_JS = """(function(){var o=document.getElementById('__sisoR');if(o){o.remove();return;}
 var a=document.querySelector('article')||document.querySelector('main')||document.body;
@@ -736,7 +737,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         s.allowFileAccess = false
         s.allowContentAccess = false
         s.textZoom = prefs.getInt("zoom", 100)
-        s.blockNetworkImages = prefs.getBoolean("noimg", false)
+        s.blockNetworkImage = prefs.getBoolean("noimg", false)
         if (t.incognito) { s.cacheMode = WebSettings.LOAD_NO_CACHE; s.saveFormData = false }
         if (mobileUa.isEmpty()) mobileUa = s.userAgentString.replace("; wv", "").replace("Version/4.0 ", "")
         s.userAgentString = mobileUa
@@ -1336,7 +1337,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         q("VPN", "VPN", proxyOn, onOff(proxyOn), false) { showProxy() }
         q("◈", "Tiết kiệm", saver, onOff(saver), true) {
             val v = toggle("noimg", false)
-            tabs.forEach { it.web.settings.blockNetworkImages = v }
+            tabs.forEach { it.web.settings.blockNetworkImage = v }
             cur?.web?.reload()
         }
         q("⊘", "Chặn QC", ads, onOff(ads), true) { toggle("adblock", true); cur?.web?.reload() }
@@ -1389,6 +1390,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("↓", "Tải xuống", false) { openDownloads() },
             MenuTile("↺", "Lịch sử", false) { showList(history, "Lịch sử") },
             MenuTile("☰", "Danh sách đọc", false) { showList(readingList, "Danh sách đọc (giữ để xóa)") },
+            MenuTile("◆", "SISO Store", false) { newTab(STORE_URL, false) },
             MenuTile("✈", "Trang ngoại tuyến", false) { showOffline() }
         ))
 
@@ -2082,6 +2084,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             switchRow("Tự động chuyển trang", "Tự dịch trang nước ngoài sang tiếng Việt (mặc định tắt)", "autotr", false) { }
         } else {
         section("Chung")
+        row("SISO Store", "Mở kho ứng dụng của Siso", null) { dismissSettings(); newTab(STORE_URL, false) }
         row("Công cụ tìm kiếm", null, value(ENGINES[prefs.getInt("engine", 0)].first)) { pickEngine() }
         row("Đặt làm trình duyệt mặc định", "Mở liên kết từ ứng dụng khác bằng Siso Browser", null) {
             try { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } catch (e: Exception) { toast("Không mở được cài đặt") }
@@ -2109,7 +2112,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         section("Nội dung")
         switchRow("Tự động chuyển trang", "Tự dịch trang nước ngoài sang tiếng Việt (mặc định tắt)", "autotr", false) { }
         switchRow("Tiết kiệm dữ liệu", "Không tải ảnh trên trang", "noimg", false) { v ->
-            tabs.forEach { t -> t.web.settings.blockNetworkImages = v }
+            tabs.forEach { t -> t.web.settings.blockNetworkImage = v }
             cur?.web?.reload()
         }
         section("Nâng cao")
@@ -2282,7 +2285,12 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     // ---------------------------------------------------------------- lối tắt trang chủ
 
     private fun dials(): List<Triple<String, String, String>> {
-        val raw = prefs.getString("dials", null) ?: DEFAULT_DIALS
+        var raw = prefs.getString("dials", null) ?: DEFAULT_DIALS
+        if (!prefs.getBoolean("storeDial", false)) {
+            val e = prefs.edit().putBoolean("storeDial", true)
+            if (!raw.contains(STORE_URL)) { raw = "S\tSISO Store\t$STORE_URL\n" + raw; e.putString("dials", raw) }
+            e.apply()
+        }
         return raw.lines().filter { it.isNotBlank() }.mapNotNull {
             val p = it.split("\t")
             if (p.size == 3) Triple(p[0], p[1], p[2]) else null

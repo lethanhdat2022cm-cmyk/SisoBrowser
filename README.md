@@ -40,3 +40,4 @@ giữ màn hình sáng, chế độ game (toàn màn hình + khóa xoay), ẩn b
 - **Ẩn quảng cáo thủ công**: chạm vào mục cần ẩn trên trang, app nhớ theo từng trang web (menu ⋮ hoặc giữ liên kết).
   Xoá toàn bộ ở Cài đặt → Quyền riêng tư và bảo mật.
 - **Danh sách đọc** (menu ⋮ → Danh sách đọc, "Đọc sau" để thêm trang đang mở).
+- **SISO Store** (https://soitrangstore.netlify.app/): có sẵn trong lối tắt trang chủ (đầu danh sách), menu ⋮ và Cài đặt → Chung.
