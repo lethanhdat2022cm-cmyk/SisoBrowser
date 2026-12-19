@@ -8,3 +8,4 @@ build/
 *.jks
 *.keystore
 !app/siso.keystore
+app/src/main/jniLibs/

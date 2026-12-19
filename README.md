@@ -52,3 +52,95 @@ giữ màn hình sáng, chế độ game (toàn màn hình + khóa xoay), ẩn b
   chạm vào chỗ trống được chuyển nguyên cho trang (làm chuột, kéo xoay camera). Bấm ✎ để tự chỉnh: kéo để di chuyển, chạm để đổi phím / nhãn / cỡ / xoá,
   thêm nút hoặc cần, chỉnh độ đậm, đặt lại. Bố cục lưu theo từng trang web.
 - **Đăng nhập Google**: chạm ảnh hồ sơ hoặc nút "Đăng nhập Google" trong menu ⋮ để tự đăng nhập tài khoản của bạn; phiên này dùng chung cho Gmail, YouTube, Drive… trong các tab. Đã đăng nhập thì nút đổi thành "Đã đăng nhập Google" (mở tài khoản / đăng xuất).
+
+## v1.5.0 — Trình code tích hợp (✐)
+- Nút **✐** trên thanh trên: bấm để mở HTML của trang đang xem trong trình code; **giữ** để mở trình code trống. Cũng có trong menu ⋮ ("Xem/sửa HTML trang", "Trình code").
+- Trình code dùng khung CodeQuest Playground (`app/src/main/assets/codequest.html`, màn hình `CodeActivity`): nhiều ngôn ngữ, tô màu, số dòng, xem trước, kéo chia khung, trả lại/trở lại.
+- Với HTML: nút **↗ Mở trong tab** mở bản đã sửa thành tab mới trong trình duyệt.
+
+## v1.5.0 (tiếp) — Mở rộng không gian lập trình: 23 ngôn ngữ, theo 6 nhóm
+- Thêm **12 ngôn ngữ mới**: CSS, TypeScript, Rust, Kotlin, Dart, R, Julia, SQL, Lua, Shell, Solidity, Assembly —
+  cộng với 11 ngôn ngữ cũ (HTML, JavaScript, Python, PHP, Java, C#, Go, Ruby, C, C++, Swift) thành **23 ngôn ngữ**,
+  nhóm theo Web / Backend / Hệ thống / Mobile / Data-AI / Khác (`LANG_GROUPS` trong `codequest.html`).
+- **Nút (i) Mức hỗ trợ**: bảng chú thích phân biệt rõ 4 việc khác nhau — tô màu cú pháp, gợi ý mã, chạy/thực thi, gỡ lỗi —
+  và ghi rõ mức hỗ trợ thật của từng ngôn ngữ, tránh gây hiểu nhầm "tô màu được" nghĩa là "chạy được":
+  - ✓ Chạy thật: HTML, CSS, JavaScript (CSS được áp thật vào một trang mẫu, không phải mô phỏng).
+  - ◐ Chạy thử: TypeScript (tự lược bỏ phần khai báo kiểu rồi chạy như JavaScript thật — không phải trình biên dịch TypeScript đầy đủ).
+  - ○ Chỉ xem trước: Python, Java, C++, C, C#, PHP, Ruby, Go, Swift, Rust, Kotlin, Dart, R, Julia, Lua, Shell
+    (dò lệnh in ra màn hình để mô phỏng kết quả, không biên dịch/chạy code thật).
+  - ✎ Chỉ tô màu + gợi ý: SQL, Solidity, Assembly (chưa có cách mô phỏng hợp lý trong khung này).
+- Mỗi ngôn ngữ mới có: khởi tạo mẫu, hướng dẫn cú pháp cơ bản ((?)), từ khoá gợi ý khi gõ, tô màu cú pháp riêng
+  (CSS có bộ tô màu riêng cho comment khối `/* */`, chọn phần tử `.lop`/`#id`), và mẫu có sẵn (≡) để chèn nhanh.
+- **Gợi ý chữ khi gõ từng ký tự được mở rộng**: ngoài từ khoá cố định của ngôn ngữ, giờ còn gợi ý luôn các tên
+  biến/hàm bạn đã tự gõ ở chỗ khác trong bài (tự hoàn thành kiểu IDE) — gõ vài ký tự đầu là thấy, chạm vào gợi ý để điền nốt.
+
+## Sửa lỗi: app không nhớ các tab đang mở
+- Trước đây app luôn mở lại đúng 1 tab Trang bắt đầu mỗi lần mở lên — chưa hề lưu lại các tab đang mở, nên thoát app
+  (hoặc hệ thống tự tắt app) rồi vào lại là mất hết các tab đang xem.
+- Giờ danh sách tab (trừ tab ẩn danh) được lưu lại mỗi khi rời khỏi app (bấm Home, chuyển app khác, tắt màn hình...)
+  và mỗi khi đóng một tab, rồi tự mở lại đúng các tab đó (đúng tab đang chọn trước đó) ở lần mở app kế tiếp.
+  Nếu mở app bằng cách bấm vào một liên kết từ app khác, các tab cũ vẫn được mở lại ở nền, còn liên kết đó mở thêm tab mới lên trước.
+
+## Search Switcher — chuyển công cụ tìm kiếm ngay trên thanh tìm kiếm, không cần vào Cài đặt
+- Bấm vào thanh tìm kiếm (dù đang để trống hay đang gõ chữ) sẽ thấy một hàng nút tròn Google / Bing / DuckDuckGo /
+  Cốc Cốc ngay phía trên — chạm vào tên công cụ nào là chuyển luôn sang công cụ đó, không phải mở menu ⋮ → Cài đặt nữa.
+- Vẫn giữ nguyên bàn phím và các gợi ý đang có, bấm xong là tìm tiếp bằng công cụ mới ngay.
+- Lựa chọn dùng chung với mục "Công cụ tìm kiếm" trong Cài đặt → hai nơi luôn đồng bộ.
+
+## v1.8.0 — SISO OS (PC / PE)
+- Trong **Terminal** gõ `os`: hiện menu chọn **PC** (bản máy tính, giao diện desktop) hoặc **PE** (bản điện thoại).
+- Cả hai dùng khung HTML `app/src/main/assets/siso-os.html`.
+- **PE là launcher thật**: có ô **Ứng dụng** (liệt kê app cài trong máy, bấm để mở) và nút **Kích hoạt launcher** để đặt làm màn hình chính.
+  Mục HOME (`OsHome`) trong manifest mặc định tắt, chỉ bật khi kích hoạt ở PE; bản **PC không có** kích hoạt launcher.
+
+## v1.8.1 — đo tốc độ tải
+- Cài đặt → **Hiện thời gian tải trang**: sau mỗi trang báo "Hiện hình" (lúc thấy nội dung đầu tiên) và "Tải xong".
+- Tra DNS trước khi bấm Enter (lúc đang gõ địa chỉ); màn chờ logo tự ẩn sau tối đa 5 giây (trước là 10 giây).
+
+## v1.10.2 — Trình code nhận tệp để chỉnh sửa
+- **Mở từ app khác**: trong trình quản lý tệp / app khác chọn "Mở bằng" hoặc "Chia sẻ" một tệp văn bản, mã, JSON, XML, SVG → chọn **Sửa bằng Siso Code**.
+- **Nút Mở tệp** trong trình code: chọn tệp bất kỳ trong máy (văn bản, tối đa 2 MB). Ngôn ngữ tự nhận theo đuôi tệp; đuôi lạ (.txt, .json, .svg, .obj…) mở như HTML.
+- **Nút Lưu tệp**: lưu đè lên tệp gốc nếu ứng dụng chứa tệp cho phép ghi, không thì lưu bản mới vào Tải xuống/SisoBrowser.
+- **Siso Studio → Sửa mã**: mở SVG (Vector), HTML (Giao diện), .obj (3D) thẳng trong trình code.
+
+## v1.10.1 — Siso Studio mở rộng
+- **Vector**: công cụ Bézier (chạm các điểm, đường cong mượt, "Kết thúc đường").
+- **Đa phương tiện**: cắt và ghép âm thanh (thêm nhiều đoạn vào hàng, lưu WAV); cắt video theo khoảng thời gian (lưu WebM, chạy theo thời gian thực nên mất bằng đúng độ dài đoạn cắt).
+- **3D**: nhập .obj và .glb (hình học tam giác, bỏ qua vật liệu/hoạt ảnh/nén Draco), xuất .obj.
+- **Giao diện**: nhiều màn hình, gán "Chuyển đến" cho từng phần tử, nút Chạy thử, xuất HTML có điều hướng.
+
+## v1.10.0 — Siso Studio (môi trường đồ họa tích hợp)
+- Menu ⋮ → **Siso Studio** (◈), hoặc gõ `studio` trong Terminal. Chạy offline, khung `app/src/main/assets/studio.html`, màn `StudioActivity`.
+- 5 tab dùng chung một **thư viện tài nguyên**: nút "Gửi vào thư viện" ở mọi tab, rồi chèn ảnh đó vào tab Giao diện.
+  - **Vẽ 2D**: cọ / tẩy, nhiều lớp (thêm, chọn, ẩn/hiện), hoàn tác, chèn ảnh, xuất PNG.
+  - **Vector**: chữ nhật, elip, đường, di chuyển, màu tô / viền / độ dày, xuất SVG.
+  - **Giao diện**: khung điện thoại, kéo thả Nút / Ô nhập / Thẻ / Chữ / Ảnh, chỉnh nội dung, màu, bo góc, cỡ chữ, xuất HTML (wireframe / prototype tĩnh).
+  - **Đa phương tiện**: ảnh có bộ lọc (sáng, tương phản, xám, mờ, đổi màu) xuất PNG; phát thử âm thanh / video, chỉnh tốc độ.
+  - **3D**: khối lập phương / chóp / bát diện, kéo để xoay, tô bóng hoặc khung dây, xuất PNG.
+- Tệp xuất lưu ở Tải xuống/SisoBrowser (Android 10+); máy cũ hơn lưu trong thư mục riêng của app.
+
+## v1.9.5 — Launcher PE theo khung Win 11
+- Menu Start: mục **Đã ghim** có cả app thật của máy; nút **Tất cả ứng dụng** xếp A–Z (gồm app SISO OS và app thật); ô tìm kiếm tìm được cả hai, gõ không dấu vẫn ra.
+- Ô tìm kiếm trên thanh tác vụ và nút ⌘ tìm được cả lệnh lẫn ứng dụng; Enter mở kết quả đầu tiên.
+- Menu chuột phải / nhấn giữ: Mở, Tác vụ (shortcut), Ghim vào Start, Ghim vào thanh tác vụ, Tạo lối tắt trên màn hình nền, Thông tin ứng dụng, Gỡ cài đặt. Menu đổi màu theo theme sáng hoặc tối.
+- Ba danh sách ghim lưu riêng (Start, thanh tác vụ, màn hình nền); tự đổi từ danh sách ghim của bản 1.9.4.
+- Sửa: thả tay sau khi nhấn giữ lâu không còn mở nhầm app; dùng menu không làm Start tự đóng; nút Back đóng menu, tìm kiếm hoặc Start trước.
+
+## v1.9.4 — Launcher PE đầy đủ hơn
+- Nhấn giữ một ứng dụng: ghim lên màn hình chính, thông tin ứng dụng, gỡ cài đặt, shortcut của app (shortcut chỉ có khi SISO OS là launcher mặc định).
+- App ghim hiện thành biểu tượng ở màn hình chính, 4 app đầu hiện thêm ở thanh dưới như dock. Danh sách ghim được lưu lại.
+- Hiện cả app trong hồ sơ công việc (có huy hiệu), dùng LauncherApps; tự quay về cách cũ nếu không dùng được.
+- Tự làm mới khi cài hoặc gỡ app ở mọi hồ sơ. Thêm quyền REQUEST_DELETE_PACKAGES cho việc gỡ app.
+
+## v1.9.3 — Sửa launcher SISO OS PE
+- Bấm Home khi đang là launcher: cập nhật đúng trạng thái, Back không còn thoát launcher; Back đóng cửa sổ trên cùng trước.
+- Launcher chạy task riêng (`taskAffinity`), bấm Home không còn dọn mất tab của trình duyệt.
+- Danh sách ứng dụng tự cập nhật khi cài hoặc gỡ app, icon được cache.
+
+## v1.9.0 — Auto Click toàn màn hình
+- Menu ⋮ → **Auto Click** (◎). Cần bật dịch vụ **Siso Auto Click** trong Cài đặt → Trợ năng (dùng để gửi nhấp/vuốt/giữ; không đọc nội dung màn hình).
+- 6 chế độ: Điểm đơn, Điểm đa (nhấp + vuốt), Đồng bộ (nhiều điểm nhấp cùng lúc, tối đa 10), Ghi lại, Nhấn và Giữ, Tất cả trong một.
+- Thanh điều khiển nổi: ▶/II chạy-dừng, + thêm điểm, ↗ thêm vuốt, ◉ thêm nhấn giữ, − xoá điểm cuối, ▣ lưu, ◐ ẩn/hiện điểm, ⚙ mở cài đặt, ✥ kéo di chuyển thanh, ⌂ về app, ✕ đóng. Kéo các điểm đánh số để đặt vị trí.
+- Chế độ Ghi lại: bấm ● rồi thao tác trên màn hình (lớp ghi chặn thao tác xuống ứng dụng bên dưới), bấm ■ để dừng, sau đó ▶ để phát lại.
+- Cài đặt: số vòng lặp, khoảng nghỉ, thời gian giữ/vuốt, trễ khi bắt đầu, tự dừng sau N giây, Chế độ Game, thanh tự gấp, thanh nằm ngang, ngẫu nhiên hóa thời gian/vị trí, kích thước/độ trong suốt/chế độ tối của điểm và thanh.
+- Kịch bản được lưu trong máy (giữ lâu một kịch bản để xoá).

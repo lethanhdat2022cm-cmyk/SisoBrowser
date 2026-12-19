@@ -135,7 +135,7 @@ done.onclick=function(ev){ev.stopPropagation();document.removeEventListener('cli
 
         const val PIP_JS = """(function(){
 if(window.__sisoPip)return;window.__sisoPip=1;
-var b=document.createElement('div');b.textContent='\u29C9';
+var b=document.createElement('div');b.setAttribute('data-siso','1');b.textContent='\u29C9';
 b.style.cssText='position:fixed;z-index:2147483647;width:38px;height:38px;border-radius:19px;background:rgba(0,0,0,.65);color:#fff;font:22px/38px sans-serif;text-align:center;display:none;box-shadow:0 0 6px rgba(0,0,0,.5)';
 var cur=null;
 function best(){var bv=null,ba=0;document.querySelectorAll('video').forEach(function(v){var r=v.getBoundingClientRect();var w=Math.min(r.right,innerWidth)-Math.max(r.left,0);var h=Math.min(r.bottom,innerHeight)-Math.max(r.top,0);if(w>150&&h>90&&w*h>ba){ba=w*h;bv=v;}});return bv;}
@@ -170,6 +170,17 @@ document.documentElement.appendChild(b);setInterval(upd,500);
 
         @JavascriptInterface
         fun pickDone() { adPicking = false }
+
+        // Nhận dữ liệu blob chỉ trong 60 giây sau khi người dùng chủ động bấm tải một liên kết blob.
+        @JavascriptInterface
+        fun blobData(name: String, mime: String, b64: String) {
+            if (System.currentTimeMillis() - blobAsk > 60000) return
+            blobAsk = 0
+            dl.saveBase64(name, mime, b64)
+        }
+
+        @JavascriptInterface
+        fun blobFail(msg: String) { runOnUiThread { toast("Không tải được tệp blob") } }
 
         // Tin tức cho trang bắt đầu. Cũng chỉ trả lời khi tab hiện tại là trang bắt đầu của Siso.
         @JavascriptInterface
@@ -236,6 +247,8 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     }
 
     private lateinit var prefs: SharedPreferences
+    private var blobAsk = 0L
+    private val dl by lazy { Downloader(this) { toast(it) } }
     private lateinit var bookmarks: Store
     private lateinit var history: Store
     private lateinit var offline: Store
@@ -306,6 +319,18 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         fileCb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data))
         fileCb = null
     }
+    private val codeLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val d = r.data ?: return@registerForActivityResult
+        val f = d.getStringExtra(CodeActivity.RESULT_FILE) ?: return@registerForActivityResult
+        val base = d.getStringExtra(CodeActivity.RESULT_BASE)?.takeIf { it.startsWith("http") } ?: "https://code.siso/"
+        val html = try { File(f).readText() } catch (e: Exception) { null } ?: return@registerForActivityResult
+        newTab("about:blank", false)
+        cur?.let { t ->
+            t.web.loadDataWithBaseURL(base, html, "text/html", "utf-8", base)
+            t.url = base
+            setUrlText(display(base))
+        }
+    }
     private val pickBg = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) saveBg(uri)
     }
@@ -331,12 +356,59 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             override fun handleOnBackPressed() { onBack() }
         })
         if (Build.VERSION.SDK_INT <= 28) requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
-        newTab(intent?.data?.toString() ?: HOME, false)
+        // Mở lại các tab của phiên trước (nếu có); nếu đang mở app từ một liên kết (VIEW intent)
+        // thì vẫn khôi phục các tab cũ ở nền rồi mở thêm tab cho liên kết đó lên trước.
+        val fromIntent = intent?.data?.toString()
+        val restored = restoreSession()
+        if (fromIntent != null) newTab(fromIntent, false) else if (!restored) newTab(HOME, false)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.data?.let { newTab(it.toString(), false) }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        saveSession()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        saveSession()
+    }
+
+    /** Lưu danh sách tab đang mở (bỏ qua tab ẩn danh) để khôi phục lại lần sau mở app. */
+    private fun saveSession() {
+        try {
+            val arr = JSONArray()
+            var curIdx = -1
+            tabs.forEach { t ->
+                if (t.incognito) return@forEach
+                if (t.url != HOME && !t.url.startsWith("http")) return@forEach
+                val o = JSONObject()
+                o.put("url", t.url)
+                o.put("title", t.title)
+                arr.put(o)
+                if (t === cur) curIdx = arr.length() - 1
+            }
+            prefs.edit().putString("session_tabs", arr.toString()).putInt("session_cur", curIdx).apply()
+        } catch (e: Exception) { }
+    }
+
+    /** Mở lại các tab đã lưu ở lần thoát trước. Trả về true nếu khôi phục được ít nhất 1 tab. */
+    private fun restoreSession(): Boolean {
+        val raw = prefs.getString("session_tabs", null) ?: return false
+        return try {
+            val arr = JSONArray(raw)
+            if (arr.length() == 0) return false
+            val curIdx = prefs.getInt("session_cur", 0).coerceIn(0, arr.length() - 1)
+            for (i in 0 until arr.length()) {
+                val url = arr.getJSONObject(i).optString("url", HOME)
+                newTab(url, false, foreground = (i == curIdx))
+            }
+            true
+        } catch (e: Exception) { false }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -361,7 +433,12 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
     }
 
-    private fun isDark() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    // Theo lựa chọn của người dùng (Sáng/Tối) thay vì đọc cấu hình hệ thống, để đổi qua lại luôn đúng ngay lập tức.
+    private fun isDark() = when (prefs.getInt("night", 1)) {
+        1 -> false
+        2 -> true
+        else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
 
     // ---------------------------------------------------------------- UI
 
@@ -424,6 +501,9 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         topBar.addView(iconBtn("→") { cur?.web?.let { if (it.canGoForward()) it.goForward() } }, LinearLayout.LayoutParams(dp(38), dp(44)))
         topBar.addView(iconBtn("⌂") { cur?.let { loadHome(it) } }, LinearLayout.LayoutParams(dp(38), dp(44)))
         topBar.addView(urlBar, LinearLayout.LayoutParams(0, dp(42), 1f))
+        val pen = iconBtn("✐", 19f) { openCode(true) }
+        pen.setOnLongClickListener { openCode(false); true }
+        topBar.addView(pen, LinearLayout.LayoutParams(dp(34), dp(44)))
         tabsBtn = iconBtn("1", 13f) { showTabs() }
         tabsBtn.typeface = android.graphics.Typeface.DEFAULT_BOLD
         val tlp = LinearLayout.LayoutParams(dp(26), dp(26))
@@ -637,6 +717,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         if (tabs.isEmpty()) newTab(HOME, false)
         else if (cur === t || cur == null) switchTo(tabs[minOf(i, tabs.size - 1)])
         else updateCount()
+        saveSession()
     }
 
     private fun capture(t: Tab) {
@@ -865,7 +946,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         }
 
         w.setDownloadListener { url, _, cd, mime, _ ->
-            if (url.startsWith("blob:")) toast("Không tải được liên kết blob") else download(url, cd, mime)
+            if (url.startsWith("blob:")) downloadBlob(t, url, cd, mime) else download(url, cd, mime, t)
         }
 
         w.setOnLongClickListener {
@@ -888,6 +969,8 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             }
         }
 
+        var tStart = 0L
+        var tPaint = -1L
         w.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                 val u = r.url
@@ -940,6 +1023,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             }
 
             override fun onPageStarted(v: WebView, url: String, f: Bitmap?) {
+                tStart = System.currentTimeMillis(); tPaint = -1L
                 v.settings.allowFileAccess = url.startsWith("file:")
                 adPicking = false
                 t.url = url
@@ -953,11 +1037,17 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             }
 
             override fun onPageCommitVisible(v: WebView, url: String) {
+                if (tPaint < 0 && tStart > 0) tPaint = System.currentTimeMillis() - tStart
                 if (t === cur) hideLoader()
             }
 
             override fun onPageFinished(v: WebView, url: String) {
                 t.holder.isRefreshing = false
+                if (t === cur && tStart > 0 && url.startsWith("http") && prefs.getBoolean("loadtime", false)) {
+                    val done = System.currentTimeMillis() - tStart
+                    val paint = if (tPaint >= 0) "%.1fs".format(tPaint / 1000.0) else "chưa rõ"
+                    toast("Hiện hình: $paint | Tải xong: ${"%.1f".format(done / 1000.0)}s")
+                }
                 if (t === cur) { progress.finish(); hideLoader() }
                 if (!t.incognito && Uri.parse(url).host == "myaccount.google.com" && googleSignedIn()) toast("Đã đăng nhập Google")
                 t.url = url
@@ -1291,7 +1381,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         loaderArmed = true
         val tk = ++loaderToken
         ui.postDelayed({ if (loaderArmed && tk == loaderToken) loader.show() }, 280)
-        ui.postDelayed({ if (tk == loaderToken) hideLoader() }, 10000) // chốt an toàn, ví dụ khi liên kết chỉ để tải tệp
+        ui.postDelayed({ if (tk == loaderToken) hideLoader() }, 5000) // chốt an toàn, ví dụ khi liên kết chỉ để tải tệp
     }
 
     private fun hideLoader() {
@@ -1301,12 +1391,23 @@ document.documentElement.appendChild(b);setInterval(upd,500);
 
     // ---------------------------------------------------------------- gợi ý từ khoá
 
+    private var lastWarm = ""
+
+    /** Tra DNS trước trong luồng nền khi người dùng đang gõ địa chỉ, để lúc bấm Enter đã có sẵn. */
+    private fun warmDns(raw: String) {
+        val host = try { Uri.parse(if (raw.contains("://")) raw else "https://$raw").host } catch (e: Exception) { null } ?: return
+        if (host == lastWarm || !host.contains(".")) return
+        lastWarm = host
+        Thread { try { java.net.InetAddress.getByName(host) } catch (e: Exception) { } }.start()
+    }
+
     private fun onTyped(q: String) {
         suggestTask?.let { ui.removeCallbacks(it) }
         if (q.isEmpty()) { if (urlBar.hasFocus()) showQuickPanel() else hideSuggest(); return }
         val id = ++suggestSeq
         val local = localSuggest(q)
         val isUrl = q.startsWith("http") || (!q.contains(" ") && q.contains("."))
+        if (isUrl) warmDns(q)
         val remoteOk = prefs.getBoolean("suggest", true) && cur?.incognito != true && !isUrl
         val engine = ENGINES[prefs.getInt("engine", 0)].first
         val key = engine + "|" + q.lowercase()
@@ -1344,6 +1445,52 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         return out
     }
 
+    /** Search Switcher — chuyển công cụ tìm kiếm ngay trên thanh tìm kiếm, không cần vào Cài đặt.
+     *  onPicked được gọi sau khi chuyển, để nơi gọi tự vẽ lại đúng danh sách của nó (giữ bàn phím/tiêu điểm). */
+    private fun buildEngineSwitcher(onPicked: () -> Unit): View {
+        val d = isDark()
+        val fg = if (d) 0xFFE8ECF5.toInt() else 0xFF1B2030.toInt()
+        val accent = accentColor()
+        val tileBg = if (d) 0xFF2A3350.toInt() else 0xFFF1EFFB.toInt()
+        val scroll = HorizontalScrollView(this)
+        scroll.isHorizontalScrollBarEnabled = false
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.setPadding(dp(10), dp(6), dp(10), dp(6))
+        val curIdx = prefs.getInt("engine", 0)
+        ENGINES.forEachIndexed { i, e ->
+            val chip = TextView(this)
+            chip.text = e.first
+            chip.textSize = 12.5f
+            chip.gravity = Gravity.CENTER
+            chip.setPadding(dp(13), dp(6), dp(13), dp(6))
+            val bg = GradientDrawable()
+            bg.cornerRadius = dp(999).toFloat()
+            if (i == curIdx) {
+                bg.setColor(accent)
+                chip.setTextColor(Color.WHITE)
+                chip.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            } else {
+                bg.setColor(tileBg)
+                chip.setTextColor(fg)
+            }
+            chip.background = bg
+            chip.setOnClickListener {
+                if (i != prefs.getInt("engine", 0)) {
+                    prefs.edit().putInt("engine", i).apply()
+                    tabs.filter { it.url.startsWith(HOME) }.forEach { loadHome(it) }
+                    toast("Đã chuyển công cụ tìm kiếm sang ${e.first}")
+                }
+                onPicked()
+            }
+            val lp = LinearLayout.LayoutParams(WRAP, WRAP)
+            lp.marginEnd = dp(8)
+            row.addView(chip, lp)
+        }
+        scroll.addView(row, LinearLayout.LayoutParams(WRAP, WRAP))
+        return scroll
+    }
+
     private fun hideSuggest() {
         suggestSeq++
         suggestTask?.let { ui.removeCallbacks(it) }
@@ -1378,6 +1525,9 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, o, true)
 
         fun closePanel() { hideSuggest(); hideKeyboard(); urlBar.clearFocus() }
+
+        // ---- Search Switcher: đổi công cụ tìm kiếm ngay tại đây, không cần vào Cài đặt
+        suggestBox.addView(buildEngineSwitcher { showQuickPanel() }, LinearLayout.LayoutParams(MATCH, WRAP))
 
         // ---- thẻ trang hiện tại
         val onHome = t.url.startsWith(HOME) || t.url.isBlank()
@@ -1511,6 +1661,8 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         suggestBox.layoutParams = lp
         val o = TypedValue()
         theme.resolveAttribute(android.R.attr.selectableItemBackground, o, true)
+        // ---- Search Switcher: đổi công cụ tìm kiếm ngay cả khi đang gõ, không cần vào Cài đặt
+        suggestBox.addView(buildEngineSwitcher { renderSuggest(q, local, remote) }, LinearLayout.LayoutParams(MATCH, WRAP))
         for (sg in items) {
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
@@ -1598,6 +1750,34 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         t.web.loadUrl(url)
     }
 
+    // ---------------------------------------------------------------- trình code tích hợp (✐)
+
+    /** fromPage = true: nạp HTML của trang đang xem vào trình code; false: mở trình code trống. */
+    private fun openCode(fromPage: Boolean) {
+        val i = Intent(this, CodeActivity::class.java)
+        val t = cur
+        if (!fromPage || t == null) { codeLauncher.launch(i); return }
+        if (!t.url.startsWith("http")) {
+            toast("Trang này không có HTML web — mở trình code trống")
+            codeLauncher.launch(i); return
+        }
+        val js = "(function(){var c=document.documentElement.cloneNode(true);" +
+            "c.querySelectorAll('[data-siso],#__sisoR').forEach(function(e){e.remove()});" +
+            "return '<!DOCTYPE html>\\n'+c.outerHTML;})()"
+        t.web.evaluateJavascript(js) { raw ->
+            val html = try { JSONTokener(raw).nextValue() as? String } catch (e: Exception) { null }
+            if (html == null) { toast("Không đọc được HTML của trang"); return@evaluateJavascript }
+            try {
+                val f = File(cacheDir, "page_source.html")
+                f.writeText(html)
+                i.putExtra(CodeActivity.EXTRA_FILE, f.absolutePath)
+                i.putExtra(CodeActivity.EXTRA_URL, t.url)
+                i.putExtra(CodeActivity.EXTRA_TITLE, t.title)
+                codeLauncher.launch(i)
+            } catch (e: Exception) { toast("Không lưu được HTML để mở") }
+        }
+    }
+
     // ---------------------------------------------------------------- translate
 
     private fun translatePage(tab: Tab? = cur) {
@@ -1623,19 +1803,49 @@ document.documentElement.appendChild(b);setInterval(upd,500);
 
     // ---------------------------------------------------------------- downloads / media
 
-    private fun download(url: String, cd: String? = null, mime: String? = null) {
-        try {
-            val name = URLUtil.guessFileName(url, cd, mime)
-            val req = DownloadManager.Request(Uri.parse(url))
-            req.setTitle(name)
-            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            req.addRequestHeader("User-Agent", cur?.web?.settings?.userAgentString ?: mobileUa)
-            CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
-            cur?.url?.let { if (it.startsWith("http")) req.addRequestHeader("Referer", it) }
-            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "SisoBrowser/$name")
-            (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-            toast("Đang tải: $name")
-        } catch (e: Exception) { toast("Lỗi tải: ${e.message}") }
+    private fun cookiesFor(t: Tab?, url: String): String? = try {
+        if (t != null && t.incognito && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE))
+            ProfileStore.getInstance().getProfile("incognito")?.cookieManager?.getCookie(url)
+        else CookieManager.getInstance().getCookie(url)
+    } catch (e: Exception) { null }
+
+    private fun downloadProxy(): java.net.Proxy? {
+        if (!prefs.getBoolean("proxyOn", false)) return null
+        val p = (prefs.getString("proxy", "") ?: "").trim()
+        if (p.isEmpty()) return null
+        return try {
+            val socks = p.startsWith("socks", true)
+            val hp = p.substringAfter("://").substringBefore('/')
+            java.net.Proxy(if (socks) java.net.Proxy.Type.SOCKS else java.net.Proxy.Type.HTTP,
+                java.net.InetSocketAddress.createUnresolved(hp.substringBeforeLast(':'), hp.substringAfterLast(':').toInt()))
+        } catch (e: Exception) { null }
+    }
+
+    private fun askNotifPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+    }
+
+    private fun download(url: String, cd: String? = null, mime: String? = null, tab: Tab? = cur) {
+        if (!(url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:"))) {
+            toast("Không tải được loại liên kết này"); return
+        }
+        askNotifPermission()
+        val ua = tab?.web?.settings?.userAgentString ?: mobileUa
+        val ref = tab?.url?.takeIf { it.startsWith("http") }
+        dl.start(url, cd, mime, ua, cookiesFor(tab, url), ref, downloadProxy())
+    }
+
+    private fun downloadBlob(t: Tab, url: String, cd: String?, mime: String?) {
+        askNotifPermission()
+        blobAsk = System.currentTimeMillis()
+        val name = android.webkit.URLUtil.guessFileName(url, cd, mime)
+        val js = "(function(u,n){fetch(u).then(function(r){return r.blob()}).then(function(b){var f=new FileReader();" +
+            "f.onload=function(){var d=f.result;Siso.blobData(n,b.type||'',d.substring(d.indexOf(',')+1));};f.readAsDataURL(b);})" +
+            ".catch(function(e){Siso.blobFail(String(e));});})(" + JSONObject.quote(url) + "," + JSONObject.quote(name) + ")"
+        t.web.evaluateJavascript(js, null)
+        toast("Đang lấy dữ liệu tệp…")
     }
 
     private fun copy(text: String) {
@@ -1763,7 +1973,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         if (a.length() == 0) return null
         val css = StringBuilder()
         for (i in 0 until a.length()) css.append(a.optString(i)).append("{display:none!important}")
-        return "(function(){var s=document.createElement('style');s.textContent=" + JSONObject.quote(css.toString()) +
+        return "(function(){var s=document.createElement('style');s.setAttribute('data-siso','1');s.textContent=" + JSONObject.quote(css.toString()) +
             ";(document.head||document.documentElement).appendChild(s);})();"
     }
 
@@ -2082,7 +2292,11 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("↺", "Lịch sử", false) { showList(history, "Lịch sử") },
             MenuTile("☰", "Danh sách đọc", false) { showList(readingList, "Danh sách đọc (giữ để xóa)") },
             MenuTile("◆", "SISO Store", false) { newTab(STORE_URL, false) },
-            MenuTile("⇩", "Trang ngoại tuyến", false) { showOffline() }
+            MenuTile("⇩", "Trang ngoại tuyến", false) { showOffline() },
+            MenuTile("✐", "Xem/sửa HTML trang", false) { openCode(true) },
+            MenuTile("$", "Terminal", false) { startActivity(Intent(this, TerminalActivity::class.java)) },
+            MenuTile("</>", "Trình code", false) { openCode(false) },
+            MenuTile("◈", "Siso Studio", false) { startActivity(Intent(this, StudioActivity::class.java)) }
         ))
 
         // ---- hàng cài đặt nhanh
@@ -2140,6 +2354,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("Aa", "Tìm trong trang", false) { findInPage() },
             MenuTile("文", "Dịch trang", false) { translatePage() },
             MenuTile("¶", "Chế độ đọc", false) { t.web.evaluateJavascript(READER_JS, null) },
+            MenuTile("◎", "Auto Click", false) { startActivity(Intent(this, ClickerActivity::class.java)) },
             MenuTile("♪", "Đọc to", false) { toggleSpeak(t) },
             MenuTile("▭", "Bản máy tính", t.desktop) { toggleDesktop(t) },
             MenuTile("PDF", "Lưu PDF", false) { savePdf(t) },
@@ -2305,7 +2520,21 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     private fun showAppearance() { showSettings(0, 1) }
 
     private fun openDownloads() {
-        try { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (e: Exception) { toast("Không mở được mục Tải xuống") }
+        val list = dl.items
+        val labels = list.map { it.name + "\n" + it.state }.toTypedArray()
+        val b = AlertDialog.Builder(this).setTitle("Tải xuống (${list.size})")
+        if (list.isEmpty()) b.setMessage("Chưa có tệp nào được tải trong lần mở app này.\nTệp được lưu ở Tải xuống/SisoBrowser.")
+        else b.setItems(labels) { _, i ->
+            val it = list[i]
+            val u = it.uri
+            if (u == null) { toast(if (it.state == "Hoàn tất") "Mở thư mục Tải xuống để xem tệp" else it.state); return@setItems }
+            try { startActivity(dl.openIntent(u, it.mime)) } catch (e: Exception) { toast("Không có ứng dụng mở được tệp này") }
+        }
+        b.setNeutralButton("Mở thư mục Tải xuống") { _, _ ->
+            try { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            catch (e: Exception) { toast("Không mở được mục Tải xuống") }
+        }
+        b.setNegativeButton("Đóng", null).show()
     }
 
     // ---------------------------------------------------------------- trang ngoại tuyến
@@ -2880,6 +3109,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         section("Giao diện")
         row("Chủ đề", null, value(night)) { pickNight() }
         switchRow("Ép trang web sang nền tối", "Chỉ áp dụng khi chủ đề tối", "webdark", true) { tabs.forEach { t -> applyWebDark(t) } }
+        switchRow("Hiện thời gian tải trang", "Báo số giây hiện hình và tải xong sau mỗi trang, để biết chậm ở đâu", "loadtime", false) { }
         row("Cỡ chữ", null, value("${prefs.getInt("zoom", 100)}%")) { pickZoom() }
         row("Hình nền", "Chọn ảnh từ máy làm nền, hoặc về nền mặc định", null) { pickBgMenu() }
         section("Quyền riêng tư và bảo mật")

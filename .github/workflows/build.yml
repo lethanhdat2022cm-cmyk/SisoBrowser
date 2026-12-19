@@ -18,6 +18,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: 8.7
+      # Terminal Linux: lấy proot bản portable (dựa trên proot của Termux) và đặt thành lib*.so
+      # để Android cho phép chạy. Alpine rootfs được app tải về lúc người dùng mở lần đầu.
+      - name: Fetch proot
+        run: |
+          set -euo pipefail
+          B=https://skirsten.github.io/proot-portable-android-binaries
+          mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/armeabi-v7a
+          curl -fsSL "$B/aarch64/proot" -o app/src/main/jniLibs/arm64-v8a/libproot.so
+          curl -fsSL "$B/armv7/proot" -o app/src/main/jniLibs/armeabi-v7a/libproot.so
+          ls -la app/src/main/jniLibs/*/
       - run: gradle assembleDebug --no-daemon
       - run: cp app/build/outputs/apk/debug/app-debug.apk SisoBrowser.apk
       - uses: actions/upload-artifact@v4

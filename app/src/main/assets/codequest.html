@@ -1,0 +1,1227 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CodeQuest Playground</title>
+<style>
+:root{
+  --bg:#0f1117;--panel:#171a24;--panel2:#1d2130;--text:#e8eaf0;--muted:#9099b0;
+  --accent:#7c5cff;--accent2:#39d6a8;--danger:#ff6b6b;--border:#2a2e3d;--warn:#f5b041;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]){
+    --bg:#f4f5f9;--panel:#ffffff;--panel2:#eef0f6;--text:#1b1d27;--muted:#5c6378;--border:#dde1ec;
+  }
+}
+:root[data-theme="dark"]{--bg:#0f1117;--panel:#171a24;--panel2:#1d2130;--text:#e8eaf0;--muted:#9099b0;--border:#2a2e3d;}
+*{box-sizing:border-box;}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,Segoe UI,Roboto,sans-serif;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);}
+header{padding:16px 20px;border-bottom:1px solid var(--border);}
+header h1{font-size:18px;margin:0;}
+header h1 span{color:var(--accent);}
+header p{margin:4px 0 0;font-size:12.5px;color:var(--muted);}
+.bar{display:flex;gap:8px;padding:10px 14px;overflow-x:auto;border-bottom:1px solid var(--border);}
+.chip{background:var(--panel2);border:1px solid var(--border);color:var(--muted);padding:7px 12px;border-radius:999px;cursor:pointer;font-size:13px;white-space:nowrap;}
+.chip.active{border-color:var(--accent);color:var(--text);box-shadow:0 0 0 1px var(--accent) inset;}
+.sugg{background:var(--panel2);border:1px solid var(--accent);color:var(--accent2);padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12.5px;font-family:ui-monospace,Menlo,Consolas,monospace;white-space:nowrap;}
+main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px;}
+@media (max-width:820px){main{grid-template-columns:1fr;}}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;}
+h2{font-size:15px;margin:0 0 8px;display:flex;align-items:center;gap:8px;}
+.badge{font-size:10.5px;background:var(--warn);color:#241a00;padding:2px 7px;border-radius:5px;font-weight:600;}
+.badge.real{background:var(--accent2);}
+.toolbar{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap;}
+.toolbtn{background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:7px;cursor:pointer;font-size:12.5px;}
+.editor-wrap{display:flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:#0b0d13;}
+.line-nums{padding:10px 8px;text-align:right;color:#4a5068;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px;line-height:1.5;user-select:none;background:#0b0d13;border-right:1px solid var(--border);white-space:pre;overflow:hidden;}
+.code-area{position:relative;flex:1;min-height:0;}
+.highlight-layer, #editor{position:absolute;top:0;left:0;right:0;bottom:0;margin:0;padding:10px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px;line-height:1.5;white-space:pre;overflow:auto;box-sizing:border-box;border:none;}
+.highlight-layer{color:#e8eaf0;z-index:1;pointer-events:none;}
+.highlight-layer code{white-space:pre;}
+#editor{background:transparent;color:transparent;caret-color:#e8eaf0;resize:none;z-index:2;}
+.tok-key{color:#7c5cff;font-weight:600;}
+.tok-str{color:#39d6a8;}
+.tok-com{color:#5c6378;font-style:italic;}
+.tok-num{color:#f5b041;}
+.suggRow{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;min-height:30px;}
+.console{background:#0b0d13;color:#d7d9e3;border-radius:8px;padding:10px;font-family:ui-monospace,Menlo,Consolas,monospace;
+  font-size:13px;flex:1;min-height:0;overflow:auto;white-space:pre-wrap;word-break:break-word;}
+iframe{width:100%;flex:1;min-height:0;border:1px solid var(--border);border-radius:8px;background:#fff;display:none;}
+.guide{font-size:12.5px;color:var(--muted);margin-top:4px;display:none;white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;
+  background:var(--panel2);border-radius:8px;padding:10px;line-height:1.5;}
+.toggle{font-size:12px;color:var(--accent2);margin-top:8px;cursor:pointer;user-select:none;}
+.note{font-size:11.5px;color:var(--muted);margin-top:10px;line-height:1.5;}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:14px;}
+
+html,body{height:100%;overflow:hidden;}
+.app-shell{height:calc(100vh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;overflow:hidden;background:var(--bg);}
+.titlebar{background:var(--panel2);padding:10px 14px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--border);}
+.dots{display:flex;gap:6px;flex:0 0 auto;}
+.dot{width:11px;height:11px;border-radius:50%;}
+.dot.red{background:#ff5f57;}
+.dot.yellow{background:#febc2e;}
+.dot.green{background:#28c840;}
+.titletext{font-size:12.5px;color:var(--muted);margin:0 auto;font-family:ui-monospace,Menlo,Consolas,monospace;}
+.shell-body{display:flex;flex:1;min-height:0;}
+.sidebar{width:56px;flex:0 0 56px;background:var(--panel2);border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding:10px 0;gap:6px;overflow-y:auto;}
+.side-btn{width:42px;height:38px;border-radius:9px;background:transparent;border:1px solid transparent;color:var(--muted);font-size:10.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:ui-monospace,Menlo,Consolas,monospace;}
+.side-btn.active{background:var(--accent);color:#fff;}
+.content{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;}
+.workspace{flex:1;min-height:0;flex-direction:column;}
+.welcome{flex:1;overflow:auto;}
+footer{display:none;}
+.tabstrip{display:flex;align-items:center;gap:0;background:var(--bg);border-bottom:1px solid var(--border);padding:0 10px;}
+.tab{display:flex;align-items:center;gap:8px;padding:9px 12px;font-size:12.5px;color:var(--text);background:var(--panel);border-right:1px solid var(--border);font-family:ui-monospace,Menlo,Consolas,monospace;}
+.tab .dotlang{width:8px;height:8px;border-radius:50%;background:var(--accent2);}
+.statusbar{display:flex;justify-content:space-between;align-items:center;background:var(--panel2);border-top:1px solid var(--border);padding:6px 14px;font-size:11.5px;color:var(--muted);font-family:ui-monospace,Menlo,Consolas,monospace;}
+.statusbar .live{color:var(--accent2);}
+.statusbar .sim{color:var(--warn);}
+.statusbar .muted-dot{color:var(--muted);}
+@media (max-width:640px){.sidebar{width:48px;flex-basis:48px;}.side-btn{width:36px;height:32px;font-size:9.5px;}}
+
+.welcome{padding:48px 20px;text-align:center;color:var(--muted);line-height:1.7;}
+.welcome h2{justify-content:center;font-size:18px;color:var(--text);}
+.wsbar{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px 0;}
+.split{display:flex;flex-direction:column;flex:1;min-height:0;padding:12px;}
+.split.horiz{flex-direction:row;}
+.split.swapped{flex-direction:column-reverse;}
+.split.horiz.swapped{flex-direction:row-reverse;}
+.pane{min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden;}
+#outPane{flex:0 0 45%;}
+#edPane{flex:1 1 0;}
+.editor-wrap{flex:1;min-height:0;}
+.gutter{flex:0 0 18px;display:flex;align-items:center;justify-content:center;cursor:row-resize;touch-action:none;}
+.gutter span{width:48px;height:5px;border-radius:5px;background:var(--border);}
+.split.horiz .gutter{cursor:col-resize;}
+.split.horiz .gutter span{width:5px;height:48px;}
+.gutter:hover span,.gutter.drag span{background:var(--accent);}
+.split{padding:0;margin:10px 12px 12px;border:1px solid var(--border);border-radius:10px;background:#0b0d13;overflow:hidden;}
+.pane.card{border:none;border-radius:0;background:transparent;padding:0;}
+#outPane h2,#edPane h2,.toggle,.guide,.note{display:none!important;}
+.console{background:transparent;border-radius:0;padding:12px;}
+.editor-wrap{border:none;border-radius:0;background:transparent;}
+.line-nums{background:transparent;}
+.suggRow{padding:0 10px 8px;margin-top:0;}
+.gutter{flex:0 0 11px;}
+.gutter span,.split.horiz .gutter span{width:100%;height:1px;border-radius:0;background:var(--border);}
+.split.horiz .gutter span{width:1px;height:100%;}
+.gutter:hover span,.gutter.drag span{background:var(--accent);box-shadow:0 0 0 1px var(--accent);}
+.shell-body.picked .sidebar{display:none;}
+.tabstrip{position:relative;}
+.tab{cursor:pointer;user-select:none;}
+.tab .caret{color:var(--muted);font-size:11px;}
+.langmenu{display:none;position:absolute;top:100%;left:10px;z-index:20;min-width:170px;max-height:60vh;overflow:auto;background:var(--panel);border:1px solid var(--border);border-radius:8px;box-shadow:0 12px 30px rgba(0,0,0,.4);padding:4px;}
+.menuitem{padding:8px 12px;border-radius:6px;font-size:13px;cursor:pointer;font-family:ui-monospace,Menlo,Consolas,monospace;}
+.menuitem:hover{background:var(--panel2);}
+.menuitem.on{color:var(--accent2);font-weight:700;}
+.titlebar{display:none;}
+.tabstrip{padding:3px 8px;gap:8px;flex-wrap:wrap;}
+.tab{padding:6px 10px;border:1px solid var(--border);border-radius:7px;}
+.wsbar{padding:0;margin-left:auto;gap:6px;flex-wrap:wrap;}
+.wsbar .toolbtn{padding:5px 9px;font-size:12px;white-space:nowrap;}
+.split{margin:0 6px 6px;}
+.statusbar{padding:3px 12px;}
+.toolbtn:disabled{opacity:.4;cursor:default;}
+#themeBtn{order:2;padding:5px 9px;font-size:12px;white-space:nowrap;}
+.wsbar{order:1;}
+:root[data-theme="light"]{--bg:#f4f5f9;--panel:#ffffff;--panel2:#eef0f6;--text:#1b1d27;--muted:#5c6378;--border:#dde1ec;color-scheme:light;}
+:root[data-theme="light"] .split{background:#ffffff;}
+:root[data-theme="light"] .highlight-layer{color:#1b1d27;}
+:root[data-theme="light"] #editor{caret-color:#1b1d27;}
+:root[data-theme="light"] .console{color:#1b1d27;}
+:root[data-theme="light"] .line-nums{color:#9aa1b5;}
+:root[data-theme="light"] .tok-key{color:#6a3df0;}
+:root[data-theme="light"] .tok-str{color:#0f8f6c;}
+:root[data-theme="light"] .tok-com{color:#8a91a6;}
+:root[data-theme="light"] .tok-num{color:#c27a00;}
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <div class="titlebar">
+    <div class="dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+    <div class="titletext" id="titleText">CodeQuest — main.js</div>
+    <button class="toolbtn" id="exitBtn" style="display:none">← Trình duyệt</button>
+  </div>
+  <div class="shell-body">
+    <div class="sidebar" id="langBar"></div>
+    <div class="content">
+      <div class="tabstrip">
+        <div class="tab" id="tabBtn" title="Đổi ngôn ngữ"><span class="dotlang"></span><span id="tabLabel">main.js</span><span class="caret">▾</span></div>
+        <div class="langmenu" id="langMenu"></div>
+        <button class="toolbtn" id="themeBtn"></button>
+      </div>
+      <div class="welcome" id="welcome"><h2>Chọn một ngôn ngữ</h2><p>Bấm vào một ngôn ngữ ở thanh bên trái để mở khung code.<br>Phía trên là kết quả, phía dưới là chỗ gõ code — kéo thanh giữa để đổi kích thước.</p><button class="toolbtn" id="capBtn2">(i) Phân biệt: tô màu / gợi ý / chạy / gỡ lỗi</button></div>
+      <div class="workspace" id="workspace" style="display:none">
+        <div class="wsbar">
+          <button class="toolbtn" id="openFileBtn" style="display:none">Mở tệp</button>
+          <button class="toolbtn" id="saveFileBtn" style="display:none">Lưu tệp</button>
+          <button class="toolbtn" id="pasteBtn">↓ Dán code</button>
+          <button class="toolbtn" id="clearBtn">✕ Làm trống</button>
+          <button class="toolbtn" id="tplBtn">≡ Mẫu có sẵn</button>
+          <button class="toolbtn" id="undoBtn" title="Trả lại bước vừa rồi">↶ Trả lại</button>
+          <button class="toolbtn" id="redoBtn" title="Quay lại bước đã trả">↷ Trở lại</button>
+          <button class="toolbtn" id="swapBtn">⇅ Đổi vị trí</button>
+          <button class="toolbtn" id="dirBtn">◫ Xếp ngang/dọc</button>
+          <button class="toolbtn" id="copyBtn">❐ Copy code</button>
+          <button class="toolbtn" id="tabOpenBtn" style="display:none">↗ Mở trong tab</button>
+          <button class="toolbtn" id="resetBtn">↺ Khôi phục mẫu</button>
+          <button class="toolbtn" id="capBtn">(i) Mức hỗ trợ</button>
+          <button class="toolbtn" id="closeBtn">✕ Đóng</button>
+        </div>
+        <div class="split" id="split">
+          <div class="card pane" id="outPane">
+            <h2 id="outputTitle">Kết quả <span class="badge" id="outputBadge">XEM TRƯỚC</span></h2>
+            <div class="console" id="consoleBox"></div>
+            <iframe id="htmlPreview" sandbox="allow-scripts"></iframe>
+            <p class="note" id="outputNote"></p>
+          </div>
+          <div class="gutter" id="gutter" title="Kéo để chỉnh kích thước"><span></span></div>
+          <div class="card pane" id="edPane">
+            <h2 id="editorTitle"></h2>
+            <div class="toggle" id="guideToggle">(?) Xem hướng dẫn cơ bản</div>
+            <div class="guide" id="guideText"></div>
+            <div class="editor-wrap">
+              <div class="line-nums" id="lineNums">1</div>
+              <div class="code-area">
+                <pre class="highlight-layer" id="hlLayer"><code id="hlCode"></code></pre>
+                <textarea id="editor" spellcheck="false"></textarea>
+              </div>
+            </div>
+            <div class="suggRow" id="suggRow"></div>
+          </div>
+        </div>
+      </div>
+      <div class="statusbar">
+        <span id="statusLeft">● <span class="live">Sẵn sàng</span></span>
+        <span id="statusRight">Dòng 1, Cột 1</span>
+      </div>
+    </div>
+  </div>
+</div>
+<footer>Gõ là thấy ngay. Bấm “Copy code” rồi dán vào máy để chạy app thật. Code tự lưu trong trình duyệt này.</footer>
+
+<script>
+const LANG_LABELS = {
+  html:'HTML', css:'CSS', javascript:'JavaScript', typescript:'TypeScript',
+  python:'Python', php:'PHP', java:'Java', csharp:'C#', go:'Go', ruby:'Ruby',
+  c:'C', cpp:'C++', rust:'Rust', asm:'Assembly',
+  kotlin:'Kotlin', dart:'Dart', swift:'Swift',
+  r:'R', julia:'Julia',
+  sql:'SQL', lua:'Lua', shell:'Shell', solidity:'Solidity'
+};
+const SIDE_LABELS = {
+  html:'HTML', css:'CSS', javascript:'JS', typescript:'TS',
+  python:'PY', php:'PHP', java:'JV', csharp:'C#', go:'GO', ruby:'RB',
+  c:'C', cpp:'C++', rust:'RS', asm:'ASM',
+  kotlin:'KT', dart:'DT', swift:'SW',
+  r:'R', julia:'JL',
+  sql:'SQL', lua:'LUA', shell:'SH', solidity:'SOL'
+};
+const EXT = {
+  html:'html', css:'css', javascript:'js', typescript:'ts',
+  python:'py', php:'php', java:'java', csharp:'cs', go:'go', ruby:'rb',
+  c:'c', cpp:'cpp', rust:'rs', asm:'asm',
+  kotlin:'kt', dart:'dart', swift:'swift',
+  r:'r', julia:'jl',
+  sql:'sql', lua:'lua', shell:'sh', solidity:'sol'
+};
+const LANGS = Object.keys(LANG_LABELS);
+// Nhóm ngôn ngữ theo lĩnh vực, dùng để hiển thị chú thích / lọc ở thanh bên
+const LANG_GROUPS = [
+  {n:'Web', langs:['html','css','javascript','typescript']},
+  {n:'Backend', langs:['python','php','java','csharp','go','ruby']},
+  {n:'Hệ thống', langs:['c','cpp','rust','asm']},
+  {n:'Mobile', langs:['kotlin','java','dart','swift']},
+  {n:'Data / AI', langs:['python','r','julia']},
+  {n:'Khác', langs:['sql','lua','shell','solidity']}
+];
+// Mức hỗ trợ thật sự của từng ngôn ngữ trong playground này (xem nút (i) Phân biệt tính năng):
+// 'run'     = Chạy thật trong trình duyệt (JS thật, hoặc HTML/CSS render thật)
+// 'lite'    = Dịch rút gọn rồi chạy thật (hiện chỉ TypeScript: bỏ kiểu rồi chạy như JS)
+// 'preview' = Chỉ dò lệnh in ra màn hình để MÔ PHỎNG kết quả, không biên dịch/chạy code thật
+// 'none'    = Chưa hỗ trợ xem trước — chỉ có tô màu cú pháp + gợi ý mã + hướng dẫn
+const EXEC_MODE = {
+  html:'run', css:'run', javascript:'run', typescript:'lite',
+  python:'preview', php:'preview', java:'preview', csharp:'preview', go:'preview', ruby:'preview',
+  c:'preview', cpp:'preview', rust:'preview', asm:'none',
+  kotlin:'preview', dart:'preview', swift:'preview',
+  r:'preview', julia:'preview',
+  sql:'none', lua:'preview', shell:'preview', solidity:'none'
+};
+let currentLang = null;
+
+const STARTERS = {
+  javascript: '// Viết code ở đây\nconsole.log("Xin chào CodeQuest");',
+  python: '# Viết code ở đây\nprint("Xin chào CodeQuest")',
+  java: '// Viết code ở đây\npublic class Main {\n  public static void main(String[] args) {\n    System.out.println("Xin chào CodeQuest");\n  }\n}',
+  cpp: '// Viết code ở đây\n#include <iostream>\nusing namespace std;\nint main() {\n  cout << "Xin chào CodeQuest" << endl;\n  return 0;\n}',
+  c: '// Viết code ở đây\n#include <stdio.h>\nint main() {\n  printf("Xin chào CodeQuest\\n");\n  return 0;\n}',
+  csharp: '// Viết code ở đây\nusing System;\nclass Program {\n  static void Main() {\n    Console.WriteLine("Xin chào CodeQuest");\n  }\n}',
+  php: '<?php\n// Viết code ở đây\necho "Xin chào CodeQuest";\n?>',
+  ruby: '# Viết code ở đây\nputs "Xin chào CodeQuest"',
+  go: '// Viết code ở đây\npackage main\nimport "fmt"\nfunc main() {\n  fmt.Println("Xin chào CodeQuest")\n}',
+  swift: '// Viết code ở đây\nprint("Xin chào CodeQuest")',
+  html: '<!-- Viết code ở đây -->\n<p>Xin chào CodeQuest</p>',
+  css: '/* Viết CSS ở đây — áp vào trang mẫu bên phải */\nbody {\n  font-family: sans-serif;\n  background: #121212;\n  color: #f0f0f0;\n  text-align: center;\n}\nh1 {\n  color: #7c5cff;\n}\nbutton {\n  background: #39d6a8;\n  border: none;\n  padding: 8px 16px;\n  border-radius: 8px;\n}',
+  typescript: '// Viết code ở đây (TypeScript được bỏ kiểu rồi chạy như JavaScript)\nfunction xinChao(ten: string): string {\n  return "Xin chào " + ten;\n}\nconsole.log(xinChao("CodeQuest"));',
+  rust: '// Viết code ở đây\nfn main() {\n    println!("Xin chào CodeQuest");\n}',
+  kotlin: '// Viết code ở đây\nfun main() {\n    println("Xin chào CodeQuest")\n}',
+  dart: '// Viết code ở đây\nvoid main() {\n  print("Xin chào CodeQuest");\n}',
+  r: '# Viết code ở đây\nprint("Xin chào CodeQuest")',
+  julia: '# Viết code ở đây\nprintln("Xin chào CodeQuest")',
+  sql: '-- Viết câu lệnh SQL ở đây\nCREATE TABLE loi_chao (noi_dung TEXT);\nINSERT INTO loi_chao VALUES (\'Xin chào CodeQuest\');\nSELECT * FROM loi_chao;',
+  lua: '-- Viết code ở đây\nprint("Xin chào CodeQuest")',
+  shell: '#!/bin/bash\n# Viết code ở đây\necho "Xin chào CodeQuest"',
+  solidity: '// SPDX-License-Identifier: MIT\npragma solidity ^0.8.0;\n\ncontract XinChao {\n    string public loiChao = "Xin chao CodeQuest";\n}',
+  asm: '; Viết hợp ngữ ở đây (cú pháp kiểu NASM x86)\nsection .text\n    global _start\n_start:\n    mov eax, 1\n    mov ebx, 0\n    int 0x80'
+};
+
+const GUIDES = {
+  javascript: 'In ra:        console.log("Xin chào");\nBiến:         let x = 5;\nVòng lặp:     for (let i = 0; i < 5; i++) { }\nĐiều kiện:    if (x > 0) { } else { }\nHàm:          function ten(a, b) { return a + b; }',
+  python: 'In ra:        print("Xin chào")\nBiến:         x = 5\nVòng lặp:     for i in range(5): ...\nĐiều kiện:    if x > 0: ... else: ...\nHàm:          def ten(a, b):\\n    return a + b',
+  java: 'In ra:        System.out.println("Xin chào");\nBiến:         int x = 5;\nVòng lặp:     for (int i = 0; i < 5; i++) { }\nĐiều kiện:    if (x > 0) { } else { }\nHàm:          static int ten(int a, int b) { return a + b; }',
+  cpp: 'In ra:        cout << "Xin chào" << endl;\nBiến:         int x = 5;\nVòng lặp:     for (int i = 0; i < 5; i++) { }\nĐiều kiện:    if (x > 0) { } else { }\nHàm:          int ten(int a, int b) { return a + b; }',
+  c: 'In ra:        printf("Xin chào\\n");\nBiến:         int x = 5;\nVòng lặp:     for (int i = 0; i < 5; i++) { }\nĐiều kiện:    if (x > 0) { } else { }\nHàm:          int ten(int a, int b) { return a + b; }',
+  csharp: 'In ra:        Console.WriteLine("Xin chào");\nBiến:         int x = 5;\nVòng lặp:     for (int i = 0; i < 5; i++) { }\nĐiều kiện:    if (x > 0) { } else { }\nHàm:          static int Ten(int a, int b) { return a + b; }',
+  php: 'In ra:        echo "Xin chào";\nBiến:         $x = 5;\nVòng lặp:     for ($i = 0; $i < 5; $i++) { }\nĐiều kiện:    if ($x > 0) { } else { }\nHàm:          function ten($a, $b) { return $a + $b; }',
+  ruby: 'In ra:        puts "Xin chào"\nBiến:         x = 5\nVòng lặp:     (1..5).each do |i| ... end\nĐiều kiện:    if x > 0 ... else ... end\nHàm:          def ten(a, b)\\n  a + b\\nend',
+  go: 'In ra:        fmt.Println("Xin chào")\nBiến:         x := 5\nVòng lặp:     for i := 0; i < 5; i++ { }\nĐiều kiện:    if x > 0 { } else { }\nHàm:          func ten(a int, b int) int { return a + b }',
+  swift: 'In ra:        print("Xin chào")\nBiến:         let x = 5\nVòng lặp:     for i in 1...5 { }\nĐiều kiện:    if x > 0 { } else { }\nHàm:          func ten(a: Int, b: Int) -> Int { return a + b }',
+  html: 'Đoạn văn:     <p>Nội dung</p>\nTiêu đề:      <h1>Tiêu đề</h1>\nDanh sách:    <ul><li>Mục</li></ul>\nLiên kết:     <a href="#">Nhấn vào</a>\nẢnh:          <img src="..." alt="...">',
+  css: 'Chọn thẻ:     h1 { color: red; }\nChọn lớp:     .ten-lop { ... }\nChọn id:      #ten-id { ... }\nBo góc:       border-radius: 10px;\nFlex:         display: flex; gap: 10px;',
+  typescript: 'In ra:        console.log("Xin chào");\nKiểu dữ liệu: let x: number = 5;\nHàm có kiểu:  function ten(a: number, b: number): number { return a + b; }\nInterface:    interface Nguoi { ten: string; tuoi: number; }\nMảng có kiểu: let ds: string[] = ["a", "b"];',
+  rust: 'In ra:        println!("Xin chào");\nBiến:         let x = 5;\nBiến đổi:     let mut x = 5;\nVòng lặp:     for i in 0..5 { }\nĐiều kiện:    if x > 0 { } else { }\nHàm:          fn ten(a: i32, b: i32) -> i32 { a + b }',
+  kotlin: 'In ra:        println("Xin chào")\nBiến:         val x = 5\nBiến đổi:     var x = 5\nVòng lặp:     for (i in 0..4) { }\nĐiều kiện:    if (x > 0) { } else { }\nHàm:          fun ten(a: Int, b: Int): Int { return a + b }',
+  dart: 'In ra:        print("Xin chào");\nBiến:         var x = 5;\nVòng lặp:     for (var i = 0; i < 5; i++) { }\nĐiều kiện:    if (x > 0) { } else { }\nHàm:          int ten(int a, int b) { return a + b; }',
+  r: 'In ra:        print("Xin chào")\nBiến:         x <- 5\nVòng lặp:     for (i in 1:5) { }\nĐiều kiện:    if (x > 0) { } else { }\nHàm:          ten <- function(a, b) { return(a + b) }',
+  julia: 'In ra:        println("Xin chào")\nBiến:         x = 5\nVòng lặp:     for i in 1:5 end\nĐiều kiện:    if x > 0 ... else ... end\nHàm:          function ten(a, b)\\n    return a + b\\nend',
+  sql: 'Tạo bảng:     CREATE TABLE ten (cot1 TEXT, cot2 INT);\nThêm dữ liệu: INSERT INTO ten VALUES (\'a\', 1);\nTruy vấn:     SELECT * FROM ten WHERE cot2 > 0;\nSửa:          UPDATE ten SET cot1 = \'b\' WHERE cot2 = 1;\nXóa:          DELETE FROM ten WHERE cot2 = 1;',
+  lua: 'In ra:        print("Xin chào")\nBiến:         local x = 5\nVòng lặp:     for i = 1, 5 do ... end\nĐiều kiện:    if x > 0 then ... else ... end\nHàm:          function ten(a, b) return a + b end',
+  shell: 'In ra:        echo "Xin chào"\nBiến:         x=5\nVòng lặp:     for i in 1 2 3 4 5; do ... done\nĐiều kiện:    if [ $x -gt 0 ]; then ... else ... fi\nHàm:          ten() { echo $(($1 + $2)); }',
+  solidity: 'Khai báo hợp đồng: contract Ten { ... }\nBiến trạng thái:    uint public x = 5;\nHàm:                function ten() public view returns (uint) { return x; }\nSự kiện:            event DaLam(address nguoiGoi);\nKhả năng:           Cần một máy ảo EVM thật (vd. Remix) để triển khai và chạy.',
+  asm: 'Nhãn:         _start:\nDi chuyển:    mov eax, 1\nLời gọi hệ thống: int 0x80\nGhi chú:      Hợp ngữ phụ thuộc rất nhiều vào kiến trúc CPU và hệ điều hành — khung này chỉ tô màu cú pháp, không mô phỏng được.'
+};
+
+const KEYWORDS = {
+  javascript: ['console.log(', 'let ', 'const ', 'var ', 'function ', 'return', 'for (', 'if (', 'else', 'while (', 'true', 'false', 'null', 'Math.', 'Array'],
+  python: ['print(', 'def ', 'return', 'for i in range(', 'if ', 'else:', 'elif ', 'while ', 'True', 'False', 'None', 'len(', 'import '],
+  java: ['System.out.println(', 'public static void main(String[] args) {', 'int ', 'String ', 'for (', 'if (', 'else', 'while (', 'class ', 'return', 'true', 'false'],
+  cpp: ['cout <<', '#include <iostream>', 'using namespace std;', 'int main() {', 'for (', 'if (', 'else', 'while (', 'return 0;', 'int ', 'string '],
+  c: ['printf(', '#include <stdio.h>', 'int main() {', 'for (', 'if (', 'else', 'while (', 'return 0;', 'int ', 'scanf('],
+  csharp: ['Console.WriteLine(', 'using System;', 'class Program {', 'static void Main() {', 'for (', 'if (', 'else', 'while (', 'int ', 'string '],
+  php: ['echo ', '<?php', '?>', '$', 'function ', 'for (', 'if (', 'else', 'while (', 'return'],
+  ruby: ['puts ', 'def ', 'end', 'for i in', 'if ', 'else', 'elsif ', 'while ', 'true', 'false', 'nil'],
+  go: ['fmt.Println(', 'package main', 'import "fmt"', 'func main() {', 'for ', 'if ', 'else', 'return', 'var ', ':='],
+  swift: ['print(', 'let ', 'var ', 'func ', 'return', 'for i in', 'if ', 'else', 'while ', 'true', 'false'],
+  html: ['<p>', '<div>', '<h1>', '<h2>', '<ul>', '<li>', '<a href="">', '<img src="">', '<button>', '<span>', '<script>', '<style>'],
+  css: ['color:', 'background:', 'display:', 'flex', 'grid', 'border-radius:', 'padding:', 'margin:', 'font-size:', 'width:', 'height:', 'position:', 'absolute', 'relative', 'transition:'],
+  typescript: ['console.log(', 'let ', 'const ', 'function ', 'return', 'interface ', 'type ', 'for (', 'if (', 'else', 'string', 'number', 'boolean', 'true', 'false', 'null'],
+  rust: ['println!(', 'let ', 'let mut ', 'fn ', 'return', 'for ', 'if ', 'else', 'while ', 'match ', 'true', 'false', 'struct ', 'impl '],
+  kotlin: ['println(', 'val ', 'var ', 'fun ', 'return', 'for (', 'if (', 'else', 'while (', 'true', 'false', 'null', 'class '],
+  dart: ['print(', 'var ', 'void ', 'for (', 'if (', 'else', 'while (', 'true', 'false', 'null', 'class ', 'return'],
+  r: ['print(', 'cat(', 'function(', 'for (', 'if (', 'else', 'return(', 'TRUE', 'FALSE', 'NULL', 'library('],
+  julia: ['println(', 'function ', 'end', 'for ', 'if ', 'else', 'elseif ', 'while ', 'true', 'false', 'return'],
+  sql: ['SELECT ', 'FROM ', 'WHERE ', 'INSERT INTO ', 'VALUES ', 'CREATE TABLE ', 'UPDATE ', 'DELETE FROM ', 'JOIN ', 'ORDER BY ', 'GROUP BY '],
+  lua: ['print(', 'local ', 'function ', 'end', 'for ', 'if ', 'then', 'else', 'while ', 'true', 'false', 'nil'],
+  shell: ['echo ', 'if [ ', 'then', 'else', 'fi', 'for ', 'in', 'do', 'done', 'function ', 'export '],
+  solidity: ['contract ', 'function ', 'public', 'private', 'view', 'returns', 'uint', 'address', 'event ', 'mapping', 'require(']
+};
+
+const PRINT_PATTERNS = {
+  python: /print\s*\(\s*["']([^"']*)["']/g,
+  java: /System\.out\.println\s*\(\s*["']([^"']*)["']/g,
+  cpp: /cout\s*<<\s*["']([^"']*)["']/g,
+  c: /printf\s*\(\s*["']([^"']*)["']/g,
+  csharp: /Console\.WriteLine\s*\(\s*["']([^"']*)["']/g,
+  php: /echo\s+["']([^"']*)["']/g,
+  ruby: /puts\s+["']([^"']*)["']/g,
+  go: /fmt\.Println\s*\(\s*["']([^"']*)["']/g,
+  swift: /print\s*\(\s*["']([^"']*)["']/g,
+  rust: /println!\s*\(\s*["']([^"']*)["']/g,
+  kotlin: /println\s*\(\s*["']([^"']*)["']/g,
+  dart: /print\s*\(\s*["']([^"']*)["']/g,
+  r: /(?:print|cat)\s*\(\s*["']([^"']*)["']/g,
+  julia: /println\s*\(\s*["']([^"']*)["']/g,
+  lua: /print\s*\(\s*["']([^"']*)["']/g,
+  shell: /echo\s+["']?([^"'\n]*?)["']?\s*$/gm
+};
+
+const COMMENT_SRC = {
+  javascript:'//.*', java:'//.*', cpp:'//.*', c:'//.*', csharp:'//.*', go:'//.*', swift:'//.*',
+  python:'#.*', ruby:'#.*', php:'//.*|#.*',
+  typescript:'//.*', rust:'//.*', kotlin:'//.*', dart:'//.*', solidity:'//.*',
+  r:'#.*', julia:'#.*', shell:'#.*',
+  sql:'--.*', lua:'--.*', asm:';.*'
+};
+const HILITE_WORDS = {
+  javascript: ['let','const','var','function','return','for','if','else','while','true','false','null','new','class'],
+  python: ['def','return','for','in','range','if','else','elif','while','True','False','None','import','print','class'],
+  java: ['public','static','void','main','String','int','double','boolean','class','for','if','else','while','return','true','false','new'],
+  cpp: ['include','using','namespace','std','int','double','bool','for','if','else','while','return','true','false','class','void'],
+  c: ['include','int','double','for','if','else','while','return','void','char'],
+  csharp: ['using','class','static','void','Main','int','string','for','if','else','while','return','true','false','new'],
+  php: ['function','echo','for','if','else','while','return','true','false','class'],
+  ruby: ['def','end','for','in','if','else','elsif','while','true','false','nil','class'],
+  go: ['package','import','func','main','for','if','else','return','var'],
+  swift: ['let','var','func','return','for','in','if','else','while','true','false','class'],
+  typescript: ['let','const','var','function','return','for','if','else','while','true','false','null','interface','type','class','string','number','boolean'],
+  rust: ['fn','let','mut','return','for','in','if','else','while','match','true','false','struct','impl','pub'],
+  kotlin: ['fun','val','var','return','for','in','if','else','while','true','false','null','class'],
+  dart: ['void','var','return','for','if','else','while','true','false','null','class'],
+  r: ['function','return','for','in','if','else','TRUE','FALSE','NULL','library'],
+  julia: ['function','end','return','for','in','if','else','elseif','while','true','false'],
+  sql: ['SELECT','FROM','WHERE','INSERT','INTO','VALUES','CREATE','TABLE','UPDATE','DELETE','JOIN','ORDER','BY','GROUP','AND','OR'],
+  lua: ['function','end','local','return','for','if','then','else','while','true','false','nil'],
+  shell: ['if','then','else','fi','for','in','do','done','function','echo'],
+  solidity: ['contract','function','public','private','view','returns','uint','address','event','mapping','require','pragma'],
+  asm: ['mov','int','global','section','jmp','call','ret','push','pop']
+};
+
+const editor = document.getElementById('editor');
+const consoleBox = document.getElementById('consoleBox');
+const htmlPreview = document.getElementById('htmlPreview');
+const langBar = document.getElementById('langBar');
+const guideToggle = document.getElementById('guideToggle');
+const guideText = document.getElementById('guideText');
+const suggRow = document.getElementById('suggRow');
+const outputNote = document.getElementById('outputNote');
+const outputBadge = document.getElementById('outputBadge');
+const hlCode = document.getElementById('hlCode');
+const hlLayer = document.getElementById('hlLayer');
+const lineNums = document.getElementById('lineNums');
+const copyBtn = document.getElementById('copyBtn');
+const resetBtn = document.getElementById('resetBtn');
+
+function renderLangBar(){
+  langBar.innerHTML = '';
+  LANGS.forEach(l=>{
+    const b = document.createElement('button');
+    b.className = 'side-btn' + (l===currentLang?' active':'');
+    b.textContent = SIDE_LABELS[l];
+    b.title = LANG_LABELS[l];
+    b.onclick = ()=>{ currentLang = l; loadLang(); };
+    langBar.appendChild(b);
+  });
+  const menu = document.getElementById('langMenu'); menu.innerHTML = '';
+  LANGS.forEach(l=>{
+    const it = document.createElement('div');
+    it.className = 'menuitem' + (l===currentLang?' on':'');
+    it.textContent = LANG_LABELS[l] + ' (.' + EXT[l] + ')';
+    it.onclick = ()=>{ currentLang = l; menu.style.display = 'none'; loadLang(); };
+    menu.appendChild(it);
+  });
+  document.querySelector('.shell-body').classList.toggle('picked', !!currentLang);
+}
+
+function updateChrome(){
+  if(!currentLang){ document.getElementById('titleText').textContent='CodeQuest'; document.getElementById('tabLabel').textContent='(chưa chọn)'; return; }
+  const file = 'main.' + EXT[currentLang];
+  document.getElementById('titleText').textContent = 'CodeQuest — ' + file;
+  document.getElementById('tabLabel').textContent = file;
+}
+
+function updateStatusBar(){
+  if(!currentLang){ document.getElementById('statusRight').textContent='Chọn ngôn ngữ để bắt đầu'; document.getElementById('statusLeft').innerHTML='● <span class="live">Sẵn sàng</span>'; return; }
+  const pos = editor.selectionStart;
+  const before = editor.value.slice(0, pos);
+  const lines = before.split('\n');
+  const line = lines.length;
+  const col = lines[lines.length - 1].length + 1;
+  document.getElementById('statusRight').textContent = 'Dòng ' + line + ', Cột ' + col + ' · ' + LANG_LABELS[currentLang];
+  const left = document.getElementById('statusLeft');
+  const mode = EXEC_MODE[currentLang] || 'preview';
+  if(mode === 'run' || mode === 'lite'){
+    left.innerHTML = '● <span class="live">Chạy thật</span>';
+  } else if(mode === 'none'){
+    left.innerHTML = '● <span class="muted-dot">Chỉ tô màu</span>';
+  } else {
+    left.innerHTML = '● <span class="sim">Xem trước</span>';
+  }
+}
+
+function storageKey(){ return 'codequest_' + currentLang; }
+
+function loadLang(){
+  const ws=document.getElementById('workspace'), wl=document.getElementById('welcome');
+  if(!currentLang){ ws.style.display='none'; wl.style.display='block'; document.querySelector('.wsbar').style.display='none'; document.getElementById('themeBtn').style.marginLeft='auto'; renderLangBar(); updateChrome(); updateStatusBar(); return; }
+  wl.style.display='none'; ws.style.display='flex'; document.querySelector('.wsbar').style.display='flex'; document.getElementById('themeBtn').style.marginLeft='';
+  document.getElementById('editorTitle').textContent = LANG_LABELS[currentLang];
+  let saved = null;
+  try{ saved = localStorage.getItem(storageKey()); }catch(e){ saved = null; }
+  editor.value = (saved !== null) ? saved : STARTERS[currentLang];
+  guideText.textContent = GUIDES[currentLang];
+  guideText.style.display = 'none';
+  renderLangBar();
+  const mode = EXEC_MODE[currentLang] || 'preview';
+  if(mode === 'run'){
+    outputBadge.textContent = currentLang === 'javascript' ? 'CHẠY THẬT' : 'HIỂN THỊ TRỰC TIẾP';
+    outputBadge.className = 'badge real';
+    outputNote.textContent = currentLang === 'javascript'
+      ? 'JavaScript được chạy thật ngay trong trình duyệt — console.log(...) hiện ra ở đây.'
+      : currentLang === 'css'
+        ? 'CSS của bạn được áp thật vào một trang mẫu bên phải — đây là CSS thật, không mô phỏng.'
+        : 'HTML được render trực tiếp như một trang web thật.';
+  } else if(mode === 'lite'){
+    outputBadge.textContent = 'CHẠY THỬ (đã bỏ kiểu)';
+    outputBadge.className = 'badge real';
+    outputNote.textContent = 'TypeScript được lược bỏ phần khai báo kiểu rồi chạy thật như JavaScript — không phải trình biên dịch TypeScript đầy đủ, nên cú pháp quá đặc biệt có thể không chạy đúng.';
+  } else if(mode === 'none'){
+    outputBadge.textContent = 'CHƯA HỖ TRỢ CHẠY';
+    outputBadge.className = 'badge';
+    outputNote.textContent = 'Ngôn ngữ này chưa có cách mô phỏng hợp lý trong khung này — bạn vẫn có tô màu cú pháp, gợi ý mã và hướng dẫn (bấm (?)) để viết code, nhưng phần kết quả sẽ để trống.';
+  } else {
+    outputBadge.textContent = 'XEM TRƯỚC';
+    outputBadge.className = 'badge';
+    outputNote.textContent = 'Đây là bản xem trước: dò các câu lệnh in chuỗi (print/echo/cout/printf/println...) để hiện ra, chứ không biên dịch hay chạy code thật.';
+  }
+  renderSugg('');
+  updateHighlight();
+  updateChrome();
+  updateStatusBar();
+  runPreview();
+  H(); updUR();
+}
+
+guideToggle.onclick = ()=>{
+  guideText.style.display = guideText.style.display==='block' ? 'none' : 'block';
+};
+
+function escapeHtml(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function highlightGeneric(lang, code){
+  const esc = escapeHtml(code);
+  const kw = HILITE_WORDS[lang] || [];
+  const cmt = COMMENT_SRC[lang] || '//.*';
+  const kwSrc = kw.length ? kw.map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|') : '(?!x)x';
+  const regex = new RegExp('(' + cmt + ')|("(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\')|\\b(' + kwSrc + ')\\b|\\b(\\d+(?:\\.\\d+)?)\\b', 'g');
+  return esc.replace(regex, (m, c, s, k, n)=>{
+    if(c !== undefined) return '<span class="tok-com">' + m + '</span>';
+    if(s !== undefined) return '<span class="tok-str">' + m + '</span>';
+    if(k !== undefined) return '<span class="tok-key">' + m + '</span>';
+    if(n !== undefined) return '<span class="tok-num">' + m + '</span>';
+    return m;
+  });
+}
+
+function highlightHtmlCode(code){
+  const esc = escapeHtml(code);
+  const regex = /(&lt;!--[\s\S]*?--&gt;)|(&lt;\/?[a-zA-Z][a-zA-Z0-9-]*)|("[^"]*"|'[^']*')/g;
+  return esc.replace(regex, (m, c, t, s)=>{
+    if(c !== undefined) return '<span class="tok-com">' + m + '</span>';
+    if(t !== undefined) return '<span class="tok-key">' + m + '</span>';
+    if(s !== undefined) return '<span class="tok-str">' + m + '</span>';
+    return m;
+  });
+}
+
+function highlightCssCode(code){
+  const esc = escapeHtml(code);
+  const regex = /(\/\*[\s\S]*?\*\/)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|([.#]?[a-zA-Z-][a-zA-Z0-9_-]*)(?=\s*[:{])/g;
+  return esc.replace(regex, (m, c, s, k)=>{
+    if(c !== undefined) return '<span class="tok-com">' + m + '</span>';
+    if(s !== undefined) return '<span class="tok-str">' + m + '</span>';
+    if(k !== undefined) return '<span class="tok-key">' + m + '</span>';
+    return m;
+  });
+}
+
+function updateHighlight(){
+  const code = editor.value;
+  const painter = currentLang === 'html' ? highlightHtmlCode
+    : currentLang === 'css' ? highlightCssCode
+    : (c)=>highlightGeneric(currentLang, c);
+  hlCode.innerHTML = code.length > 200000 ? escapeHtml(code) + '\n' : painter(code) + '\n';
+  const n = code.split('\n').length;
+  let s = '';
+  for(let i = 1; i <= n; i++) s += i + '\n';
+  lineNums.textContent = s;
+}
+
+editor.addEventListener('scroll', ()=>{
+  hlLayer.scrollTop = editor.scrollTop;
+  hlLayer.scrollLeft = editor.scrollLeft;
+  lineNums.scrollTop = editor.scrollTop;
+});
+
+editor.addEventListener('keydown', (e)=>{
+  if(e.key === 'Tab'){
+    e.preventDefault();
+    const start = editor.selectionStart, end = editor.selectionEnd;
+    const val = editor.value;
+    editor.value = val.slice(0, start) + '  ' + val.slice(end);
+    editor.selectionStart = editor.selectionEnd = start + 2;
+    onEditorChange();
+  }
+});
+
+let pageBase = '';
+function withBase(code){
+  if(!pageBase || /<base[\s>]/i.test(code)) return code;
+  const tag = '<base href="' + pageBase.replace(/"/g,'&quot;') + '">';
+  return /<head[^>]*>/i.test(code) ? code.replace(/<head[^>]*>/i, m => m + tag) : tag + code;
+}
+// Trang mẫu dùng để xem CSS được áp thật vào, giống công cụ "thử CSS" của trình duyệt
+const CSS_DEMO_PAGE = String.raw`<!DOCTYPE html><html><head><meta charset="UTF-8"><style>__CSS__</style></head>
+<body>
+  <h1>Tiêu đề mẫu</h1>
+  <p>Đây là một đoạn văn mẫu để xem CSS của bạn áp dụng ra sao.</p>
+  <button>Nút bấm</button>
+  <ul><li>Mục một</li><li>Mục hai</li></ul>
+  <div class="box" id="hop">Một khối div ví dụ</div>
+</body></html>`;
+
+// Bỏ các khai báo kiểu TypeScript phổ biến để chạy như JavaScript thật.
+// Đây KHÔNG phải trình biên dịch TypeScript đầy đủ — chỉ đủ cho các bài tập cơ bản.
+function stripTypeScript(code){
+  let out = code;
+  // bỏ khối interface / type alias / enum
+  out = out.replace(/\binterface\s+\w+\s*\{[\s\S]*?\}\s*/g, '');
+  out = out.replace(/\btype\s+\w+\s*=\s*[^;]+;\s*/g, '');
+  out = out.replace(/\benum\s+\w+\s*\{[\s\S]*?\}\s*/g, '');
+  // bỏ kiểu khai báo biến: let/const/var ten: Kiểu = ...  hoặc  ten: Kiểu;
+  out = out.replace(/\b(let|const|var)\s+([A-Za-z_$][\w$]*)\s*:\s*[A-Za-z_$][\w$.\[\]<>, ]*?(?=\s*[=;,])/g, '$1 $2');
+  // bỏ kiểu tham số hàm + kiểu trả về: (a: Kiểu, b: Kiểu): Kiểu {  hoặc  => 
+  out = out.replace(/\(([^()]*)\)(\s*(?::\s*[A-Za-z_$][\w$.\[\]<>, ]*)?\s*)(?=\{|=>)/g, (m, params, tail)=>{
+    const cleanParams = params.replace(/:\s*[A-Za-z_$][\w$.\[\]<>, ]*?(?=\s*[,)]|$)/g, '');
+    const cleanTail = tail.replace(/:\s*[A-Za-z_$][\w$.\[\]<>, ]*/, '');
+    return '(' + cleanParams + ')' + cleanTail;
+  });
+  out = out.replace(/\bas\s+[A-Za-z_$][\w$.\[\]<>]*\b/g, '');
+  out = out.replace(/\bpublic\s+|\bprivate\s+|\bprotected\s+|\breadonly\s+/g, '');
+  return out;
+}
+
+function runPreview(){
+  const code = editor.value;
+  if(currentLang === 'html'){
+    consoleBox.style.display = 'none';
+    htmlPreview.style.display = 'block';
+    htmlPreview.srcdoc = withBase(code);
+    return;
+  }
+  if(currentLang === 'css'){
+    consoleBox.style.display = 'none';
+    htmlPreview.style.display = 'block';
+    htmlPreview.srcdoc = CSS_DEMO_PAGE.replace('__CSS__', code.replace(/<\/style>/gi, ''));
+    return;
+  }
+  htmlPreview.style.display = 'none';
+  consoleBox.style.display = 'block';
+
+  if(currentLang === 'javascript' || currentLang === 'typescript'){
+    const out = [];
+    const fakeConsole = { log: (...a)=> out.push(a.map(v=> typeof v==='object'? JSON.stringify(v): String(v)).join(' ')) };
+    try{
+      const runnable = currentLang === 'typescript' ? stripTypeScript(code) : code;
+      const fn = new Function('console', runnable);
+      fn(fakeConsole);
+      consoleBox.textContent = out.length ? out.join('\n') : '// (chưa có console.log nào)';
+    }catch(e){
+      consoleBox.textContent = '✕ Lỗi: ' + e.message + (currentLang === 'typescript' ? '\n(lưu ý: bản dịch TypeScript ở đây chỉ rút gọn, cú pháp đặc biệt có thể không được hỗ trợ)' : '');
+    }
+    return;
+  }
+
+  if(EXEC_MODE[currentLang] === 'none'){
+    consoleBox.textContent = '// Ngôn ngữ này chưa hỗ trợ xem trước/chạy thử trong CodeQuest — bạn vẫn có tô màu cú pháp, gợi ý mã và hướng dẫn ((?)) để viết code.';
+    return;
+  }
+
+  const re = PRINT_PATTERNS[currentLang];
+  if(!re){ consoleBox.textContent = '// (chưa có bản xem trước cho ngôn ngữ này)'; return; }
+  re.lastIndex = 0;
+  const lines = [];
+  let m;
+  while((m = re.exec(code)) !== null){ lines.push(m[1]); }
+  consoleBox.textContent = lines.length ? lines.join('\n') : '// chưa phát hiện câu lệnh in chuỗi nào — thử gõ một dòng in chuỗi ra xem';
+}
+
+function currentWordFragment(){
+  const pos = editor.selectionStart;
+  const before = editor.value.slice(0, pos);
+  const m = before.match(/[A-Za-z_][A-Za-z0-9_.]*$/);
+  return m ? m[0] : '';
+}
+
+function renderSugg(fragment){
+  suggRow.innerHTML = '';
+  if(!fragment){ return; }
+  const fragLower = fragment.toLowerCase();
+  // 1) từ khoá/cú pháp đúng cho ngôn ngữ đang chọn (danh sách cố định)
+  const kwList = (KEYWORDS[currentLang] || []).filter(k => k.toLowerCase().includes(fragLower));
+  // 2) tự hoàn thành: các từ đã gõ ở chỗ khác trong code (tên biến/hàm bạn tự đặt...), khớp phần đầu
+  const seen = new Set(kwList.map(k => k.toLowerCase()));
+  const wordList = [];
+  const words = editor.value.match(/[A-Za-z_][A-Za-z0-9_]*/g) || [];
+  for(const w of words){
+    const wl = w.toLowerCase();
+    if(wl.length > fragLower.length && wl.startsWith(fragLower) && !seen.has(wl)){
+      seen.add(wl);
+      wordList.push(w);
+    }
+  }
+  const list = [...kwList, ...wordList];
+  list.slice(0, 10).forEach(k=>{
+    const chip = document.createElement('button');
+    chip.className = 'sugg';
+    chip.textContent = k;
+    chip.onclick = ()=>{
+      const pos = editor.selectionStart;
+      const before = editor.value.slice(0, pos);
+      const after = editor.value.slice(pos);
+      const trimmedBefore = before.slice(0, before.length - fragment.length);
+      editor.value = trimmedBefore + k + after;
+      const newPos = (trimmedBefore + k).length;
+      editor.focus();
+      editor.setSelectionRange(newPos, newPos);
+      onEditorChange();
+    };
+    suggRow.appendChild(chip);
+  });
+}
+
+let debounceTimer;
+function onEditorChange(){
+  updateHighlight();
+  updateStatusBar();
+  renderSugg(currentWordFragment());
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(()=>{
+    runPreview();
+    snap();
+    try{ localStorage.setItem(storageKey(), editor.value); }catch(e){ /* ignore */ }
+  }, 300);
+}
+
+editor.addEventListener('input', onEditorChange);
+editor.addEventListener('click', ()=>{ renderSugg(currentWordFragment()); updateStatusBar(); });
+editor.addEventListener('keyup', (e)=>{
+  updateStatusBar();
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'||e.key==='ArrowUp'||e.key==='ArrowDown') renderSugg(currentWordFragment());
+});
+
+copyBtn.onclick = async ()=>{
+  try{
+    if(window.Android&&Android.copy){ if(!Android.copy(editor.value)) throw new Error('copy'); } else { await navigator.clipboard.writeText(editor.value); }
+    copyBtn.textContent = '✓ Đã copy';
+  }catch(e){
+    copyBtn.textContent = '! Không copy được';
+  }
+  setTimeout(()=>{ copyBtn.textContent = '❐ Copy code'; }, 1200);
+};
+
+resetBtn.onclick = ()=>{
+  clearTimeout(debounceTimer); snap();
+  editor.value = STARTERS[currentLang];
+  try{ localStorage.removeItem(storageKey()); }catch(e){ /* ignore */ }
+  onEditorChange();
+};
+
+// ===== Bố cục: đổi vị trí, xếp ngang/dọc, kéo chỉnh kích thước =====
+const split=document.getElementById('split'), outPane=document.getElementById('outPane'), gutter=document.getElementById('gutter');
+let layout={swapped:false,horiz:false,ratio:45};
+try{ const L=JSON.parse(localStorage.getItem('codequest_layout')||'null'); if(L) layout=Object.assign(layout,L); }catch(e){}
+function applyLayout(){
+  split.classList.toggle('swapped',layout.swapped);
+  split.classList.toggle('horiz',layout.horiz);
+  outPane.style.flexBasis=layout.ratio+'%';
+  try{ localStorage.setItem('codequest_layout',JSON.stringify(layout)); }catch(e){}
+}
+document.getElementById('swapBtn').onclick=()=>{ layout.swapped=!layout.swapped; applyLayout(); };
+document.getElementById('dirBtn').onclick=()=>{ layout.horiz=!layout.horiz; applyLayout(); };
+document.getElementById('closeBtn').onclick=()=>{ currentLang=null; loadLang(); };
+gutter.addEventListener('pointerdown',e=>{
+  gutter.setPointerCapture(e.pointerId); gutter.classList.add('drag');
+  const move=ev=>{
+    const r=split.getBoundingClientRect();
+    const pos=layout.horiz?ev.clientX-r.left:ev.clientY-r.top;
+    const size=layout.horiz?r.width:r.height;
+    const outPx=layout.swapped?size-21-pos:pos-21;
+    layout.ratio=Math.max(15,Math.min(85,outPx/(size-24)*100));
+    outPane.style.flexBasis=layout.ratio+'%';
+  };
+  const up=()=>{ gutter.classList.remove('drag'); gutter.removeEventListener('pointermove',move); gutter.removeEventListener('pointerup',up); applyLayout(); };
+  gutter.addEventListener('pointermove',move); gutter.addEventListener('pointerup',up);
+});
+applyLayout();
+
+document.getElementById('tabBtn').onclick = (e)=>{
+  e.stopPropagation();
+  const m = document.getElementById('langMenu');
+  m.style.display = m.style.display==='block' ? 'none' : 'block';
+};
+document.addEventListener('click', ()=>{ document.getElementById('langMenu').style.display = 'none'; });
+document.querySelector('.tabstrip').appendChild(document.querySelector('.wsbar'));
+
+// ===== Chế độ sáng / tối =====
+function applyTheme(t){
+  document.documentElement.setAttribute('data-theme', t);
+  try{ if(window.Android&&Android.theme) Android.theme(t==='dark'); }catch(e){}
+  document.getElementById('themeBtn').textContent = t === 'dark' ? '○ Chế độ sáng' : '● Chế độ tối';
+  try{ localStorage.setItem('codequest_theme', t); }catch(e){}
+}
+let savedTheme = null;
+try{ savedTheme = localStorage.getItem('codequest_theme'); }catch(e){}
+if(savedTheme !== 'dark' && savedTheme !== 'light'){
+  savedTheme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+applyTheme(savedTheme);
+
+// ===== Mẫu có sẵn: khung hoàn chỉnh, copy sang máy là chạy =====
+const TEMPLATES = {
+  javascript: [
+    {n:'Khung trống (chạy được ngay)', c:String.raw`// ===== Viết code của bạn ở đây =====
+console.log("Xin chào CodeQuest");`},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`for (let i = 1; i <= 5; i++) {
+  console.log("Số " + i);
+}`}
+  ],
+  python: [
+    {n:'Khung trống (chạy được ngay)', c:String.raw`def main():
+    # Viết code của bạn ở đây
+    print("Xin chào CodeQuest")
+
+if __name__ == "__main__":
+    main()`},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`for i in range(1, 6):
+    print("Số", i)`}
+  ],
+  java: [
+    {n:'Khung trống (chạy được ngay)', c:String.raw`public class Main {
+  public static void main(String[] args) {
+    // Viết code của bạn ở đây
+    System.out.println("Xin chào CodeQuest");
+  }
+}`},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`public class Main {
+  public static void main(String[] args) {
+    for (int i = 1; i <= 5; i++) {
+      System.out.println("Số " + i);
+    }
+  }
+}`}
+  ],
+  cpp: [
+    {n:'Khung trống (chạy được ngay)', c:String.raw`#include <iostream>
+using namespace std;
+
+int main() {
+  // Viết code của bạn ở đây
+  cout << "Xin chào CodeQuest" << endl;
+  return 0;
+}`},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`#include <iostream>
+using namespace std;
+
+int main() {
+  for (int i = 1; i <= 5; i++) {
+    cout << "Số " << i << endl;
+  }
+  return 0;
+}`}
+  ],
+  c: [
+    {n:'Khung trống (chạy được ngay)', c:String.raw`#include <stdio.h>
+
+int main() {
+  // Viết code của bạn ở đây
+  printf("Xin chào CodeQuest\n");
+  return 0;
+}`},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`#include <stdio.h>
+
+int main() {
+  for (int i = 1; i <= 5; i++) {
+    printf("Số %d\n", i);
+  }
+  return 0;
+}`}
+  ],
+  csharp: [
+    {n:'Khung trống (chạy được ngay)', c:String.raw`using System;
+
+class Program {
+  static void Main() {
+    // Viết code của bạn ở đây
+    Console.WriteLine("Xin chào CodeQuest");
+  }
+}`},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`using System;
+
+class Program {
+  static void Main() {
+    for (int i = 1; i <= 5; i++) {
+      Console.WriteLine("Số " + i);
+    }
+  }
+}`}
+  ],
+  php: [
+    {n:'Khung trống (chạy được ngay)', c:String.raw`<?php
+// Viết code của bạn ở đây
+echo "Xin chào CodeQuest";
+?>`},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`<?php
+for ($i = 1; $i <= 5; $i++) {
+  echo "Số " . $i . "\n";
+}
+?>`}
+  ],
+  ruby: [
+    {n:'Khung trống (chạy được ngay)', c:String.raw`# Viết code của bạn ở đây
+puts "Xin chào CodeQuest"`},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`(1..5).each do |i|
+  puts "Số #{i}"
+end`}
+  ],
+  go: [
+    {n:'Khung trống (chạy được ngay)', c:String.raw`package main
+
+import "fmt"
+
+func main() {
+  // Viết code của bạn ở đây
+  fmt.Println("Xin chào CodeQuest")
+}`},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`package main
+
+import "fmt"
+
+func main() {
+  for i := 1; i <= 5; i++ {
+    fmt.Println("Số", i)
+  }
+}`}
+  ],
+  swift: [
+    {n:'Khung trống (chạy được ngay)', c:String.raw`import Foundation
+
+// Viết code của bạn ở đây
+print("Xin chào CodeQuest")`},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`import Foundation
+
+for i in 1...5 {
+  print("Số \(i)")
+}`}
+  ],
+  html: [
+    {n:'Khung trống (trang web đầy đủ)', c:String.raw`<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trang của tôi</title>
+</head>
+<body>
+  <!-- Viết code của bạn ở đây -->
+  <p>Xin chào CodeQuest</p>
+</body>
+</html>`},
+    {n:'Ví dụ: nút bấm đếm số', c:String.raw`<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bộ đếm</title>
+</head>
+<body>
+  <h1 id="so">0</h1>
+  <button onclick="document.getElementById('so').textContent++">+1</button>
+</body>
+</html>`}
+  ],
+  css: [
+    {n:'Khung trống', c:STARTERS.css},
+    {n:'Ví dụ: căn giữa + nút bo góc', c:String.raw`body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  font-family: sans-serif;
+  background: #121212;
+  color: #f0f0f0;
+}
+button {
+  background: #7c5cff;
+  color: #fff;
+  border: none;
+  padding: 10px 18px;
+  border-radius: 999px;
+  font-size: 15px;
+}`}
+  ],
+  typescript: [
+    {n:'Khung trống (chạy được ngay)', c:STARTERS.typescript},
+    {n:'Ví dụ: interface + vòng lặp', c:String.raw`interface NguoiDung {
+  ten: string;
+  tuoi: number;
+}
+const nguoi: NguoiDung = { ten: "An", tuoi: 20 };
+for (let i = 1; i <= 5; i++) {
+  console.log(nguoi.ten + " - lần " + i);
+}`}
+  ],
+  rust: [
+    {n:'Khung trống', c:STARTERS.rust},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`fn main() {
+    for i in 1..=5 {
+        println!("Số {}", i);
+    }
+}`}
+  ],
+  kotlin: [
+    {n:'Khung trống', c:STARTERS.kotlin},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`fun main() {
+    for (i in 1..5) {
+        println("Số $i")
+    }
+}`}
+  ],
+  dart: [
+    {n:'Khung trống', c:STARTERS.dart},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`void main() {
+  for (var i = 1; i <= 5; i++) {
+    print("Số $i");
+  }
+}`}
+  ],
+  r: [
+    {n:'Khung trống', c:STARTERS.r},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`for (i in 1:5) {
+  print(paste("Số", i))
+}`}
+  ],
+  julia: [
+    {n:'Khung trống', c:STARTERS.julia},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`for i in 1:5
+    println("Số ", i)
+end`}
+  ],
+  sql: [
+    {n:'Khung trống', c:STARTERS.sql},
+    {n:'Ví dụ: thêm + lọc dữ liệu', c:String.raw`CREATE TABLE san_pham (ten TEXT, gia INT);
+INSERT INTO san_pham VALUES ('Áo', 150000);
+INSERT INTO san_pham VALUES ('Quần', 250000);
+SELECT * FROM san_pham WHERE gia > 100000;`}
+  ],
+  lua: [
+    {n:'Khung trống', c:STARTERS.lua},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`for i = 1, 5 do
+  print("Số " .. i)
+end`}
+  ],
+  shell: [
+    {n:'Khung trống', c:STARTERS.shell},
+    {n:'Ví dụ: vòng lặp 1–5', c:String.raw`#!/bin/bash
+for i in 1 2 3 4 5; do
+  echo "Số $i"
+done`}
+  ],
+  solidity: [
+    {n:'Khung trống', c:STARTERS.solidity},
+    {n:'Ví dụ: hàm cộng hai số', c:String.raw`// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.0;
+
+contract MayTinh {
+    function cong(uint a, uint b) public pure returns (uint) {
+        return a + b;
+    }
+}`}
+  ],
+  asm: [
+    {n:'Khung trống', c:STARTERS.asm}
+  ]
+};
+for (const l in TEMPLATES) STARTERS[l] = TEMPLATES[l][0].c;
+
+const tplMenu = document.createElement('div');
+tplMenu.className = 'langmenu';
+tplMenu.style.position = 'fixed';
+document.body.appendChild(tplMenu);
+document.getElementById('tplBtn').onclick = (e)=>{
+  e.stopPropagation();
+  document.getElementById('langMenu').style.display = 'none';
+  if(tplMenu.style.display === 'block'){ tplMenu.style.display = 'none'; return; }
+  tplMenu.innerHTML = '';
+  TEMPLATES[currentLang].forEach(t=>{
+    const it = document.createElement('div');
+    it.className = 'menuitem';
+    it.textContent = t.n;
+    it.onclick = ()=>{
+      clearTimeout(debounceTimer); snap();
+      editor.value = t.c;
+      tplMenu.style.display = 'none';
+      onEditorChange();
+      editor.focus();
+    };
+    tplMenu.appendChild(it);
+  });
+  const r = e.currentTarget.getBoundingClientRect();
+  tplMenu.style.top = (r.bottom + 4) + 'px';
+  tplMenu.style.left = Math.max(6, Math.min(r.left, window.innerWidth - 230)) + 'px';
+  tplMenu.style.display = 'block';
+};
+document.addEventListener('click', ()=>{ tplMenu.style.display = 'none'; });
+
+// ===== Bảng chú thích: phân biệt 4 khái niệm kỹ thuật =====
+const MODE_LABEL = {
+  run: '✓ Chạy thật',
+  lite: '◐ Chạy thử (đã bỏ kiểu)',
+  preview: '○ Chỉ xem trước (mô phỏng)',
+  none: '✎ Chỉ tô màu + gợi ý'
+};
+function buildCapPanelText(){
+  let s = 'CodeQuest hỗ trợ 4 thứ KHÁC NHAU, không phải ngôn ngữ nào cũng có đủ cả 4:\n\n';
+  s += '• Tô màu cú pháp — nhận diện & tô màu code. Có ở TẤT CẢ ' + LANGS.length + ' ngôn ngữ.\n';
+  s += '• Gợi ý mã — gợi ý từ khóa khi gõ. Có ở TẤT CẢ ' + LANGS.length + ' ngôn ngữ.\n';
+  s += '• Chạy / Thực thi — biên dịch hoặc chạy chương trình thật. Chỉ HTML, CSS, JavaScript chạy thật 100%; TypeScript được bỏ kiểu rồi chạy như JS; các ngôn ngữ khác chỉ dò lệnh in ra để MÔ PHỎNG kết quả, không biên dịch thật.\n';
+  s += '• Gỡ lỗi — tìm lỗi khi chạy. Chỉ có ở phần chạy thật (JS/TS): lỗi hiện ra ngay trong khung Kết quả.\n\n';
+  s += 'Mức hỗ trợ của từng ngôn ngữ:\n';
+  LANG_GROUPS.forEach(g=>{
+    s += '\n' + g.n + ':\n';
+    [...new Set(g.langs)].forEach(l=>{
+      s += '  ' + LANG_LABELS[l] + ' — ' + MODE_LABEL[EXEC_MODE[l] || 'preview'] + '\n';
+    });
+  });
+  return s;
+}
+const capPanel = document.createElement('div');
+capPanel.className = 'guide';
+capPanel.style.position = 'fixed';
+capPanel.style.zIndex = '30';
+capPanel.style.maxWidth = '420px';
+capPanel.style.maxHeight = '70vh';
+capPanel.style.overflow = 'auto';
+capPanel.style.boxShadow = '0 12px 30px rgba(0,0,0,.4)';
+document.body.appendChild(capPanel);
+function toggleCapPanel(anchorEl){
+  if(capPanel.style.display === 'block'){ capPanel.style.display = 'none'; return; }
+  capPanel.textContent = buildCapPanelText();
+  const r = anchorEl.getBoundingClientRect();
+  capPanel.style.top = Math.min(r.bottom + 6, window.innerHeight - 40) + 'px';
+  capPanel.style.left = Math.max(6, Math.min(r.left, window.innerWidth - 430)) + 'px';
+  capPanel.style.display = 'block';
+}
+const capBtn = document.getElementById('capBtn');
+if(capBtn) capBtn.onclick = (e)=>{ e.stopPropagation(); toggleCapPanel(capBtn); };
+const capBtn2 = document.getElementById('capBtn2');
+if(capBtn2) capBtn2.onclick = (e)=>{ e.stopPropagation(); toggleCapPanel(capBtn2); };
+document.addEventListener('click', (e)=>{ if(e.target !== capBtn && e.target !== capBtn2) capPanel.style.display = 'none'; });
+
+// ===== Dán code / Làm trống =====
+const pasteBtn = document.getElementById('pasteBtn'), clearBtn = document.getElementById('clearBtn');
+function flashBtn(btn, txt, orig){ btn.textContent = txt; setTimeout(()=>{ btn.textContent = orig; }, 2200); }
+pasteBtn.onclick = async ()=>{
+  const orig = '↓ Dán code';
+  try{
+    const t = (window.Android&&Android.paste) ? Android.paste() : await navigator.clipboard.readText();
+    if(!t){ flashBtn(pasteBtn, '! Chưa copy gì cả', orig); return; }
+    clearTimeout(debounceTimer); snap();
+    editor.value = t;
+    onEditorChange();
+    editor.focus();
+    flashBtn(pasteBtn, '✓ Đã dán', orig);
+  }catch(e){
+    editor.focus();
+    flashBtn(pasteBtn, '→ Nhấn giữ khung code → Dán', orig);
+  }
+};
+clearBtn.onclick = ()=>{
+  clearTimeout(debounceTimer); snap();
+  editor.value = '';
+  onEditorChange();
+  editor.focus();
+};
+document.getElementById('themeBtn').onclick = ()=> applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+
+// ===== Trả lại / Trở lại =====
+const hist = {};
+function H(){ return hist[currentLang] || (hist[currentLang] = {s:[editor.value], i:0}); }
+function updUR(){
+  const h = hist[currentLang];
+  document.getElementById('undoBtn').disabled = !h || h.i <= 0;
+  document.getElementById('redoBtn').disabled = !h || h.i >= h.s.length - 1;
+}
+function snap(){
+  if(!currentLang) return;
+  const h = H();
+  if(h.s[h.i] === editor.value){ updUR(); return; }
+  h.s = h.s.slice(0, h.i + 1);
+  h.s.push(editor.value);
+  if(h.s.length > 200) h.s.shift();
+  h.i = h.s.length - 1;
+  updUR();
+}
+function goHist(d){
+  if(!currentLang) return;
+  clearTimeout(debounceTimer);
+  snap();
+  const h = H(), n = h.i + d;
+  if(n < 0 || n >= h.s.length) return;
+  h.i = n;
+  editor.value = h.s[n];
+  updateHighlight(); updateStatusBar(); renderSugg(''); runPreview();
+  try{ localStorage.setItem(storageKey(), editor.value); }catch(e){}
+  updUR();
+}
+document.getElementById('undoBtn').onclick = ()=> goHist(-1);
+document.getElementById('redoBtn').onclick = ()=> goHist(1);
+editor.addEventListener('keydown', e=>{
+  if((e.ctrlKey || e.metaKey) && !e.altKey){
+    const k = e.key.toLowerCase();
+    if(k === 'z'){ e.preventDefault(); goHist(e.shiftKey ? 1 : -1); }
+    else if(k === 'y'){ e.preventDefault(); goHist(1); }
+  }
+});
+
+// ===== Cầu nối với Siso Browser =====
+window.CQ = {
+  open(lang, code, title, base){
+    pageBase = base || '';
+    currentLang = lang; loadLang();
+    delete hist[lang];
+    editor.value = code;
+    onEditorChange();
+    clearTimeout(debounceTimer); runPreview(); snap();
+    if(title) document.getElementById('titleText').textContent = 'CodeQuest — ' + title;
+    editor.scrollTop = 0;
+  },
+  boot(){
+    try{
+      const src = Android.source(), fn = Android.fileName ? Android.fileName() : '';
+      if(src && fn) CQ.openFile(fn, src);
+      else if(src) CQ.open('html', src, Android.title(), Android.baseUrl());
+    }catch(e){}
+  }
+};
+if(window.Android){
+  const ex = document.getElementById('exitBtn');
+  ex.style.display = '';
+  ex.onclick = ()=> Android.close();
+  const EXT={html:'html',htm:'html',css:'css',js:'javascript',mjs:'javascript',ts:'typescript',py:'python',php:'php',java:'java',cs:'csharp',go:'go',rb:'ruby',c:'c',h:'c',cpp:'cpp',cc:'cpp',hpp:'cpp',rs:'rust',asm:'asm',s:'asm',kt:'kotlin',dart:'dart',swift:'swift',r:'r',jl:'julia',sql:'sql',lua:'lua',sh:'shell',bash:'shell',sol:'solidity'};
+  let curName='';
+  CQ.openFile = (name, text)=>{ curName = name; const ext = (name.split('.').pop()||'').toLowerCase(); CQ.open(EXT[ext]||'html', text, name, ''); };
+  if(Android.pickFile){
+    const ob = document.getElementById('openFileBtn'), sb = document.getElementById('saveFileBtn');
+    ob.style.display = sb.style.display = '';
+    ob.onclick = ()=> Android.pickFile();
+    sb.onclick = ()=>{
+      const ext = Object.keys(EXT).find(k=>EXT[k]===currentLang) || 'txt';
+      const msg = Android.saveText(curName || ('code-'+Date.now()+'.'+ext), editor.value);
+      flashBtn(sb, msg, 'Lưu tệp');
+    };
+  }
+  const tb = document.getElementById('tabOpenBtn');
+  tb.onclick = ()=>{ if(currentLang==='html') Android.openInTab(editor.value, pageBase); };
+  const _lv = loadLang;
+  loadLang = function(){ _lv(); tb.style.display = (currentLang==='html') ? '' : 'none'; };
+}
+
+loadLang();
+</script>
+</body>
+</html>

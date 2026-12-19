@@ -24,5 +24,5 @@ object AdBlock {
         }
     }
 
-    const val CSS_JS = """(function(){var s=document.createElement('style');s.textContent='.adsbygoogle,ins.adsbygoogle,[id^="google_ads_"],[id^="div-gpt-ad"],iframe[src*="doubleclick.net"],iframe[src*="googlesyndication"],.ad-banner,.ads-banner,.advertisement,[class*="adsbox"],[id*="ad-container"],#onetrust-banner-sdk,#CybotCookiebotDialog,.cookie-banner,.cookie-consent,.cc-window,[id*="cookie-banner"],[class*="cookie-notice"],[id*="cookieconsent"]{display:none!important}';(document.head||document.documentElement).appendChild(s);})();"""
+    const val CSS_JS = """(function(){var s=document.createElement('style');s.setAttribute('data-siso','1');s.textContent='.adsbygoogle,ins.adsbygoogle,[id^="google_ads_"],[id^="div-gpt-ad"],iframe[src*="doubleclick.net"],iframe[src*="googlesyndication"],.ad-banner,.ads-banner,.advertisement,[class*="adsbox"],[id*="ad-container"],#onetrust-banner-sdk,#CybotCookiebotDialog,.cookie-banner,.cookie-consent,.cc-window,[id*="cookie-banner"],[class*="cookie-notice"],[id*="cookieconsent"]{display:none!important}';(document.head||document.documentElement).appendChild(s);})();"""
 }
