@@ -516,7 +516,8 @@ class GameActivity : AppCompatActivity() {
             }
         }
         buttons(top, button("Tắt mọi overlay", false) {
-            p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).putBoolean("tb_on", false).putBoolean("auto_menu", false).apply()
+            p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).putBoolean("tb_on", false)
+                .putBoolean("dock_on", false).putBoolean("diag_on", false).putBoolean("auto_menu", false).apply()
             GameService.sync(this); rebuild()
         })
 

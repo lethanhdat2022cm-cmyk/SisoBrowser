@@ -192,6 +192,7 @@ class GameKeys(private val svc: ClickerService) {
     private class Held(var x: Float, var y: Float, var lx: Float, var ly: Float) {
         var stroke: GestureDescription.StrokeDescription? = null
         var ending = false
+        val t0 = SystemClock.uptimeMillis()   // lúc bắt đầu đè: nút nhả nhanh (chạm) bị huỷ thì được bắn lại thành một cú chạm trọn vẹn
     }
 
     // ---- chẩn đoán nút ảo (bật trong bảng menu → Cài đặt → "Chẩn đoán nút ảo")
@@ -202,11 +203,12 @@ class GameKeys(private val svc: ClickerService) {
     @Volatile private var nWd = 0
     @Volatile private var nDown = 0
     @Volatile private var nErr = 0
+    @Volatile private var nRetry = 0
     @Volatile private var lastErr = ""
-    fun diagReset() { nSent = 0; nDone = 0; nCancel = 0; nRej = 0; nWd = 0; nDown = 0; nErr = 0; lastErr = "" }
+    fun diagReset() { nSent = 0; nDone = 0; nCancel = 0; nRej = 0; nWd = 0; nDown = 0; nErr = 0; nRetry = 0; lastErr = "" }
     fun diag(): String =
         "Nút ảo: ngón đang đè ${vDown.size}, điểm giữ ${held.size}, đã đè $nDown lần\n" +
-        "Cử chỉ: gửi $nSent · xong $nDone · hệ thống huỷ $nCancel · từ chối $nRej · kẹt $nWd · lỗi $nErr" +
+        "Cử chỉ: gửi $nSent · xong $nDone · hệ thống huỷ $nCancel · từ chối $nRej · kẹt $nWd · lỗi $nErr · thử lại $nRetry" +
         (if (lastErr.isNotEmpty()) "\nLỗi cuối: $lastErr" else "")
 
     private val held = LinkedHashMap<String, Held>()
@@ -271,13 +273,16 @@ class GameKeys(private val svc: ClickerService) {
             inflight = false
             resetStrokes()
             // bị huỷ (thường do hệ thống huỷ khi có cảm ứng thật xen vào): thử lại nhiều lần, giãn dần, thay vì bỏ cuộc sau 3 lần
-            if (held.isNotEmpty() && ++cancelStreak <= 8) ui.postDelayed({ pumpAny() }, 60L * cancelStreak)
+            if (held.isNotEmpty() && ++cancelStreak <= 12) { nRetry++; ui.postDelayed({ pumpAny() }, 35L) }
             else { held.clear(); cancelStreak = 0; ui.postDelayed({ restoreHeld() }, 250) }
         }
     }
 
     private fun resetStrokes() {
-        held.entries.removeAll { it.value.ending }
+        // Cảm ứng thật (ngón trên nút ảo) luôn huỷ cử chỉ giả đang chạy. Nút đã nhả mà mới đè chưa lâu = một cú chạm bị huỷ giữa chừng:
+        // giữ lại để bắn lại thành chạm trọn vẹn SAU khi cảm ứng thật đã xong, thay vì bỏ mất (game chỉ thấy đè rồi huỷ = không ăn).
+        val now = SystemClock.uptimeMillis()
+        held.entries.removeAll { it.value.ending && now - it.value.t0 > 400L }
         held.values.forEach { it.stroke = null; it.lx = it.x; it.ly = it.y }
     }
 

@@ -184,7 +184,8 @@ class GameService : Service() {
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
         startFg()
         if (i?.action == ACTION_STOP) {
-            p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).putBoolean("tb_on", false).putBoolean("auto_menu", false).apply()
+            p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).putBoolean("tb_on", false)
+                .putBoolean("dock_on", false).putBoolean("diag_on", false).putBoolean("auto_menu", false).apply()
             stopSelf(); return START_NOT_STICKY
         }
         if (!Settings.canDrawOverlays(this) || !need(this)) { stopSelf(); return START_NOT_STICKY }
@@ -726,7 +727,7 @@ class GameService : Service() {
     /** Tắt hẳn menu game: mọi overlay và tự mở menu. Chỉ gọi sau khi người dùng đã xác nhận. */
     private fun turnOffMenu() {
         p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false)
-            .putBoolean("tb_on", false).putBoolean("dock_on", false).putBoolean("auto_menu", false).apply()
+            .putBoolean("tb_on", false).putBoolean("dock_on", false).putBoolean("diag_on", false).putBoolean("auto_menu", false).apply()
         page = 0
         closePanel()
         applyConfig()
