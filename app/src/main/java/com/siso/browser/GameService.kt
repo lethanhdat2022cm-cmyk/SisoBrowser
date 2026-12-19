@@ -100,9 +100,14 @@ class GameService : Service() {
             "Vòng đôi", "Hình thoi", "Mũi tên", "Bắn tỉa"
         )
 
+        @Volatile private var inst: GameService? = null
+
+        /** Gọi từ dịch vụ Trợ năng khi người dùng vào một app: tự mở bảng menu, tự đóng sau vài giây nếu không chạm vào. */
+        fun autoOpen() { inst?.autoOpenPanel() }
+
         fun need(c: Context): Boolean {
             val p = GameAssist.sp(c)
-            return p.getBoolean("hud_on", false) || p.getBoolean("ch_on", false) || p.getBoolean("bubble_on", false) ||
+            return p.getBoolean("auto_menu", false) || p.getBoolean("hud_on", false) || p.getBoolean("ch_on", false) || p.getBoolean("bubble_on", false) ||
                 p.getBoolean("tb_on", false) || p.getBoolean("dock_on", false)
         }
 
@@ -156,8 +161,18 @@ class GameService : Service() {
 
     override fun onBind(i: Intent?): IBinder? = null
 
+    private fun autoOpenPanel() {
+        if (!p.getBoolean("auto_menu", false) || !Settings.canDrawOverlays(this)) return
+        page = 0
+        openPanel()
+        val mine = panel
+        // không chạm vào bảng trong 8 giây thì tự đóng (chạm vào thì bảng được dựng lại nên không bị đóng nhầm)
+        h.postDelayed({ if (panel != null && panel === mine) closePanel() }, 8000L)
+    }
+
     override fun onCreate() {
         super.onCreate()
+        inst = this
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         if (p.getLong("play_start", 0L) == 0L) p.edit().putLong("play_start", System.currentTimeMillis()).apply()
     }
@@ -165,7 +180,7 @@ class GameService : Service() {
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
         startFg()
         if (i?.action == ACTION_STOP) {
-            p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).putBoolean("tb_on", false).apply()
+            p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).putBoolean("tb_on", false).putBoolean("auto_menu", false).apply()
             stopSelf(); return START_NOT_STICKY
         }
         if (!Settings.canDrawOverlays(this) || !need(this)) { stopSelf(); return START_NOT_STICKY }
@@ -367,7 +382,10 @@ class GameService : Service() {
                 val lv = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                 val sc = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
                 val chg = b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
-                if (on("hud_bat") && lv >= 0) L.add("Pin " + (lv * 100 / sc) + "%" + if (chg) " (sạc)" else "")
+                if (on("hud_bat") && lv >= 0) {
+                    L.add("Pin " + (lv * 100 / sc) + "%" + if (chg) " (sạc)" else "")
+                    if (on("hud_batpred")) L.addAll(GameTools.batLines(this))
+                }
                 if (on("hud_temp")) {
                     L.add("Nhiệt pin " + String.format(Locale.US, "%.1f", b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0) + "°C")
                     if (tickN % 3 == 1) cpuT = readCpuTemp()
@@ -883,7 +901,8 @@ class GameService : Service() {
         val items = listOf(
             Triple("Pin", "hud_bat", true), Triple("Nhiệt độ", "hud_temp", true), Triple("RAM", "hud_ram", true),
             Triple("Xung CPU", "hud_cpu", true), Triple("Mạng", "hud_net", true), Triple("Ping", "hud_ping", true),
-            Triple("FPS / Hz", "hud_fps", true), Triple("Giờ", "hud_clock", false), Triple("Giờ chơi", "hud_play", true)
+            Triple("FPS / Hz", "hud_fps", true), Triple("Giờ", "hud_clock", false), Triple("Giờ chơi", "hud_play", true),
+            Triple("Dự đoán pin", "hud_batpred", true)
         )
         items.chunked(3).forEach { c ->
             val cs = c.map { t -> chip(t.first, p.getBoolean(t.second, t.third)) { flip(t.second, t.third) } }
@@ -1107,6 +1126,7 @@ class GameService : Service() {
     }
 
     override fun onDestroy() {
+        if (inst === this) inst = null
         h.removeCallbacks(tick)
         closePanel(); removeHud(); removeCross(); removeBubble(); removeTopBar(); removeDock()
         p.edit().putLong("play_start", 0L).apply()

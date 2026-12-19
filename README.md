@@ -344,3 +344,18 @@ Menu ⋮ → **Hỗ trợ game** (◉), hoặc chạm bong bóng điều khiển
   - Đang sạc: "Sạc đầy sau ~…" theo tốc độ sạc hiện tại, kèm loại sạc (cắm tường / USB / không dây). Gần đầy pin sẽ sạc chậm lại nên ước tính chỉ là mốc tham khảo.
   - Số liệu: dòng điện **mA** (trung bình 8 lần đo), tốc độ **%/giờ**, điện tích **mAh** còn lại / dung lượng đầy ước tính.
 - Một số máy không báo dòng điện hoặc điện tích: các dòng đó hiện "máy không báo".
+
+## v1.17.2 — Sửa: bấm Lưu xong nút ảo biến mất
+- Nguyên nhân: các cửa sổ nổi của Siso (nút ảo, dấu chỉnh phím, thanh chỉnh) cũng bắn sự kiện cửa sổ mang tên Siso. Khi bấm Lưu và các cửa sổ này đóng đi, Siso tưởng bạn đã rời game sang chính Siso nên ẩn luôn nút ảo, và không có gì kéo chúng hiện lại.
+- Sửa: chỉ tính là "đang ở trong Siso" khi đó là màn hình (Activity) thật của Siso; bỏ qua sự kiện từ cửa sổ nổi, và bỏ qua thêm 2 giây sau khi đóng trình chỉnh.
+- Nếu Android từ chối hiện nút ảo thì có thông báo "Không hiện được nút ảo: …" kèm lý do.
+
+## v1.17.3 — Dự đoán pin hiện thẳng trên khung thông số nổi
+- Khung **thông số nổi** trong game (và khung của Siso OS) giờ có thêm dưới dòng Pin: **Còn ~xgyyp** (hoặc **Đầy sau ~…** khi đang sạc), **Xả / Sạc … mA · …%/h**, và **mAh còn / dung lượng đầy**.
+- Bật / tắt bằng mục **Dự đoán pin** trong "Chọn mục cần hiện" (menu Hỗ trợ chơi game) hoặc trong bảng Thông số của bong bóng. Mặc định bật.
+- Máy không báo dòng điện thì dòng mA, %/h, mAh tự ẩn, chỉ còn "Pin: đang đo…".
+
+## v1.17.4 — Tự mở menu khi vào app
+- Menu Hỗ trợ chơi game có công tắc **Tự mở menu khi vào app**: vào bất kì app / game nào (trừ màn hình chính, bàn phím và chính Siso) thì bảng menu hỗ trợ tự hiện ra, **tự đóng sau 8 giây** nếu không chạm vào; chạm vào bảng thì bảng ở lại.
+- Cùng một app chỉ tự mở lại sau 30 giây, để chuyển qua lại giữa các app không bị bảng nhảy liên tục.
+- Cần bật dịch vụ Trợ năng Siso Auto Click (để nhận biết app đang mở) và quyền hiện trên ứng dụng khác. "Tắt mọi overlay" cũng tắt chế độ này.

@@ -87,6 +87,33 @@ object GameTools {
         return BatInfo(pct, charging, full, plug, ma, now, fullMah)
     }
 
+    private val maHist = ArrayList<Double>()
+
+    private fun fmtShort(h: Double): String {
+        val m = Math.round(h * 60.0).toInt()
+        return if (m >= 60) "${m / 60}g${"%02d".format(m % 60)}p" else "${m}p"
+    }
+
+    /** Các dòng dự đoán pin ngắn gọn cho khung thông số nổi: thời gian còn lại / sạc đầy, mA và %/giờ, mAh. Gọi mỗi giây một lần. */
+    fun batLines(c: Context): List<String> {
+        val bi = batInfo(c)
+        if (bi.pct < 0) return emptyList()
+        if (bi.ma > 0) { maHist.add(bi.ma); while (maHist.size > 10) maHist.removeAt(0) }
+        val ma = if (maHist.isEmpty()) 0.0 else maHist.average()
+        val out = ArrayList<String>()
+        if (bi.full) out.add("Pin đầy")
+        else if (ma > 0 && bi.nowMah > 0) {
+            if (bi.charging) out.add("Đầy sau ~" + fmtShort((bi.fullMah - bi.nowMah) / ma))
+            else out.add("Còn ~" + fmtShort(bi.nowMah / ma))
+        } else out.add("Pin: đang đo…")
+        if (ma > 0) {
+            val pph = if (bi.fullMah > 0) String.format(java.util.Locale.US, " · %.1f%%/h", ma / bi.fullMah * 100.0) else ""
+            out.add((if (bi.charging) "Sạc " else "Xả ") + Math.round(ma) + " mA" + pph)
+        }
+        if (bi.nowMah > 0) out.add(Math.round(bi.nowMah).toString() + "/" + Math.round(bi.fullMah) + " mAh")
+        return out
+    }
+
     /** "2 giờ 05 phút" / "35 phút" từ số giờ. */
     fun fmtHours(h: Double): String {
         if (h.isNaN() || h.isInfinite() || h < 0) return "--"

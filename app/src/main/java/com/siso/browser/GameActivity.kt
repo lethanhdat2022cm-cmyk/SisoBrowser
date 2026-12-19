@@ -503,8 +503,16 @@ class GameActivity : AppCompatActivity() {
             p.getBoolean("tb_on", false)) { v ->
             if (v && !ensureOverlay()) false else { p.edit().putBoolean("tb_on", v).apply(); GameService.sync(this); true }
         }
+        swc(top, "Tự mở menu khi vào app", "Vào bất kì app / game nào (trừ màn hình chính) thì menu hỗ trợ hiện ra, tự đóng sau 8 giây nếu không chạm. Cần bật Trợ năng",
+            p.getBoolean("auto_menu", false)) { v ->
+            if (v && !ensureOverlay()) false
+            else {
+                if (v && ClickerService.inst == null) { toast("Hãy bật dịch vụ Siso Auto Click trong Trợ năng để nhận biết app đang mở"); openAccessibility() }
+                p.edit().putBoolean("auto_menu", v).apply(); GameService.sync(this); true
+            }
+        }
         buttons(top, button("Tắt mọi overlay", false) {
-            p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).putBoolean("tb_on", false).apply()
+            p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).putBoolean("tb_on", false).putBoolean("auto_menu", false).apply()
             GameService.sync(this); rebuild()
         })
 
@@ -531,7 +539,8 @@ class GameActivity : AppCompatActivity() {
         chipGrid(b, listOf(
             Triple("Pin", "hud_bat", true), Triple("Nhiệt độ", "hud_temp", true), Triple("RAM", "hud_ram", true),
             Triple("Xung CPU", "hud_cpu", true), Triple("Tốc độ mạng", "hud_net", true), Triple("Ping", "hud_ping", true),
-            Triple("FPS / Hz", "hud_fps", true), Triple("Giờ", "hud_clock", false), Triple("Giờ chơi", "hud_play", true)
+            Triple("FPS / Hz", "hud_fps", true), Triple("Giờ", "hud_clock", false), Triple("Giờ chơi", "hud_play", true),
+            Triple("Dự đoán pin", "hud_batpred", true)
         ))
         put(b, text("Máy chủ đo ping", 12f, sub), 12)
         val hosts = listOf("8.8.8.8:53", "1.1.1.1:443")

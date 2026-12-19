@@ -116,7 +116,7 @@ class ClickerService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val e = event ?: return
-        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) game.onWindow(e.packageName?.toString())
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) game.onWindow(e.packageName?.toString(), e.className?.toString())
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

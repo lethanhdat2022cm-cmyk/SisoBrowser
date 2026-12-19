@@ -149,7 +149,10 @@ class StatsOverlayService : Service() {
             if (b != null) {
                 val lv = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1); val sc = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
                 val chg = b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
-                if (on("bat") && lv >= 0) L.add("Pin " + (lv * 100 / sc) + "%" + if (chg) " (sạc)" else "")
+                if (on("bat") && lv >= 0) {
+                    L.add("Pin " + (lv * 100 / sc) + "%" + if (chg) " (sạc)" else "")
+                    L.addAll(GameTools.batLines(this))
+                }
                 if (on("temp")) L.add("Nhiệt " + String.format(Locale.US, "%.1f", b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0) + "°C")
             }
         }

@@ -71,13 +71,38 @@ class GameKeys(private val svc: ClickerService) {
         } catch (e: Exception) { emptySet() }
     }
 
-    fun onWindow(pkg: String?) {
+    fun onWindow(pkg: String?, cls: String? = null) {
         if (pkg.isNullOrEmpty() || pkg == "android" || pkg == "com.android.systemui" || pkg in imePkgs) return
+        // Cửa sổ nổi của chính Siso (nút ảo, dấu chỉnh phím, thanh chỉnh) cũng bắn sự kiện mang tên Siso. Chỉ màn hình (Activity) thật của Siso
+        // mới tính là "đang ở trong Siso", nếu không bấm Lưu xong nút ảo tự ẩn vì tưởng đã rời game.
+        if (pkg == svc.packageName && (cls == null || !cls.startsWith(svc.packageName + "."))) return
+        if (pkg == svc.packageName && (editBar != null || SystemClock.uptimeMillis() < selfEvtUntil)) return
         // chính nút ảo của mình vừa hiện có thể bắn sự kiện cửa sổ mang tên app này: bỏ qua để khỏi tự ẩn
         if (pkg == svc.packageName && SystemClock.uptimeMillis() < selfEvtUntil) return
+        val changed = pkg != fgPkg
         fgPkg = pkg
         watchOn()
         refreshVirtual()
+        if (changed && pkg != svc.packageName) autoMenu(pkg)
+    }
+
+    private val homePkgs: Set<String> by lazy {
+        try {
+            svc.packageManager.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME), 0)
+                .map { it.activityInfo.packageName }.toSet()
+        } catch (e: Exception) { emptySet() }
+    }
+    private val lastAuto = HashMap<String, Long>()
+
+    /** Vào một app bất kì thì tự mở menu hỗ trợ game (nếu bật). Bỏ qua màn hình chính; cùng một app chỉ tự mở lại sau 30 giây. */
+    private fun autoMenu(pkg: String) {
+        if (!GameAssist.sp(svc).getBoolean("auto_menu", false)) return
+        if (pkg in homePkgs) return
+        val now = SystemClock.uptimeMillis()
+        val last = lastAuto[pkg] ?: 0L
+        if (last != 0L && now - last < 30000L) return
+        lastAuto[pkg] = now
+        ui.post { GameService.autoOpen() }
     }
 
     // ---------------------------------------------------------------- nhận phím
@@ -444,7 +469,7 @@ class GameKeys(private val svc: ClickerService) {
             true
         }
         selfEvtUntil = SystemClock.uptimeMillis() + 800L
-        try { wm.addView(root, lp); vviews.add(Pair(b, root)) } catch (e: Exception) { }
+        try { wm.addView(root, lp); vviews.add(Pair(b, root)) } catch (e: Exception) { toast("Không hiện được nút ảo: ${e.message}") }
     }
 
     /**
@@ -806,6 +831,7 @@ class GameKeys(private val svc: ClickerService) {
     /** Mở trình chỉnh phím trên app đang mở (game): kéo, thêm, xoá, đổi phím cho từng nút rồi Lưu. */
     fun editLayout() {
         endEdit()
+        selfEvtUntil = SystemClock.uptimeMillis() + 1500L
         val list = store.list()
         editBinds = list
         list.filter { it.type != KeyBind.MACRO }.forEach { addMarker(it, false); if (it.type == KeyBind.VBTN) { addMarker(it, true); it.extra.indices.forEach { i -> addMarker(it, true, i) } } }
@@ -878,6 +904,7 @@ class GameKeys(private val svc: ClickerService) {
         editBar?.let { try { wm.removeView(it) } catch (e: Exception) { } }
         editBar = null
         editBinds = null
+        selfEvtUntil = SystemClock.uptimeMillis() + 2000L
         refreshVirtual()   // hiện lại các nút ảo theo bản vừa lưu
     }
 
