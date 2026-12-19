@@ -91,11 +91,11 @@
             android:stateNotNeeded="true"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|layoutDirection" />
-        <!-- Mục HOME của SISO OS PE: mặc định TẮT, chỉ được bật khi bấm "Kích hoạt launcher" trong PE -->
+        <!-- Mục HOME của SISO OS PE: luôn BẬT để hiện trong "Ứng dụng màn hình chính" của hệ thống (bấm "Kích hoạt launcher" trong PE để đặt làm mặc định) -->
         <activity-alias
             android:name=".OsHome"
             android:targetActivity=".OsActivity"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:label="SISO OS PE"
             android:icon="@mipmap/ic_launcher">
@@ -105,6 +105,21 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity-alias>
+        <!-- Mục HOME tạm, mặc định tắt: dùng cho nút "Chọn lại mặc định" khi máy không cho tự đặt launcher -->
+        <activity
+            android:name=".FakeHomeActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="SISO OS (tạm)"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.Siso.Translucent">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".ClickerActivity"
             android:exported="false"

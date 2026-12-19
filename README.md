@@ -97,6 +97,11 @@ giữ màn hình sáng, chế độ game (toàn màn hình + khóa xoay), ẩn b
 - Cài đặt → **Hiện thời gian tải trang**: sau mỗi trang báo "Hiện hình" (lúc thấy nội dung đầu tiên) và "Tải xong".
 - Tra DNS trước khi bấm Enter (lúc đang gõ địa chỉ); màn chờ logo tự ẩn sau tối đa 5 giây (trước là 10 giây).
 
+## v1.10.13 — Menu kiểu cũ, tắt nút AI nổi, sửa kích hoạt launcher
+- **Menu ⋮** trở lại kiểu cũ: thẻ hồ sơ có nút "Sao lưu dữ liệu" / "Đăng nhập Google", 6 nút tròn Bật/Tắt (VPN, Tiết kiệm, Chặn QC, Theo dõi, Chế độ tối, Tự chuyển), lối tắt rộng 2 cột, hàng danh sách có mô tả, rồi mục Công cụ. Nhãn nhóm có màu nhấn. Không còn nút "Xem thêm" (mọi thứ nằm trong một lần cuộn).
+- **SISO OS**: tắt nút trợ lý AI nổi (✦). Vẫn gọi được AI từ ô tìm kiếm của SISO OS.
+- **Kích hoạt launcher**: mục HOME `OsHome` nay luôn bật (trước đây bị tự tắt đúng lúc hộp thoại chọn launcher đang mở nên không đặt được). Nếu máy chặn hộp thoại, hiện hướng dẫn + nút "Chọn lại mặc định" (mục HOME tạm `FakeHomeActivity`).
+
 ## v1.10.10 — Hình nền tùy chọn, overlay nổi, độ rộng, sáng/tối, hiệu ứng
 - **Hình nền:** SISO Design → Hình nền → "+ Tải ảnh, GIF hoặc video" (mở hộp chọn tệp của máy). Ảnh được thu nhỏ và nhớ lại ở lần mở sau. Mục **Hình nền máy** dùng thẳng hình nền hệ thống làm nền launcher. Tự đổi hình nền vẫn hoạt động.
 - **Overlay thông số nổi trên app khác** (Siso Hub → Overlay thông số): pin + sạc, nhiệt độ pin, RAM, tốc độ mạng, xung CPU (nếu máy cho đọc), tần số quét, giờ. Cần cấp quyền "Hiển thị trên ứng dụng khác"; kéo khung để đổi vị trí; tắt từ launcher hoặc từ thông báo. Android không cho đọc tải CPU/GPU và FPS của app khác nên không có hai số đó.

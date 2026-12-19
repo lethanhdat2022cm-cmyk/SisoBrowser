@@ -59,7 +59,15 @@ class OsActivity : AppCompatActivity() {
     private val um by lazy { getSystemService(UserManager::class.java) }
     private val prefs by lazy { getSharedPreferences("siso_os", MODE_PRIVATE) }
 
-    private val homeResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
+    // true khi người dùng vừa bấm "Kích hoạt launcher": sau khi quay lại mà vẫn chưa là màn hình chính thì hiện hướng dẫn thủ công
+    private var wantHome = false
+    private val homeResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refresh()
+        if (wantHome) {
+            wantHome = false
+            ui.postDelayed({ if (!isFinishing && !isHome()) showHomeHelp() }, 500)
+        }
+    }
 
     // Chọn ảnh / video làm hình nền: <input type="file"> trong trang cần hộp chọn tệp của hệ thống
     private var fileCb: android.webkit.ValueCallback<Array<android.net.Uri>>? = null
@@ -75,8 +83,8 @@ class OsActivity : AppCompatActivity() {
 
     /** Bật/tắt dùng hình nền hệ thống làm nền launcher (cửa sổ trong suốt, hình nền máy hiện phía sau). */
     private fun applySysWallpaper(on: Boolean) {
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(if (on) android.graphics.Color.TRANSPARENT else 0xFF0C0F14.toInt()))
-        web.setBackgroundColor(if (on) android.graphics.Color.TRANSPARENT else 0xFF0C0F14.toInt())
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(if (on) android.graphics.Color.TRANSPARENT else 0xFFEEF2FF.toInt()))
+        web.setBackgroundColor(if (on) android.graphics.Color.TRANSPARENT else 0xFFEEF2FF.toInt())
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -85,16 +93,24 @@ class OsActivity : AppCompatActivity() {
         asHome = intent.hasCategory(Intent.CATEGORY_HOME)
         pe = asHome || intent.getStringExtra(EXTRA_MODE) == "pe"
         liveMode = if (pe) "pe" else "pc"
-        if (!pe) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        applyOrientation()
+        if (prefs.getBoolean("keepon", false)) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        window.statusBarColor = 0xFF0C0F14.toInt()
-        window.navigationBarColor = 0xFF0C0F14.toInt()
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false
+        // Toàn màn hình thật sự: vẽ tràn qua tai thỏ / viền, ẩn thanh trạng thái và thanh điều hướng (Back, Home, Recent)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= 28) {
+            val lp = window.attributes
+            lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30)
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            window.attributes = lp
         }
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        hideSystemBars()
 
         web = WebView(this)
-        web.setBackgroundColor(0xFF0C0F14.toInt())
+        web.setBackgroundColor(0xFFEEF2FF.toInt())
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.settings.mediaPlaybackRequiresUserGesture = false
@@ -128,8 +144,16 @@ class OsActivity : AppCompatActivity() {
         web.addJavascriptInterface(Bridge(), "SisoNative")
 
         val box = FrameLayout(this)
-        box.fitsSystemWindows = true
         box.addView(web, FrameLayout.LayoutParams(-1, -1))
+        // Toàn màn hình: không chừa lề. Tắt toàn màn hình: chừa chỗ cho thanh hệ thống và tai thỏ.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(box) { v, ins ->
+            if (fullscreen()) v.setPadding(0, 0, 0, 0)
+            else {
+                val b = ins.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+                v.setPadding(b.left, b.top, b.right, b.bottom)
+            }
+            ins
+        }
         setContentView(box)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -183,8 +207,36 @@ class OsActivity : AppCompatActivity() {
         super.onStop()
     }
 
+    private fun fullscreen() = prefs.getBoolean("fs", true)
+
+    private fun hideSystemBars() {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (fullscreen()) hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            else show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        if (::web.isInitialized) (web.parent as? View)?.requestApplyInsets()
+    }
+
+    /** Hướng màn hình theo cài đặt Launcher: "" = mặc định (PC ngang, PE theo máy), "auto", "land", "port". */
+    private fun applyOrientation() {
+        val o = prefs.getString("ori", "") ?: ""
+        requestedOrientation = when (o) {
+            "land" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            "port" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            "auto" -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            else -> if (!pe) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
     override fun onResume() {
         super.onResume()
+        hideSystemBars()
         if (pe) refresh()
     }
 
@@ -211,10 +263,63 @@ class OsActivity : AppCompatActivity() {
         )
     }
 
-    /** Không còn là màn hình chính thì tắt mục HOME, để launcher chỉ hiện khi người dùng thật sự kích hoạt ở PE. */
+    /** Làm mới giao diện. Mục HOME luôn bật nên SISO OS PE luôn có trong danh sách "Ứng dụng màn hình chính" của hệ thống;
+     *  trước đây mục này bị tắt đúng lúc hộp thoại chọn launcher đang mở nên không đặt được. */
     private fun refresh() {
-        if (!isHome() && !asHome) setHomeAlias(false)
         if (::web.isInitialized) web.evaluateJavascript("window.SisoRefresh&&SisoRefresh()", null)
+    }
+
+    /** Mở hộp thoại / màn hình chọn ứng dụng màn hình chính, thử lần lượt nhiều cách vì mỗi hãng máy chặn một kiểu. */
+    private fun startHomePicker() {
+        setHomeAlias(true)
+        if (isHome()) { refresh(); return }
+        wantHome = true
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val rm = getSystemService(RoleManager::class.java)
+                if (rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                    homeResult.launch(rm.createRequestRoleIntent(RoleManager.ROLE_HOME)); return
+                }
+            }
+        } catch (e: Exception) { }
+        openHomeSettings()
+    }
+
+    private fun openHomeSettings() {
+        val tries = listOf(
+            Intent(Settings.ACTION_HOME_SETTINGS),
+            Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (i in tries) {
+            try { homeResult.launch(i); return } catch (e: Exception) { }
+        }
+        wantHome = false
+    }
+
+    /** Máy không cho tự đặt: hướng dẫn tay + cách "làm mới" lựa chọn mặc định để lần bấm Home kế tiếp hiện bảng chọn. */
+    private fun showHomeHelp() {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Chưa đặt được SISO OS làm màn hình chính")
+            .setMessage("Một số máy chặn hộp thoại tự động. Làm thủ công:\n\n" +
+                "Cài đặt → Ứng dụng → Ứng dụng mặc định → Ứng dụng màn hình chính → chọn \"SISO OS PE\".\n\n" +
+                "Hoặc bấm \"Chọn lại mặc định\", rồi nhấn nút Home và chọn SISO OS ở bảng hiện ra (chọn \"Luôn luôn\").")
+            .setPositiveButton("Mở cài đặt") { _, _ -> wantHome = true; openHomeSettings() }
+            .setNeutralButton("Chọn lại mặc định") { _, _ -> resetDefaultHome() }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
+    /** Thêm tạm một mục HOME để hệ thống bỏ lựa chọn mặc định cũ, rồi gọi Home để hiện bảng chọn launcher. */
+    private fun resetDefaultHome() {
+        val c = ComponentName(this, FakeHomeActivity::class.java)
+        try {
+            packageManager.setComponentEnabledSetting(c, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) { }
+        ui.postDelayed({
+            try { packageManager.setComponentEnabledSetting(c, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP) } catch (e: Exception) { }
+        }, 10000)
     }
 
     private fun toBase64Icon(d: android.graphics.drawable.Drawable): String {
@@ -530,22 +635,36 @@ class OsActivity : AppCompatActivity() {
 
         @JavascriptInterface fun isHome(): Boolean = pe && this@OsActivity.isHome()
 
+        // ---- cài đặt Launcher ----
+        @JavascriptInterface fun launcherCfg(): String = JSONObject()
+            .put("fs", prefs.getBoolean("fs", true))
+            .put("keepon", prefs.getBoolean("keepon", false))
+            .put("ori", prefs.getString("ori", "") ?: "")
+            .put("pe", pe).toString()
+
+        @JavascriptInterface fun setFullscreen(on: Boolean) {
+            prefs.edit().putBoolean("fs", on).apply()
+            runOnUiThread { hideSystemBars() }
+        }
+
+        @JavascriptInterface fun setKeepOn(on: Boolean) {
+            prefs.edit().putBoolean("keepon", on).apply()
+            runOnUiThread {
+                if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+
+        @JavascriptInterface fun setOrientation(o: String) {
+            prefs.edit().putString("ori", if (o == "auto" || o == "land" || o == "port") o else "").apply()
+            runOnUiThread { applyOrientation() }
+        }
+
+        @JavascriptInterface fun homeSettings() { runOnUiThread { openHomeSettings() } }
+
         @JavascriptInterface fun activate() {
             if (!pe) return                       // PC không có launcher
-            runOnUiThread {
-                setHomeAlias(true)
-                try {
-                    if (Build.VERSION.SDK_INT >= 29) {
-                        val rm = getSystemService(RoleManager::class.java)
-                        if (rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
-                            homeResult.launch(rm.createRequestRoleIntent(RoleManager.ROLE_HOME)); return@runOnUiThread
-                        }
-                    }
-                    homeResult.launch(Intent(Settings.ACTION_HOME_SETTINGS))
-                } catch (e: Exception) {
-                    try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (e: Exception) {}
-                }
-            }
+            runOnUiThread { startHomePicker() }
         }
 
         @JavascriptInterface fun deactivate() {

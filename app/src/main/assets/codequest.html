@@ -137,6 +137,33 @@ footer{display:none;}
 :root[data-theme="light"] .tok-str{color:#0f8f6c;}
 :root[data-theme="light"] .tok-com{color:#8a91a6;}
 :root[data-theme="light"] .tok-num{color:#c27a00;}
+
+/* ===== Tối ưu cho điện thoại: 1 hàng công cụ, nhiều chỗ viết code ===== */
+.tabstrip{flex-wrap:nowrap;align-items:center;gap:6px;padding:4px 6px;}
+.tab{flex:0 0 auto;padding:5px 9px;}
+.wsbar{flex:1 1 0;min-width:0;order:1;margin-left:0;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;gap:5px;-webkit-overflow-scrolling:touch;scrollbar-width:none;
+  -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 22px),transparent);padding-right:18px;}
+.wsbar::-webkit-scrollbar{display:none;}
+.wsbar .toolbtn{flex:0 0 auto;padding:6px 10px;font-size:12.5px;}
+#undoBtn,#redoBtn{padding:6px 12px;font-size:15px;line-height:1;}
+#themeBtn{flex:0 0 auto;order:2;padding:5px 10px;font-size:15px;line-height:1;}
+.split{margin:0 4px 4px;}
+.console{padding:8px 10px;font-size:12.5px;}
+.line-nums{padding:8px 6px;}
+.suggRow{min-height:0;}
+.suggRow:empty{display:none;}
+.statusbar{padding:2px 10px;font-size:11px;}
+@media (orientation:portrait){
+  #outPane{flex-basis:30%;min-height:84px;}
+}
+/* Đang gõ trên máy có màn hình thấp (có bàn phím): thu nhỏ kết quả để thấy nhiều dòng code */
+@media (max-height:640px){
+  .split:not(.horiz):focus-within #outPane{flex-basis:22%!important;min-height:64px;}
+}
+@media (max-height:420px){
+  .split:not(.horiz):focus-within #outPane{flex-basis:0!important;min-height:0;display:none;}
+  .split:not(.horiz):focus-within .gutter{display:none;}
+}
 </style>
 </head>
 <body>
@@ -215,19 +242,19 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
       <div class="welcome" id="welcome"><h2>Chọn một ngôn ngữ</h2><p>Bấm vào một ngôn ngữ ở thanh bên trái để mở khung code.<br>Phía trên là kết quả, phía dưới là chỗ gõ code — kéo thanh giữa để đổi kích thước.</p><button class="toolbtn" id="capBtn2">(i) Phân biệt: tô màu / gợi ý / chạy / gỡ lỗi</button></div>
       <div class="workspace" id="workspace" style="display:none">
         <div class="wsbar">
+          <button class="toolbtn" id="undoBtn" title="Trả lại bước vừa rồi" aria-label="Trả lại">↶</button>
+          <button class="toolbtn" id="redoBtn" title="Quay lại bước đã trả" aria-label="Làm lại">↷</button>
+          <button class="toolbtn" id="pasteBtn">↓ Dán</button>
+          <button class="toolbtn" id="copyBtn">❐ Copy</button>
+          <button class="toolbtn" id="tplBtn">≡ Mẫu</button>
+          <button class="toolbtn" id="clearBtn">✕ Xóa hết</button>
+          <button class="toolbtn" id="swapBtn">⇅ Đổi chỗ</button>
+          <button class="toolbtn" id="dirBtn">◫ Ngang/dọc</button>
           <button class="toolbtn" id="openFileBtn" style="display:none">Mở tệp</button>
           <button class="toolbtn" id="saveFileBtn" style="display:none">Lưu tệp</button>
-          <button class="toolbtn" id="pasteBtn">↓ Dán code</button>
-          <button class="toolbtn" id="clearBtn">✕ Làm trống</button>
-          <button class="toolbtn" id="tplBtn">≡ Mẫu có sẵn</button>
-          <button class="toolbtn" id="undoBtn" title="Trả lại bước vừa rồi">↶ Trả lại</button>
-          <button class="toolbtn" id="redoBtn" title="Quay lại bước đã trả">↷ Trở lại</button>
-          <button class="toolbtn" id="swapBtn">⇅ Đổi vị trí</button>
-          <button class="toolbtn" id="dirBtn">◫ Xếp ngang/dọc</button>
-          <button class="toolbtn" id="copyBtn">❐ Copy code</button>
-          <button class="toolbtn" id="tabOpenBtn" style="display:none">↗ Mở trong tab</button>
-          <button class="toolbtn" id="resetBtn">↺ Khôi phục mẫu</button>
-          <button class="toolbtn" id="capBtn">(i) Mức hỗ trợ</button>
+          <button class="toolbtn" id="tabOpenBtn" style="display:none">↗ Tab</button>
+          <button class="toolbtn" id="resetBtn">↺ Mẫu gốc</button>
+          <button class="toolbtn" id="capBtn">(i) Hỗ trợ</button>
           <button class="toolbtn" id="closeBtn">✕ Đóng</button>
         </div>
         <div class="split" id="split">
@@ -783,6 +810,7 @@ resetBtn.onclick = ()=>{
 const split=document.getElementById('split'), outPane=document.getElementById('outPane'), gutter=document.getElementById('gutter');
 let layout={swapped:false,horiz:false,ratio:45};
 try{ const L=JSON.parse(localStorage.getItem('codequest_layout')||'null'); if(L) layout=Object.assign(layout,L); }catch(e){}
+if(layout.ratio===45 && !layout.horiz && matchMedia('(orientation:portrait)').matches) layout.ratio=30;
 function applyLayout(){
   split.classList.toggle('swapped',layout.swapped);
   split.classList.toggle('horiz',layout.horiz);
@@ -819,7 +847,7 @@ document.querySelector('.tabstrip').appendChild(document.querySelector('.wsbar')
 function applyTheme(t){
   document.documentElement.setAttribute('data-theme', t);
   try{ if(window.Android&&Android.theme) Android.theme(t==='dark'); }catch(e){}
-  document.getElementById('themeBtn').textContent = t === 'dark' ? '○ Chế độ sáng' : '● Chế độ tối';
+  {const tb=document.getElementById('themeBtn');tb.textContent = t === 'dark' ? '☀' : '☾';tb.title = t === 'dark' ? 'Chế độ sáng' : 'Chế độ tối';tb.setAttribute('aria-label',tb.title);}
   try{ localStorage.setItem('codequest_theme', t); }catch(e){}
 }
 let savedTheme = null;

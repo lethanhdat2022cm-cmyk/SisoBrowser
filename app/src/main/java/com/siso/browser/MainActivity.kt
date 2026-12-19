@@ -2104,7 +2104,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         return v
     }
 
-    private class MenuTile(val glyph: String, val label: String, val on: Boolean, val stay: Boolean = false, val act: () -> Unit)
+    private class MenuTile(val glyph: String, val label: String, val on: Boolean, val stay: Boolean = false, val state: String? = null, val act: () -> Unit)
 
     /** Hỏi AI về trang đang xem (lấy chữ của trang làm ngữ cảnh). */
     private fun askAi(first: String?) {
@@ -2162,13 +2162,14 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         }
         fun go(act: () -> Unit) { dlg.dismiss(); act() }
 
-        // ---- hồ sơ (gọn: ảnh, tên, trạng thái Google)
+        // ---- hồ sơ: ảnh, tên, hai nút nhỏ xếp dưới tên (giống bản menu cũ)
         val signed = googleSignedIn()
+        val tint = (accent and 0x00FFFFFF) or 0x24000000
         val head = LinearLayout(this)
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
-        head.setPadding(dp(12), dp(10), dp(4), dp(10))
-        head.background = rounded(cardBg, 18)
+        head.setPadding(dp(14), dp(12), dp(4), dp(12))
+        head.background = rounded(cardBg, 20)
         val av = ImageView(this)
         av.setImageDrawable(DefaultAvatar(d))
         av.scaleType = ImageView.ScaleType.FIT_XY
@@ -2177,25 +2178,33 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             override fun getOutline(v: View, o: android.graphics.Outline) { o.setOval(0, 0, v.width, v.height) }
         }
         av.setOnClickListener { go { googleAccount() } }
-        head.addView(av, LinearLayout.LayoutParams(dp(40), dp(40)))
+        head.addView(av, LinearLayout.LayoutParams(dp(46), dp(46)))
         val who = LinearLayout(this)
         who.orientation = LinearLayout.VERTICAL
-        who.setPadding(dp(12), 0, dp(6), 0)
+        who.setPadding(dp(14), 0, dp(6), 0)
         val nm = TextView(this)
         nm.text = prefs.getString("profile", PROFILE_DEFAULT) ?: PROFILE_DEFAULT
-        nm.textSize = 16f
+        nm.textSize = 17f
         nm.typeface = android.graphics.Typeface.DEFAULT_BOLD
         nm.setTextColor(fg)
         nm.maxLines = 1
         nm.ellipsize = TextUtils.TruncateAt.END
         nm.setOnClickListener { go { renameProfile() } }
         who.addView(nm)
-        val gs = TextView(this)
-        gs.text = if (signed) "Đã đăng nhập Google" else "Đăng nhập Google"
-        gs.textSize = 12f
-        gs.setTextColor(if (signed) sub else accent)
-        gs.setOnClickListener { go { googleAccount() } }
-        who.addView(gs)
+        fun chip(text: String, act: () -> Unit) {
+            val c = TextView(this)
+            c.text = text
+            c.textSize = 12f
+            c.setTextColor(accent)
+            c.setPadding(dp(10), dp(5), dp(10), dp(5))
+            c.background = rounded(tint, 14)
+            c.setOnClickListener { go { act() } }
+            val lp = LinearLayout.LayoutParams(WRAP, WRAP)
+            lp.topMargin = dp(6)
+            who.addView(c, lp)
+        }
+        chip("Sao lưu dữ liệu") { showBackup() }
+        chip(if (signed) "Đã đăng nhập Google" else "Đăng nhập Google") { googleAccount() }
         head.addView(who, LinearLayout.LayoutParams(0, WRAP, 1f))
         val gear = TextView(this)
         gear.text = "⋮"
@@ -2206,25 +2215,25 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         head.addView(gear, LinearLayout.LayoutParams(dp(44), dp(44)))
         body.addView(head, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        // ---- bộ dựng chung: nhãn nhóm, lưới 4 cột đều nhau, hàng danh sách
+        // ---- bộ dựng: nhãn nhóm (màu nhấn), nút tròn, nút rộng 2 cột, hàng danh sách
         fun label(p: LinearLayout, text: String) {
             val tl = TextView(this)
             tl.text = text
-            tl.textSize = 12f
-            tl.setTextColor(sub)
+            tl.textSize = 13f
+            tl.setTextColor(accent)
             tl.typeface = android.graphics.Typeface.DEFAULT_BOLD
-            tl.setPadding(dp(6), dp(16), 0, dp(2))
+            tl.setPadding(dp(6), dp(18), 0, dp(4))
             p.addView(tl)
         }
-        fun grid(p: LinearLayout, items: List<MenuTile>) {
-            items.chunked(4).forEach { rowTiles ->
+        fun circles(p: LinearLayout, items: List<MenuTile>, cols: Int) {
+            items.chunked(cols).forEach { rowTiles ->
                 val row = LinearLayout(this)
                 row.orientation = LinearLayout.HORIZONTAL
                 rowTiles.forEach { tile ->
                     val cell = LinearLayout(this)
                     cell.orientation = LinearLayout.VERTICAL
                     cell.gravity = Gravity.CENTER_HORIZONTAL
-                    cell.setPadding(dp(1), dp(6), dp(1), dp(6))
+                    cell.setPadding(dp(1), dp(8), dp(1), dp(6))
                     val g = TextView(this)
                     g.text = tile.glyph
                     g.textSize = if (tile.glyph.length > 2) 12f else 19f
@@ -2234,23 +2243,66 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                     gb.shape = GradientDrawable.OVAL
                     gb.setColor(if (tile.on) accent else cardBg)
                     g.background = gb
-                    cell.addView(g, LinearLayout.LayoutParams(dp(44), dp(44)))
+                    cell.addView(g, LinearLayout.LayoutParams(dp(46), dp(46)))
                     val l = TextView(this)
                     l.text = tile.label
-                    l.textSize = 11f
+                    l.textSize = 12f
                     l.gravity = Gravity.CENTER
-                    l.maxLines = 1
+                    l.maxLines = 2
                     l.ellipsize = TextUtils.TruncateAt.END
                     l.setTextColor(fg)
                     val llp = LinearLayout.LayoutParams(MATCH, WRAP)
                     llp.topMargin = dp(4)
                     cell.addView(l, llp)
+                    if (tile.state != null) {
+                        val s = TextView(this)
+                        s.text = tile.state
+                        s.textSize = 10.5f
+                        s.gravity = Gravity.CENTER
+                        s.setTextColor(sub)
+                        cell.addView(s, LinearLayout.LayoutParams(MATCH, WRAP))
+                    }
                     cell.setOnClickListener {
                         if (tile.stay) { dlg.dismissNow(); tile.act(); showMenu(false) } else go { tile.act() }
                     }
                     row.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
                 }
-                repeat(4 - rowTiles.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
+                repeat(cols - rowTiles.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
+                p.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+            }
+        }
+        fun wide(p: LinearLayout, items: List<MenuTile>) {
+            items.chunked(2).forEach { pair ->
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                pair.forEach { tile ->
+                    val b = LinearLayout(this)
+                    b.orientation = LinearLayout.HORIZONTAL
+                    b.gravity = Gravity.CENTER_VERTICAL
+                    b.setPadding(dp(12), dp(10), dp(10), dp(10))
+                    b.background = rounded(cardBg, 14)
+                    val g = TextView(this)
+                    g.text = tile.glyph
+                    g.textSize = 16f
+                    g.gravity = Gravity.CENTER
+                    g.setTextColor(accent)
+                    b.addView(g, LinearLayout.LayoutParams(dp(26), WRAP))
+                    val l = TextView(this)
+                    l.text = tile.label
+                    l.textSize = 13.5f
+                    l.maxLines = 2
+                    l.ellipsize = TextUtils.TruncateAt.END
+                    l.setTextColor(fg)
+                    l.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    val tlp = LinearLayout.LayoutParams(0, WRAP, 1f)
+                    tlp.leftMargin = dp(8)
+                    b.addView(l, tlp)
+                    b.setOnClickListener { go { tile.act() } }
+                    val lp = LinearLayout.LayoutParams(0, dp(48), 1f)
+                    lp.setMargins(dp(3), dp(3), dp(3), dp(3))
+                    row.addView(b, lp)
+                }
+                if (pair.size < 2) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
                 p.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
             }
         }
@@ -2258,27 +2310,27 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             val rw = LinearLayout(this)
             rw.orientation = LinearLayout.HORIZONTAL
             rw.gravity = Gravity.CENTER_VERTICAL
-            rw.setPadding(dp(4), dp(8), dp(4), dp(8))
+            rw.setPadding(dp(4), dp(9), dp(4), dp(9))
             val g = TextView(this)
             g.text = glyph
             g.textSize = 16f
             g.gravity = Gravity.CENTER
             g.setTextColor(accent)
             g.background = rounded(cardBg, 12)
-            rw.addView(g, LinearLayout.LayoutParams(dp(36), dp(36)))
+            rw.addView(g, LinearLayout.LayoutParams(dp(38), dp(38)))
             val tx = LinearLayout(this)
             tx.orientation = LinearLayout.VERTICAL
-            tx.setPadding(dp(12), 0, 0, 0)
+            tx.setPadding(dp(14), 0, 0, 0)
             val a = TextView(this)
             a.text = title
-            a.textSize = 15f
+            a.textSize = 16f
             a.setTextColor(fg)
             tx.addView(a)
             if (subtitle != null) {
                 val b = TextView(this)
                 b.text = subtitle
                 b.textSize = 12f
-                b.maxLines = 1
+                b.maxLines = 2
                 b.ellipsize = TextUtils.TruncateAt.END
                 b.setTextColor(sub)
                 tx.addView(b)
@@ -2288,90 +2340,75 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             p.addView(rw, LinearLayout.LayoutParams(MATCH, WRAP))
         }
 
-        // ---- 1) việc hay làm nhất
-        val marked = bookmarks.has(t.url)
-        val top = LinearLayout(this)
-        top.orientation = LinearLayout.VERTICAL
-        body.addView(top, LinearLayout.LayoutParams(MATCH, WRAP))
-        grid(top, listOf(
-            MenuTile("＋", "Tab mới", false) { newTab(HOME, false) },
-            MenuTile("◐", "Ẩn danh", false) { newTab(HOME, true) },
-            MenuTile(if (marked) "★" else "☆", if (marked) "Bỏ dấu trang" else "Dấu trang", marked) { toggleBookmark(t) },
-            MenuTile("↗", "Chia sẻ", false) {
-                val i = Intent(Intent.ACTION_SEND)
-                i.type = "text/plain"
-                i.putExtra(Intent.EXTRA_TEXT, t.url)
-                startActivity(Intent.createChooser(i, null))
-            }
-        ))
-
-        // ---- 2) trang đang xem
-        label(body, "Trang này")
-        grid(body, listOf(
-            MenuTile("✦", "Hỏi AI", true) { askAi(null) },
-            MenuTile("≡", "Tóm tắt", false) { askAi("Tóm tắt trang này thành các ý chính ngắn gọn.") },
-            MenuTile("文", "Dịch trang", false) { translatePage() },
-            MenuTile("Aa", "Tìm chữ", false) { findInPage() }
-        ))
-
-        // ---- 3) bật / tắt nhanh (màu đậm = đang bật)
+        // ---- 1) bật / tắt nhanh: 3 cột, có chữ Bật / Tắt dưới mỗi nút
         val proxyOn = prefs.getBoolean("proxyOn", false)
         val saver = prefs.getBoolean("noimg", false)
         val ads = prefs.getBoolean("adblock", true)
         val track = prefs.getBoolean("trackblock", true)
         val autoTr = prefs.getBoolean("autotr", false)
-        label(body, "Bật / tắt nhanh")
-        grid(body, listOf(
-            MenuTile("VPN", "VPN", proxyOn) { showProxy() },
-            MenuTile("◈", "Tiết kiệm", saver, true) {
+        fun bt(b: Boolean) = if (b) "Bật" else "Tắt"
+        body.addView(View(this), LinearLayout.LayoutParams(MATCH, dp(8)))
+        circles(body, listOf(
+            MenuTile("VPN", "VPN", proxyOn, false, bt(proxyOn)) { showProxy() },
+            MenuTile("◈", "Tiết kiệm", saver, true, bt(saver)) {
                 val v = toggle("noimg", false)
                 tabs.forEach { it.web.settings.blockNetworkImage = v }
                 cur?.web?.reload()
             },
-            MenuTile("⊘", "Chặn QC", ads, true) { toggle("adblock", true); cur?.web?.reload() },
-            MenuTile("⊗", "Theo dõi", track, true) { toggle("trackblock", true); cur?.web?.reload() },
-            MenuTile("◐", "Chế độ tối", d) { setNight(if (d) 1 else 2) },
-            MenuTile("⇄", "Tự chuyển", autoTr, true) {
+            MenuTile("⊘", "Chặn QC", ads, true, bt(ads)) { toggle("adblock", true); cur?.web?.reload() },
+            MenuTile("⊗", "Theo dõi", track, true, bt(track)) { toggle("trackblock", true); cur?.web?.reload() },
+            MenuTile("◐", "Chế độ tối", d, false, if (d) "Tối" else "Sáng") { setNight(if (d) 1 else 2) },
+            MenuTile("⇄", "Tự chuyển", autoTr, true, bt(autoTr)) {
                 val v = toggle("autotr", false)
                 toast(if (v) "Đã bật tự động chuyển trang" else "Đã tắt tự động chuyển trang")
-            },
-            MenuTile("▭", "Bản PC", t.desktop) { toggleDesktop(t) },
-            MenuTile("▣", "Game", gameMode) { toggleGameMode() }
-        ))
+            }
+        ), 3)
 
-        // ---- 4) thư viện
-        label(body, "Thư viện")
-        grid(body, listOf(
+        // ---- 2) lối tắt rộng 2 cột
+        body.addView(View(this), LinearLayout.LayoutParams(MATCH, dp(8)))
+        wide(body, listOf(
             MenuTile("☆", "Dấu trang", false) { showList(bookmarks, "Dấu trang (giữ để xóa)") },
-            MenuTile("↺", "Lịch sử", false) { showList(history, "Lịch sử") },
             MenuTile("↓", "Tải xuống", false) { openDownloads() },
-            MenuTile("☰", "Đọc sau", false) { showList(readingList, "Danh sách đọc (giữ để xóa)") }
+            MenuTile("↺", "Lịch sử", false) { showList(history, "Lịch sử") },
+            MenuTile("☰", "Danh sách đọc", false) { showList(readingList, "Danh sách đọc (giữ để xóa)") },
+            MenuTile("◆", "SISO Store", false) { newTab(STORE_URL, false) },
+            MenuTile("⇩", "Trang ngoại tuyến", false) { showOffline() },
+            MenuTile("✐", "Xem/sửa HTML trang", false) { openCode(true) },
+            MenuTile("$", "Terminal", false) { startActivity(Intent(this, TerminalActivity::class.java)) },
+            MenuTile("‹›", "Trình code", false) { openCode(false) },
+            MenuTile("◈", "Siso Studio", false) { startActivity(Intent(this, StudioActivity::class.java)) }
         ))
 
-        // ---- 5) xem thêm (gập lại mặc định)
-        val more = LinearLayout(this)
-        more.orientation = LinearLayout.VERTICAL
-        more.visibility = if (prefs.getBoolean("menumore", false)) View.VISIBLE else View.GONE
-        val moreBtn = TextView(this)
-        moreBtn.textSize = 14f
-        moreBtn.gravity = Gravity.CENTER
-        moreBtn.setTextColor(accent)
-        moreBtn.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        moreBtn.setPadding(0, dp(14), 0, dp(10))
-        fun moreText() { moreBtn.text = if (more.visibility == View.VISIBLE) "Thu gọn ▴" else "Xem thêm ▾" }
-        moreText()
-        moreBtn.setOnClickListener {
-            val open = more.visibility != View.VISIBLE
-            more.visibility = if (open) View.VISIBLE else View.GONE
-            prefs.edit().putBoolean("menumore", open).apply()
-            moreText()
-            if (open) scroll.post { scroll.smoothScrollBy(0, dp(180)) }
-        }
-        body.addView(moreBtn, LinearLayout.LayoutParams(MATCH, WRAP))
-        body.addView(more, LinearLayout.LayoutParams(MATCH, WRAP))
+        // ---- 3) hàng danh sách có mô tả
+        body.addView(View(this), LinearLayout.LayoutParams(MATCH, dp(10)))
+        listRow(body, "✎", "Hình thức", "Chủ đề, hình nền, cỡ chữ") { showAppearance() }
+        listRow(body, "⟳", "Đồng bộ và sao lưu", "Sao lưu / khôi phục dấu trang, lịch sử") { showBackup() }
+        listRow(body, "⚿", "Mật khẩu", "Mở trình quản lý mật khẩu của Google") { newTab("https://passwords.google.com", false) }
+        listRow(body, "▤", "Thẻ", "Phương thức thanh toán đã lưu (Google Pay)") { newTab("https://pay.google.com/gp/w/home/paymentmethods", false) }
+        listRow(body, "⌖", "Địa chỉ", "Thông tin cá nhân và địa chỉ (Tài khoản Google)") { newTab("https://myaccount.google.com/personal-info", false) }
+        listRow(body, "◇", "Giao diện SISO OS mặc định", OsDefault.label(OsDefault.get(this))) { OsDefault.pickDefault(this) }
 
-        label(more, "Thêm cho trang này")
-        grid(more, listOf(
+        // ---- 4) công cụ (nút tròn 4 cột)
+        val marked = bookmarks.has(t.url)
+        label(body, "Công cụ")
+        circles(body, listOf(
+            MenuTile("＋", "Tab mới", false) { newTab(HOME, false) },
+            MenuTile("◐", "Tab ẩn danh", false) { newTab(HOME, true) },
+            MenuTile(if (marked) "★" else "☆", if (marked) "Bỏ dấu trang" else "Thêm dấu trang", marked) { toggleBookmark(t) },
+            MenuTile("↗", "Chia sẻ", false) {
+                val i = Intent(Intent.ACTION_SEND)
+                i.type = "text/plain"
+                i.putExtra(Intent.EXTRA_TEXT, t.url)
+                startActivity(Intent.createChooser(i, null))
+            },
+            MenuTile("✦", "Hỏi AI", true) { askAi(null) },
+            MenuTile("≡", "Tóm tắt", false) { askAi("Tóm tắt trang này thành các ý chính ngắn gọn.") },
+            MenuTile("文", "Dịch trang", false) { translatePage() },
+            MenuTile("Aa", "Tìm chữ", false) { findInPage() }
+        ), 4)
+
+        label(body, "Cho trang này")
+        circles(body, listOf(
             MenuTile("¶", "Chế độ đọc", false) { t.web.evaluateJavascript(READER_JS, null) },
             MenuTile("♪", "Đọc to", false) { toggleSpeak(t) },
             MenuTile("⊕", "Lưu đọc sau", false) {
@@ -2384,26 +2421,16 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("▷", "Video nổi", false) { floatVideo() },
             MenuTile("⊠", "Ẩn QC tay", false) { startAdPicker() },
             MenuTile("↩", "Mở lại tab", false) { reopenTab() },
-            MenuTile("⇩", "Ngoại tuyến", false) { showOffline() }
-        ))
-        label(more, "Công cụ")
-        grid(more, listOf(
-            MenuTile("◆", "SISO Store", false) { newTab(STORE_URL, false) },
-            MenuTile("✐", "Sửa HTML", false) { openCode(true) },
-            MenuTile("$", "Terminal", false) { startActivity(Intent(this, TerminalActivity::class.java)) },
-            MenuTile("</>", "Trình code", false) { openCode(false) },
-            MenuTile("◈", "Siso Studio", false) { startActivity(Intent(this, StudioActivity::class.java)) },
-            MenuTile("◇", "SISO OS", false) { OsDefault.open(this, false) },
-            MenuTile("◎", "Auto Click", false) { startActivity(Intent(this, ClickerActivity::class.java)) },
+            MenuTile("▭", "Bản PC", t.desktop) { toggleDesktop(t) },
+            MenuTile("▣", "Game", gameMode) { toggleGameMode() },
             MenuTile("▦", "Phím ảo", padOn, true) { togglePad() }
-        ))
-        label(more, "Tài khoản và dữ liệu")
-        listRow(more, "✎", "Hình thức", "Chủ đề, hình nền, cỡ chữ") { showAppearance() }
-        listRow(more, "⟳", "Đồng bộ và sao lưu", "Sao lưu và khôi phục dữ liệu") { showBackup() }
-        listRow(more, "⚿", "Mật khẩu", null) { newTab("https://passwords.google.com", false) }
-        listRow(more, "▤", "Thẻ thanh toán", null) { newTab("https://pay.google.com/gp/w/home/paymentmethods", false) }
-        listRow(more, "⌖", "Địa chỉ", null) { newTab("https://myaccount.google.com/personal-info", false) }
-        listRow(more, "◇", "Giao diện SISO OS mặc định", OsDefault.label(OsDefault.get(this))) { OsDefault.pickDefault(this) }
+        ), 4)
+
+        label(body, "Ứng dụng SISO")
+        circles(body, listOf(
+            MenuTile("◇", "SISO OS", false) { OsDefault.open(this, false) },
+            MenuTile("◎", "Auto Click", false) { startActivity(Intent(this, ClickerActivity::class.java)) }
+        ), 4)
 
         // ---- chân menu
         val note = TextView(this)
