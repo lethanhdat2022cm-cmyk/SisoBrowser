@@ -36,8 +36,9 @@ body{background:%BG%;min-height:100vh;display:flex;align-items:center;justify-co
 .brand{font-size:56px;font-weight:300;letter-spacing:1px;margin-bottom:6px}
 .clock{font-size:22px;opacity:.8}
 #d{opacity:.75;margin-top:4px;text-transform:capitalize}
-form{margin:26px 0 8px}
-input{width:100%;height:52px;border-radius:26px;border:0;padding:0 22px;font-size:16px;background:%FIELD%;color:%FG%;outline:none}
+form{margin:26px 0 8px;position:relative}
+.lens{position:absolute;right:6px;top:6px;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;color:%ACC%;text-decoration:none;background:rgba(127,127,127,.15)}
+input{width:100%;height:52px;border-radius:26px;border:0;padding:0 56px 0 22px;font-size:16px;background:%FIELD%;color:%FG%;outline:none}
 input::placeholder{color:%FG%;opacity:.55}
 #sg{display:none;margin:0 0 8px;border-radius:20px;background:%FIELD%;overflow:hidden;text-align:left}
 #sg div{display:flex;align-items:center;height:46px;padding:0 6px 0 4px}
@@ -64,7 +65,7 @@ input::placeholder{color:%FG%;opacity:.55}
 .msg{padding:18px 14px;text-align:center;opacity:.7;font-size:14px}
 </style></head><body><div class="shade"></div><div class="c">
 <div class="brand">Siso</div><div class="clock" id="t"></div><div id="d"></div>
-<form onsubmit="go();return false"><input id="q" type="search" oninput="ask()" placeholder="Tìm bằng %ENGINE% hoặc nhập địa chỉ" autocomplete="off"></form>
+<form onsubmit="go();return false"><input id="q" type="search" oninput="ask()" placeholder="Tìm bằng %ENGINE% hoặc nhập địa chỉ" autocomplete="off"><a class="lens" href="https://siso.home/lens" aria-label="Tìm bằng ảnh">&#9678;</a></form>
 <div id="sg"></div>
 <div class="grid">%DIALS%
 </div>%FEED%</div>

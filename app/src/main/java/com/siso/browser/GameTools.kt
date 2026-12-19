@@ -37,6 +37,13 @@ object GameTools {
         return if (mi.totalMem > 0) (((mi.totalMem - mi.availMem) * 100L) / mi.totalMem).toInt() else 0
     }
 
+    /** Bộ nhớ trong của máy: [còn trống, tổng] tính bằng byte, null nếu không đọc được. */
+    fun storage(): LongArray? = try {
+        val st = android.os.StatFs(android.os.Environment.getDataDirectory().path)
+        val total = st.totalBytes
+        if (total <= 0L) null else longArrayOf(st.availableBytes, total)
+    } catch (e: Throwable) { null }
+
     /** RAM còn trống (MB). */
     fun freeMb(c: Context): Long = mem(c).availMem / (1024L * 1024L)
 
@@ -46,6 +53,45 @@ object GameTools {
         val lv = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val sc = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
         return if (lv < 0 || sc <= 0) -1 else lv * 100 / sc
+    }
+
+    /**
+     * Thông tin pin để dự đoán thời gian. ma = dòng điện tức thời (mA, luôn dương; dùng trung bình nhiều lần đo cho ổn định),
+     * nowMah = điện tích còn lại, fullMah = dung lượng đầy ước tính (nowMah / %). Giá trị không đọc được = 0 / -1.
+     */
+    class BatInfo(val pct: Int, val charging: Boolean, val full: Boolean, val plug: String, val ma: Double, val nowMah: Double, val fullMah: Double)
+
+    fun batInfo(c: Context): BatInfo {
+        val b = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val pct = batPct(c)
+        val status = b?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val plugged = b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || (plugged != 0 && status != BatteryManager.BATTERY_STATUS_FULL && pct in 0..99)
+        val full = status == BatteryManager.BATTERY_STATUS_FULL || (plugged != 0 && pct >= 100)
+        val plug = when {
+            plugged and BatteryManager.BATTERY_PLUGGED_AC != 0 -> "sạc cắm tường"
+            plugged and BatteryManager.BATTERY_PLUGGED_USB != 0 -> "cổng USB"
+            plugged and BatteryManager.BATTERY_PLUGGED_WIRELESS != 0 -> "sạc không dây"
+            else -> ""
+        }
+        var ma = 0.0
+        var now = 0.0
+        try {
+            val bm = c.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            val cur = Math.abs(bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW).toDouble())
+            ma = if (cur >= 10000.0) cur / 1000.0 else cur   // đa số máy báo µA; vài máy báo thẳng mA
+            val cc = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER).toDouble()
+            if (cc > 0) now = if (cc >= 100000.0) cc / 1000.0 else cc   // µAh → mAh
+        } catch (e: Throwable) { }
+        val fullMah = if (now > 0 && pct in 1..100) now * 100.0 / pct else 0.0
+        return BatInfo(pct, charging, full, plug, ma, now, fullMah)
+    }
+
+    /** "2 giờ 05 phút" / "35 phút" từ số giờ. */
+    fun fmtHours(h: Double): String {
+        if (h.isNaN() || h.isInfinite() || h < 0) return "--"
+        val m = Math.round(h * 60.0).toInt()
+        return if (m >= 60) "${m / 60} giờ ${"%02d".format(m % 60)} phút" else "$m phút"
     }
 
     /** Nhiệt độ pin (°C), null nếu không đọc được. */
@@ -109,18 +155,61 @@ object GameTools {
 
     class QuickApp(val pkg: String, val label: String, val icon: Drawable?)
 
-    /** Danh sách app mở nhanh ở thanh bên: Siso Browser, Siso OS, rồi các app quen thuộc đã cài. */
+    /** Số app dùng gần đây hiện ở thanh bên (Siso Browser luôn nằm đầu, không tính vào số này). */
+    const val RECENT_MAX = 10
+
+    /** Đã cấp quyền "Truy cập dữ liệu sử dụng" cho Siso Browser chưa. */
+    fun hasUsageAccess(c: Context): Boolean = try {
+        val ops = c.getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager
+        ops.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), c.packageName) ==
+            android.app.AppOpsManager.MODE_ALLOWED
+    } catch (e: Throwable) { false }
+
+    /** Mở màn cấp quyền "Truy cập dữ liệu sử dụng". */
+    fun openUsageAccess(c: Context) {
+        try { c.startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Throwable) { }
+    }
+
+    /** Package các app vừa dùng, mới nhất trước (rỗng nếu chưa cấp quyền). Bỏ launcher, SystemUI và chính Siso. */
+    private fun recentPackages(c: Context): List<String> {
+        if (!hasUsageAccess(c)) return emptyList()
+        return try {
+            val pm = c.packageManager
+            val usm = c.getSystemService(Context.USAGE_STATS_SERVICE) as android.app.usage.UsageStatsManager
+            val now = System.currentTimeMillis()
+            val homes = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+                .map { it.activityInfo.packageName }.toSet()
+            usm.queryUsageStats(android.app.usage.UsageStatsManager.INTERVAL_DAILY, now - 7L * 24 * 3600 * 1000, now)
+                .filter { it.lastTimeUsed > 0 && it.packageName != c.packageName && it.packageName !in homes && it.packageName != "com.android.systemui" }
+                .groupBy { it.packageName }
+                .map { (k, v) -> k to v.maxOf { it.lastTimeUsed } }
+                .sortedByDescending { it.second }
+                .map { it.first }
+        } catch (e: Throwable) { emptyList() }
+    }
+
+    /**
+     * Danh sách app mở nhanh ở thanh bên: Siso Browser luôn đầu tiên, sau đó là 10 app dùng gần đây nhất
+     * (cần quyền "Truy cập dữ liệu sử dụng"). Chưa cấp quyền thì dùng tạm các app quen thuộc đã cài.
+     */
     fun quickApps(c: Context): List<QuickApp> {
         val pm = c.packageManager
         val out = ArrayList<QuickApp>()
+        val seen = HashSet<String>()
         fun add(pkg: String) {
+            if (!seen.add(pkg)) return
             try {
                 if (pm.getLaunchIntentForPackage(pkg) == null) return
                 out.add(QuickApp(pkg, pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString(), pm.getApplicationIcon(pkg)))
             } catch (e: Throwable) { }
         }
         add(c.packageName)
-        COMMON.forEach { add(it) }
-        return out.take(7)
+        val recent = recentPackages(c)
+        val source = if (recent.isNotEmpty()) recent else COMMON
+        for (pkg in source) {
+            if (out.size >= RECENT_MAX + 1) break
+            add(pkg)
+        }
+        return out
     }
 }

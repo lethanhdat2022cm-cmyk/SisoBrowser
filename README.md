@@ -275,3 +275,72 @@ Menu ⋮ → **Hỗ trợ game** (◉), hoặc chạm bong bóng điều khiển
 - Chế độ Ghi lại: bấm ● rồi thao tác trên màn hình (lớp ghi chặn thao tác xuống ứng dụng bên dưới), bấm ■ để dừng, sau đó ▶ để phát lại.
 - Cài đặt: số vòng lặp, khoảng nghỉ, thời gian giữ/vuốt, trễ khi bắt đầu, tự dừng sau N giây, Chế độ Game, thanh tự gấp, thanh nằm ngang, ngẫu nhiên hóa thời gian/vị trí, kích thước/độ trong suốt/chế độ tối của điểm và thanh.
 - Kịch bản được lưu trong máy (giữ lâu một kịch bản để xoá).
+
+## v1.16.0 — Ống kính AI: gửi ảnh để tìm thông tin và dịch ảnh (kiểu Google Lens)
+- Mở bằng: nút **◎** trong ô tìm kiếm ở trang chủ, hoặc menu ⋮ → **Ống kính AI**, hoặc **giữ vào một ảnh trên trang web → "Tìm bằng ảnh / Dịch ảnh"**.
+- Chọn ảnh từ **Thư viện** (nút Ảnh) hoặc **Chụp ảnh** (nút Chụp, hỏi quyền máy ảnh lần đầu).
+- 4 thao tác nhanh: **Tìm thông tin** (nhận diện vật thể/sản phẩm/món ăn/địa điểm/logo…, kèm nút "Tìm … trên web" mở thẻ mới),
+  **Dịch ảnh** (chép chữ trong ảnh rồi dịch, chọn ngôn ngữ đích ở nút "Dịch sang"), **Chép chữ** (OCR), **Giải bài** (chép đề và giải từng bước).
+  Có ô hỏi thêm về ảnh (cùng một cuộc trò chuyện) và nút **Sao chép** cho mỗi câu trả lời.
+- Dùng chung khóa API ở Cài đặt → Trợ lý AI (Ai.kt). Ảnh được thu nhỏ tối đa 1568px, xoay đúng chiều theo EXIF rồi chỉ gửi tới api.anthropic.com khi bạn bấm một thao tác;
+  đóng màn hình là xoá ảnh khỏi bộ nhớ của Ống kính. Ảnh chụp tạm nằm trong cache của app.
+- Mã: `Lens.kt` (màn hình + xử lý ảnh), nối vào `MainActivity.kt` (launcher chọn/chụp ảnh, menu ⋮, menu giữ ảnh, đường dẫn `siso.home/lens`), `HomePage.kt`, `file_paths.xml`.
+
+## v1.16.1 — Bảng Hỗ trợ game làm lại theo kiểu GameTurbo, tách riêng "Chỉnh vị trí nút"
+- Bảng nổi (bấm bong bóng GAME) dựng lại: khối trên gồm 2 ô lớn **Dọn RAM** / **Giải phóng dung lượng** và thẻ **Hiển thị** (Thông số, Tâm ảo, Thanh công cụ trên, nút Dừng mọi overlay);
+  tiếp theo là 2 hàng ô biểu tượng (Không làm phiền, Chụp màn hình, Quay video, Cài đặt / Gán phím, Auto Click, Dock ứng dụng, Mic khi quay);
+  rồi **Chỉnh vị trí nút** và **Hẹn giờ**; dưới cùng là độ sáng và macro. Thanh app nhanh bên trái giữ nguyên.
+- **Chỉnh vị trí nút** thành nút riêng (viền nhấn) trên bảng, không còn lẫn trong hàng Auto Click.
+- Ô **Cài đặt** mở trang mới gom: Cài đặt thông số, Cài đặt tâm ảo, Thiết bị kết nối, Đặt lại giờ chơi.
+- Màn Hỗ trợ game: tách mục **Đổi vị trí nút** khỏi mục **Gán phím**. Gán phím chỉ còn phím → chạm / cần lái / macro; nút "Chỉnh vị trí nút trên game", nút ảo dời chỗ và nút ảo → macro nằm ở mục mới.
+
+## v1.16.2 — Thanh app bên cạnh bảng Hỗ trợ game: 10 app dùng gần đây
+- Thanh biểu tượng bên trái bảng giờ gồm **Siso Browser luôn đầu tiên**, rồi **10 app dùng gần đây nhất** (mới nhất trước; bỏ launcher và SystemUI). Cao hơn màn hình ngang thì cuộn dọc.
+- Cần quyền **Truy cập dữ liệu sử dụng**: bảng → Cài đặt → "Cấp quyền để hiện app gần đây" → chọn Siso Browser → bật. Chưa cấp quyền thì thanh vẫn hiện các app quen thuộc đã cài (Facebook, Zalo, Telegram, YouTube, Chrome…).
+- Thêm quyền `PACKAGE_USAGE_STATS` và khai báo `queries` cho launcher (Home) trong AndroidManifest.
+
+## v1.16.3 — Bấm app ở thanh bên mở dạng cửa sổ nổi
+- Bấm biểu tượng ở thanh app bên cạnh bảng Hỗ trợ game: **Siso Browser** mở bằng cửa sổ nổi riêng (PopupBrowserService); **app khác** được xin Android mở thành cửa sổ tự do (freeform, ~60% x 78% màn hình, giữa màn hình) để game không bị đẩy ra nền.
+- **Giữ** biểu tượng để mở toàn màn hình như thường.
+- Máy chưa bật cửa sổ tự do thì Android vẫn có thể mở app toàn màn hình; app nhắc một lần: bật "Enable freeform windows" (và "Force activities to be resizable") trong Tùy chọn nhà phát triển.
+
+## v1.16.4 — Chỉnh vị trí nút nhanh: chạm thay vì kéo
+- Trước đây mỗi nút ảo phải kéo hai dấu bằng tay (nút ảo, rồi vòng GỐC kéo trùng đúng nút của game trong khi các dấu che mất game) nên rất lâu mới dùng được.
+- Giờ **＋ Nút dời / ＋ Cần dời** chỉ cần **chạm 2 lần** trực tiếp lên màn hình game: (1) chạm đúng nút / cần gốc của game, (2) chạm chỗ tiện tay muốn đặt. Nút tạo xong ngay, hiện vòng nét đứt ở bước 2 để biết đang chọn chỗ nào.
+- **＋ Chạm**: nhấn phím rồi chạm đúng nút của game. **＋ Cần lái**: chạm vào tâm cần lái của game. Vẫn kéo để tinh chỉnh nếu lệch, nút Hủy ở thanh dưới để thoát bước chọn.
+
+## v1.16.5 — Nút ảo màu xám trong, đánh số ở giữa
+- Nút (cả lúc chỉnh phím lẫn lúc chơi) đổi sang **xám trong** với viền xám sáng; số thứ tự to ở giữa (có bóng đen để đọc được trên nền game).
+- Nút ảo và vòng GỐC (nét đứt) của nó **cùng một số** để biết cặp nào đi với nhau. Nút chạm / cần lái / macro có thêm chữ nhỏ bên dưới số (tên phím, "gốc", tên macro).
+- Xoá một nút thì các nút còn lại tự đánh số lại; số lúc chơi khớp với số lúc chỉnh.
+
+## v1.16.6 — Sửa: 2 thao tác cùng lúc trên nút ảo không nhận
+- Nguyên nhân: mỗi nút ảo là một cửa sổ nổi riêng; thiếu cờ `FLAG_SPLIT_TOUCH` nên ngón thứ hai đặt lên nút khác bị Android dồn về cửa sổ của ngón thứ nhất (thành ACTION_POINTER_DOWN, bị bỏ qua).
+- Sửa: mọi cửa sổ nút ảo / dấu chỉnh phím có `FLAG_SPLIT_TOUCH`, mỗi ngón được giao cho đúng nút nó chạm. Phần gửi chạm vào game vốn đã hỗ trợ nhiều ngón (tối đa theo `getMaxStrokeCount`, thường 10).
+- Lưu ý: đang chạy macro thì cử chỉ của macro có thể ngắt cử chỉ đang giữ của nút ảo (Android chỉ chạy một cử chỉ tại một thời điểm).
+
+## v1.16.7 — Nút ảo: chỉnh được kích thước vùng chạm
+- Mỗi nút ảo (nút dời, cần dời, nút chạy macro) có **vùng chạm riêng**, độc lập với kích thước hiển thị: 100%–300% so với hình nút. Hình nút giữ nguyên, chỉ vùng nhận chạm to ra nên bấm trúng dễ hơn khi chơi.
+- Cách chỉnh: **Gán phím → Chỉnh vị trí nút trên game**, chạm một nút ảo để chọn (hiện khung nét đứt = vùng chạm thật), rồi bấm **Vùng chạm − / Vùng chạm +** (mỗi lần 10%). Chưa chọn nút nào thì chỉnh tất cả nút ảo. Bấm Lưu để áp dụng.
+- Phím ảo trong menu ⋮ (bản cũ): hộp thoại sửa nút có thêm thanh **Vùng chạm** (60%–300%), có vòng chấm nhỏ hiện vùng chạm khi đang sửa.
+- Bố cục cũ không bị ảnh hưởng (mặc định 100% / như trước).
+
+## v1.16.8 — 1 nút ảo = nhiều thao tác cùng lúc
+- Một nút ảo (nút thường) giờ có thể chạm **nhiều điểm trong game cùng một lúc** (tối đa 9 điểm): chạm nút ảo là mọi điểm cùng được nhấn, nhả tay là cùng nhả. Hợp cho combo kiểu bắn + nhảy + kỹ năng.
+- Cách thêm: **Chỉnh vị trí nút trên game** → chạm chọn một nút ảo → **＋ Điểm gốc** → chạm vào điểm thêm trong game. Mỗi điểm thêm hiện vòng nét đứt "gốc 2, gốc 3…" cùng số với nút; kéo để chỉnh, ✕ trên vòng để xoá riêng điểm đó. Bấm Lưu để áp dụng.
+- Không áp dụng cho cần ảo (kéo ngón). Số ngón đồng thời bị giới hạn bởi Android (thường 10).
+
+## v1.16.9 — Vòng tròn dung lượng trong menu Hỗ trợ chơi game
+- Đầu menu Hỗ trợ chơi game có thêm **vòng tròn bộ nhớ trong**: cung màu là phần còn trống, giữa vòng ghi % còn trống, bên cạnh là GB còn lại / đã dùng / tổng. Xanh khi còn trên 20%, vàng dưới 20%, đỏ dưới 10%. Số liệu cập nhật mỗi lần mở lại menu.
+
+## v1.17.0 — Tối ưu hiệu năng một chạm
+- Menu Hỗ trợ chơi game có mục **Tối ưu hiệu năng**: hiện RAM đang dùng / còn trống, bấm **⚡ TỐI ƯU NGAY** để chạy các bước đã bật: dọn app chạy nền (nhường RAM), xoá bộ nhớ đệm Siso, bật Không làm phiền (cần quyền). Mỗi bước có công tắc riêng, nhớ lựa chọn.
+- Xong hiện kết quả: số MB RAM giải phóng, số app đã dọn, dung lượng cache đã xoá.
+- Lưu ý: Android không cho đóng game đang chạy nền trước và không cho xoá cache app khác.
+
+## v1.17.1 — Dự đoán thời gian dùng / sạc pin
+- Menu Hỗ trợ chơi game có thẻ **Pin // Dự đoán**, tự cập nhật mỗi 2 giây:
+  - Đang xả: "Dùng được ~x giờ y phút" theo mức tiêu thụ hiện tại.
+  - Đang sạc: "Sạc đầy sau ~…" theo tốc độ sạc hiện tại, kèm loại sạc (cắm tường / USB / không dây). Gần đầy pin sẽ sạc chậm lại nên ước tính chỉ là mốc tham khảo.
+  - Số liệu: dòng điện **mA** (trung bình 8 lần đo), tốc độ **%/giờ**, điện tích **mAh** còn lại / dung lượng đầy ước tính.
+- Một số máy không báo dòng điện hoặc điện tích: các dòng đó hiện "máy không báo".

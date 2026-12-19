@@ -13,8 +13,15 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
-/** Một nút ảo. type: 0 = phím, 1 = cần điều hướng WASD, 2 = cần điều hướng mũi tên. x, y là tỉ lệ (0..1) của màn hình, size là bán kính (dp). */
-class PadItem(var type: Int, var key: String, var label: String, var x: Float, var y: Float, var size: Float) {
+/** Một nút ảo. type: 0 = phím, 1 = cần điều hướng WASD, 2 = cần điều hướng mũi tên. x, y là tỉ lệ (0..1) của màn hình, size là bán kính (dp).
+ *  hit là hệ số vùng chạm so với bán kính hiển thị (1.0 = đúng bằng nút), chỉnh riêng từng nút, không ảnh hưởng hình vẽ. */
+class PadItem(var type: Int, var key: String, var label: String, var x: Float, var y: Float, var size: Float,
+              var hit: Float = defaultHit(type)) {
+    companion object {
+        const val HIT_MIN = 0.6f
+        const val HIT_MAX = 3.0f
+        fun defaultHit(type: Int) = if (type == 0) 1.15f else 1.3f
+    }
     val act = HashSet<Int>()
     var kx = 0f
     var ky = 0f
@@ -53,7 +60,7 @@ object PadStore {
         val a = JSONArray()
         l.forEach {
             a.put(JSONObject().put("t", it.type).put("k", it.key).put("l", it.label)
-                .put("x", it.x.toDouble()).put("y", it.y.toDouble()).put("s", it.size.toDouble()))
+                .put("x", it.x.toDouble()).put("y", it.y.toDouble()).put("s", it.size.toDouble()).put("h", it.hit.toDouble()))
         }
         return a.toString()
     }
@@ -65,8 +72,10 @@ object PadStore {
             val out = mutableListOf<PadItem>()
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
-                out.add(PadItem(o.optInt("t"), o.optString("k"), o.optString("l"),
-                    o.optDouble("x", 0.5).toFloat(), o.optDouble("y", 0.5).toFloat(), o.optDouble("s", 30.0).toFloat()))
+                val t = o.optInt("t")
+                out.add(PadItem(t, o.optString("k"), o.optString("l"),
+                    o.optDouble("x", 0.5).toFloat(), o.optDouble("y", 0.5).toFloat(), o.optDouble("s", 30.0).toFloat(),
+                    o.optDouble("h", PadItem.defaultHit(t).toDouble()).toFloat().coerceIn(PadItem.HIT_MIN, PadItem.HIT_MAX)))
             }
             out
         } catch (e: Exception) { null }
@@ -121,7 +130,7 @@ class PadView(
     private fun hit(x: Float, y: Float): PadItem? {
         for (i in items.indices.reversed()) {
             val p = items[i]
-            val r = p.size * d() * (if (p.type == 0) 1.15f else 1.3f)
+            val r = p.size * d() * p.hit
             if (hypot(x - p.x * width, y - p.y * height) <= r) return p
         }
         return null
@@ -294,6 +303,12 @@ class PadView(
                 c.drawCircle(cx + p.kx, cy + p.ky, r * 0.42f, fill)
             }
             if (editing) {
+                // vùng chạm thực tế (chấm nhỏ, mờ)
+                line.pathEffect = DashPathEffect(floatArrayOf(2f * d, 5f * d), 0f)
+                line.color = Color.WHITE
+                line.alpha = if (p === selected) 200 else 90
+                line.strokeWidth = 1.5f * d
+                c.drawCircle(cx, cy, r * p.hit, line)
                 line.pathEffect = DashPathEffect(floatArrayOf(8f * d, 6f * d), 0f)
                 line.color = if (p === selected) Color.WHITE else accent
                 line.alpha = 255

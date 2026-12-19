@@ -210,9 +210,17 @@ class KeyBind(
     val macro: String = "",
     var tx: Float = 0.5f,          // VBTN: chỗ chạm thật trong game (nút gốc)
     var ty: Float = 0.5f,
-    var follow: Boolean = false    // VBTN: true = kéo ngón theo, điểm chạm thật đi theo (dời cần lái)
+    var follow: Boolean = false,   // VBTN: true = kéo ngón theo, điểm chạm thật đi theo (dời cần lái)
+    var hit: Float = 1f            // nút ảo: vùng chạm = hình hiển thị × hit (chỉnh riêng từng nút, không đổi hình vẽ)
 ) {
+    /** VBTN (nút thường): các điểm gốc THÊM, chạm 1 nút ảo = chạm cùng lúc điểm gốc (tx, ty) và mọi điểm này. Mỗi phần tử là [x, y] tỉ lệ 0..1. */
+    val extra = ArrayList<FloatArray>()
+
     companion object {
+        const val MAX_EXTRA = 8
+        const val HIT_MIN = 1f
+        const val HIT_MAX = 3f
+
         const val TAP = 0      // giữ phím = giữ ngón tay, nhả phím = nhấc ngón tay
         const val STICK = 1    // 4 phím (lên, xuống, trái, phải) = kéo cần lái ảo
         const val MACRO = 2    // bấm phím = chạy / dừng macro
@@ -221,9 +229,16 @@ class KeyBind(
 
         fun from(o: JSONObject): KeyBind {
             val a = o.optJSONArray("k") ?: JSONArray()
-            return KeyBind(o.optInt("t"), IntArray(a.length()) { a.optInt(it) },
+            val kb = KeyBind(o.optInt("t"), IntArray(a.length()) { a.optInt(it) },
                 o.optDouble("x", 0.5).toFloat(), o.optDouble("y", 0.5).toFloat(), o.optDouble("r", 0.12).toFloat(), o.optString("m"),
-                o.optDouble("tx", 0.5).toFloat(), o.optDouble("ty", 0.5).toFloat(), o.optBoolean("f", false))
+                o.optDouble("tx", 0.5).toFloat(), o.optDouble("ty", 0.5).toFloat(), o.optBoolean("f", false),
+                o.optDouble("h", 1.0).toFloat().coerceIn(HIT_MIN, HIT_MAX))
+            val e = o.optJSONArray("e")
+            if (e != null) for (i in 0 until minOf(e.length(), MAX_EXTRA)) {
+                val p = e.optJSONArray(i) ?: continue
+                kb.extra.add(floatArrayOf(p.optDouble(0, 0.5).toFloat(), p.optDouble(1, 0.5).toFloat()))
+            }
+            return kb
         }
     }
 
@@ -232,7 +247,8 @@ class KeyBind(
 
     fun toJson(): JSONObject = JSONObject().put("t", type).put("k", JSONArray(keys.toList()))
         .put("x", x.toDouble()).put("y", y.toDouble()).put("r", r.toDouble()).put("m", macro)
-        .put("tx", tx.toDouble()).put("ty", ty.toDouble()).put("f", follow)
+        .put("tx", tx.toDouble()).put("ty", ty.toDouble()).put("f", follow).put("h", hit.toDouble())
+        .put("e", JSONArray().also { arr -> extra.forEach { arr.put(JSONArray().put(it[0].toDouble()).put(it[1].toDouble())) } })
 
     fun label(): String = when (type) {
         STICK -> "Cần lái · " + keys.joinToString(" ") { GameAssist.keyName(it) }

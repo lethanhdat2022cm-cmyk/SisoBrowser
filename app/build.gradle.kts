@@ -11,8 +11,8 @@ android {
         applicationId = "com.siso.browser"
         minSdk = 24
         targetSdk = 34
-        versionCode = 55
-        versionName = "1.15.5"
+        versionCode = 66
+        versionName = "1.17.1"
     }
     signingConfigs {
         // Khoá ký cố định: các bản build từ GitHub luôn cùng chữ ký nên cài đè lên nhau được.

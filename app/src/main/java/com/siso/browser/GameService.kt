@@ -23,6 +23,7 @@ import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.net.TrafficStats
+import android.os.Bundle
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -132,7 +133,7 @@ class GameService : Service() {
     private var timerEnd = 0L
     private var timerNotified = true
     private var timerMin = 0L
-    private var page = 0   // 0 chính, 1 thông số, 2 tâm ảo, 3 thiết bị
+    private var page = 0   // 0 chính, 1 thông số, 2 tâm ảo, 3 thiết bị, 4 cài đặt
 
     private var lastRx = 0L
     private var lastTx = 0L
@@ -565,6 +566,26 @@ class GameService : Service() {
         return v
     }
 
+    /** Ô biểu tượng kiểu GameTurbo: ký hiệu ở trên, chữ ở dưới. outline = viền nhấn (cho nút nổi bật). */
+    private fun tile(glyph: String, label: String, on: Boolean, outline: Boolean = false, click: () -> Unit): LinearLayout {
+        val v = LinearLayout(this)
+        v.orientation = LinearLayout.VERTICAL
+        v.gravity = Gravity.CENTER
+        v.setPadding(dp(4), dp(9), dp(4), dp(8))
+        val g = TextView(this)
+        g.text = glyph; g.textSize = 20f; g.gravity = Gravity.CENTER
+        g.setTextColor(if (on) Color.WHITE else 0xFFC9D2F0.toInt())
+        val t = TextView(this)
+        t.text = label; t.textSize = 11f; t.gravity = Gravity.CENTER; t.maxLines = 2
+        t.ellipsize = android.text.TextUtils.TruncateAt.END
+        t.setTextColor(if (on) Color.WHITE else 0xFFE8ECF5.toInt())
+        v.addView(g, LinearLayout.LayoutParams(-1, -2))
+        v.addView(t, LinearLayout.LayoutParams(-1, -2))
+        v.background = if (on) rounded(accent(), 14) else if (outline) chamfer(0xFF2A3350.toInt(), accent(), 2, 14) else rounded(0xFF2A3350.toInt(), 14)
+        v.setOnClickListener { click() }
+        return v
+    }
+
     private fun row(vararg cs: View): LinearLayout {
         val r = LinearLayout(this)
         r.orientation = LinearLayout.HORIZONTAL
@@ -610,33 +631,58 @@ class GameService : Service() {
 
         if (page != 0) { buildPage(box); showPanel(box, bx, by); return }
 
-        // ---- Tăng tốc (kiểu GameTurbo): số liệu máy, dọn RAM, dọn cache, chụp màn hình, hẹn giờ
+        // ---- Bố cục kiểu GameTurbo: số liệu máy, khối dọn máy + hiển thị, hàng biểu tượng, hàng nút riêng
         val stat = TextView(this)
         stat.setTextColor(0xFFB8C2E0.toInt()); stat.textSize = 12f
         stat.text = statLine()
-        box.addView(stat, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(4) })
-        box.addView(row(chip("Tăng tốc (dọn RAM)", true) { boost() }))
-        box.addView(row(
-            chip("Giải phóng dung lượng", false) { freeStorage() },
-            chip("Chụp màn hình", false) { shot() }
-        ))
-        box.addView(row(
-            chip(recLabel(), RecordService.recording) { toggleRecord() },
-            chip("Mic khi quay", p.getBoolean("rec_mic", false)) { flip("rec_mic", false) }
-        ))
-        box.addView(row(
-            chip(timerLabel(), timerEnd > System.currentTimeMillis()) { cycleTimer() },
-            chip("Thanh công cụ trên", p.getBoolean("tb_on", false)) { flip("tb_on", false) }
-        ))
+        box.addView(stat, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(6) })
 
-        box.addView(row(
-            chip("Thông số", p.getBoolean("hud_on", false)) { flip("hud_on", false) },
-            chip("Tâm ảo", p.getBoolean("ch_on", false)) { flip("ch_on", false) }
-        ))
-        box.addView(row(chip("Dock ứng dụng", p.getBoolean("dock_on", false)) { flip("dock_on", false) }))
+        // khối trên: 2 ô lớn bên trái + thẻ "Hiển thị" bên phải
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        val left = LinearLayout(this)
+        left.orientation = LinearLayout.VERTICAL
+        left.addView(tile("⇪", "Dọn RAM", false) { boost() }, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(3) })
+        left.addView(tile("⌫", "Giải phóng dung lượng", false) { freeStorage() }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(3) })
+        top.addView(left, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(3) })
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.setPadding(dp(8), dp(6), dp(8), dp(8))
+        card.background = chamfer(0xFF1C2238.toInt(), 0x335A6A9A, 1, 12)
+        val ct = TextView(this)
+        ct.text = "Hiển thị"; ct.textSize = 13f; ct.setTextColor(Color.WHITE); ct.gravity = Gravity.END
+        ct.setTypeface(ct.typeface, Typeface.BOLD)
+        card.addView(ct)
+        fun cardRow(label: String, key: String) {
+            val on = p.getBoolean(key, false)
+            val r = LinearLayout(this)
+            r.orientation = LinearLayout.HORIZONTAL
+            r.gravity = Gravity.CENTER_VERTICAL
+            r.setPadding(0, dp(7), 0, dp(7))
+            val l = TextView(this); l.text = label; l.textSize = 12f; l.setTextColor(0xFFE8ECF5.toInt())
+            r.addView(l, LinearLayout.LayoutParams(0, -2, 1f))
+            val st = TextView(this); st.text = if (on) "Bật" else "Tắt"; st.textSize = 12f
+            st.setTextColor(if (on) accent() else 0xFF7C86A8.toInt())
+            st.setTypeface(st.typeface, Typeface.BOLD)
+            r.addView(st)
+            r.setOnClickListener { flip(key, false) }
+            card.addView(r, LinearLayout.LayoutParams(-1, -2))
+        }
+        cardRow("Thông số", "hud_on")
+        cardRow("Tâm ảo", "ch_on")
+        cardRow("Thanh công cụ trên", "tb_on")
+        card.addView(chip("Dừng mọi overlay", false) {
+            p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false)
+                .putBoolean("tb_on", false).putBoolean("dock_on", false).apply()
+            applyConfig()
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        top.addView(card, LinearLayout.LayoutParams(0, -2, 2.2f).apply { leftMargin = dp(3) })
+        box.addView(top, LinearLayout.LayoutParams(-1, -2))
+
+        // hàng biểu tượng 1: không làm phiền, chụp, quay, cài đặt
         val dnd = GameAssist.dndOn(this)
         box.addView(row(
-            chip("Tắt thông báo", dnd) {
+            tile("⊘", "Không làm phiền", dnd) {
                 if (!GameAssist.hasDndAccess(this)) {
                     toast("Cấp quyền “Không làm phiền” cho Siso Browser")
                     try { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
@@ -645,12 +691,41 @@ class GameService : Service() {
                     openPanel()
                 }
             },
-            chip("Gán phím", KeyMapStore(this).enabled) {
+            tile("✂\uFE0E", "Chụp màn hình", false) { shot() },
+            tile("▶\uFE0E", recLabel(), RecordService.recording) { toggleRecord() },
+            tile("⚙\uFE0E", "Cài đặt", false) { page = 4; openPanel() }
+        ))
+
+        // hàng biểu tượng 2: gán phím, auto click, dock, mic
+        box.addView(row(
+            tile("⌨\uFE0E", "Gán phím", KeyMapStore(this).enabled) {
                 val ks = KeyMapStore(this)
                 ks.enabled = !ks.enabled
                 if (ks.enabled && ClickerService.inst == null) toast("Cần bật dịch vụ Siso Auto Click trong Trợ năng")
                 openPanel()
-            }
+            },
+            tile("◎", "Auto Click", false) {
+                val svc = ClickerService.inst
+                if (svc == null) toast("Cần bật dịch vụ Siso Auto Click trong Trợ năng")
+                else {
+                    val cs = ClickerStore(this)
+                    var name = cs.current
+                    if (name.isBlank()) { name = "Kịch bản ${cs.scripts().size + 1}"; cs.current = name }
+                    svc.begin(name); closePanel()
+                }
+            },
+            tile("▤", "Dock ứng dụng", p.getBoolean("dock_on", false)) { flip("dock_on", false) },
+            tile("♪", "Mic khi quay", p.getBoolean("rec_mic", false)) { flip("rec_mic", false) }
+        ))
+
+        // hàng riêng: ĐỔI VỊ TRÍ NÚT (tách khỏi Gán phím) + hẹn giờ
+        box.addView(row(
+            tile("✥", "Chỉnh vị trí nút", false, true) {
+                val s = ClickerService.inst
+                if (s == null) toast("Cần bật dịch vụ Siso Auto Click trong Trợ năng")
+                else { closePanel(); s.game.editLayout() }
+            },
+            tile("⏳\uFE0E", timerLabel(), timerEnd > System.currentTimeMillis()) { cycleTimer() }
         ))
 
         // độ sáng
@@ -695,41 +770,6 @@ class GameService : Service() {
             }
         }
 
-        box.addView(row(
-            chip("Cài đặt thông số ›", false) { page = 1; openPanel() },
-            chip("Cài đặt tâm ảo ›", false) { page = 2; openPanel() }
-        ))
-        box.addView(row(
-            chip("Thiết bị kết nối ›", false) { page = 3; openPanel() },
-            chip("Đặt lại giờ chơi", false) {
-                p.edit().putLong("play_start", System.currentTimeMillis()).apply(); restDone = 0; toast("Đã đặt lại giờ chơi")
-            }
-        ))
-        box.addView(row(
-            chip("Auto Click", false) {
-                val svc = ClickerService.inst
-                if (svc == null) toast("Cần bật dịch vụ Siso Auto Click trong Trợ năng")
-                else {
-                    val cs = ClickerStore(this)
-                    var name = cs.current
-                    if (name.isBlank()) { name = "Kịch bản ${cs.scripts().size + 1}"; cs.current = name }
-                    svc.begin(name); closePanel()
-                }
-            },
-            chip("Chỉnh phím", false) {
-                val s = ClickerService.inst
-                if (s == null) toast("Cần bật dịch vụ Siso Auto Click trong Trợ năng")
-                else { closePanel(); s.game.editLayout() }
-            }
-        ))
-        box.addView(row(
-            chip("Dừng mọi overlay", false) {
-                p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false)
-                    .putBoolean("tb_on", false).putBoolean("dock_on", false).apply()
-                applyConfig()
-            }
-        ))
-
         showPanel(box, bx, by)
     }
 
@@ -741,7 +781,13 @@ class GameService : Service() {
         val w = minOf(dm.widthPixels - dp(16), dp(300) + sideW)
         val outer = LinearLayout(this)
         outer.orientation = LinearLayout.HORIZONTAL
-        if (apps.isNotEmpty()) outer.addView(sidebar(apps), LinearLayout.LayoutParams(sideW - dp(6), LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+        if (apps.isNotEmpty()) {
+            // 11 biểu tượng có thể cao hơn màn hình ngang: cho cuộn dọc
+            val ss = android.widget.ScrollView(this)
+            ss.isVerticalScrollBarEnabled = false
+            ss.addView(sidebar(apps))
+            outer.addView(ss, LinearLayout.LayoutParams(sideW - dp(6), LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+        }
         val sc = android.widget.ScrollView(this)
         sc.isVerticalScrollBarEnabled = false
         sc.addView(box)
@@ -804,6 +850,27 @@ class GameService : Service() {
             1 -> buildHudPage(box)
             2 -> buildCrossPage(box)
             3 -> buildDevicesPage(box)
+            4 -> buildSettingsPage(box)
+        }
+    }
+
+    private fun buildSettingsPage(box: LinearLayout) {
+        panelTitle?.text = "Cài đặt"
+        box.addView(row(
+            chip("Cài đặt thông số ›", false) { page = 1; openPanel() },
+            chip("Cài đặt tâm ảo ›", false) { page = 2; openPanel() }
+        ))
+        box.addView(row(
+            chip("Thiết bị kết nối ›", false) { page = 3; openPanel() },
+            chip("Đặt lại giờ chơi", false) {
+                p.edit().putLong("play_start", System.currentTimeMillis()).apply(); restDone = 0; toast("Đã đặt lại giờ chơi")
+            }
+        ))
+        if (!GameTools.hasUsageAccess(this)) {
+            box.addView(row(chip("Cấp quyền để hiện app gần đây", false) {
+                toast("Chọn Siso Browser rồi bật “Cho phép truy cập”")
+                GameTools.openUsageAccess(this)
+            }))
         }
     }
 
@@ -884,6 +951,39 @@ class GameService : Service() {
     }
 
     /** Thanh app mở nhanh bên cạnh bảng điều khiển. */
+    /** Mở app dạng cửa sổ nổi để không đẩy game ra nền: Siso Browser dùng cửa sổ nổi riêng, app khác xin Android mở cửa sổ tự do (freeform). */
+    private fun openAsPopup(pkg: String) {
+        if (pkg == packageName) {
+            try {
+                androidx.core.content.ContextCompat.startForegroundService(this, Intent(this, PopupBrowserService::class.java).setAction(PopupBrowserService.ACTION_OPEN))
+                return
+            } catch (e: Throwable) { }
+            openFull(pkg); return
+        }
+        val i = packageManager.getLaunchIntentForPackage(pkg) ?: return
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+        val b: Bundle? = try {
+            val dm = resources.displayMetrics
+            val w = (dm.widthPixels * 0.6).toInt().coerceAtLeast(dp(280)).coerceAtMost(dm.widthPixels)
+            val h = (dm.heightPixels * 0.78).toInt()
+            val l = (dm.widthPixels - w) / 2; val t = (dm.heightPixels - h) / 2
+            val o = android.app.ActivityOptions.makeBasic().setLaunchBounds(android.graphics.Rect(l, t, l + w, t + h)).toBundle()
+            o?.putInt("android.activity.windowingMode", 5)   // WINDOWING_MODE_FREEFORM
+            o
+        } catch (e: Throwable) { null }
+        try {
+            if (b != null) startActivity(i, b) else startActivity(i)
+        } catch (e: Throwable) { try { startActivity(i) } catch (x: Throwable) { } }
+        if (!packageManager.hasSystemFeature("android.software.freeform_window_management") && !p.getBoolean("pop_hint", false)) {
+            p.edit().putBoolean("pop_hint", true).apply()
+            Toast.makeText(this, "Máy chưa bật cửa sổ tự do nên app có thể mở toàn màn hình. Bật “Enable freeform windows” trong Tùy chọn nhà phát triển.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun openFull(pkg: String) {
+        try { packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } catch (e: Exception) { }
+    }
+
     private fun sidebar(apps: List<GameTools.QuickApp>): LinearLayout {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
@@ -893,10 +993,8 @@ class GameService : Service() {
         apps.forEach { a ->
             val iv = android.widget.ImageView(this)
             iv.setImageDrawable(a.icon)
-            iv.setOnClickListener {
-                closePanel()
-                try { packageManager.getLaunchIntentForPackage(a.pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } catch (e: Exception) { }
-            }
+            iv.setOnClickListener { closePanel(); openAsPopup(a.pkg) }
+            iv.setOnLongClickListener { closePanel(); openFull(a.pkg); true }   // giữ = mở toàn màn hình như thường
             col.addView(iv, LinearLayout.LayoutParams(dp(34), dp(34)).apply { setMargins(0, dp(4), 0, dp(4)) })
         }
         return col

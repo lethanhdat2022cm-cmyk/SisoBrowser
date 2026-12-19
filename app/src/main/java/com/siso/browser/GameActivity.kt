@@ -8,6 +8,8 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
@@ -76,6 +78,72 @@ class GameActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (::body.isInitialized) rebuild()   // quay lại từ màn cấp quyền: cập nhật trạng thái
+        batHandler.removeCallbacks(batTick)
+        batHandler.post(batTick)
+    }
+
+    override fun onPause() {
+        batHandler.removeCallbacks(batTick)
+        super.onPause()
+    }
+
+    // ---------------------------------------------------------------- dự đoán pin
+
+    private val batHandler = Handler(Looper.getMainLooper())
+    private val maSamples = ArrayList<Double>()
+    private var batHead: TextView? = null
+    private var batSub: TextView? = null
+    private var batRows: TextView? = null
+
+    private val batTick = object : Runnable {
+        override fun run() {
+            updateBattery()
+            batHandler.postDelayed(this, 2000L)
+        }
+    }
+
+    private fun updateBattery() {
+        val head = batHead ?: return
+        val subTv = batSub ?: return
+        val rows = batRows ?: return
+        val bi = GameTools.batInfo(this)
+        if (bi.pct < 0) { head.text = "Không đọc được pin"; return }
+        if (bi.ma > 0) { maSamples.add(bi.ma); while (maSamples.size > 8) maSamples.removeAt(0) }
+        val ma = if (maSamples.isEmpty()) 0.0 else maSamples.average()
+        val pctPerH = if (bi.fullMah > 0 && ma > 0) ma / bi.fullMah * 100.0 else 0.0
+        if (bi.full) {
+            head.text = "Pin đã đầy"
+            head.setTextColor(0xFF22E58A.toInt())
+            subTv.text = "${bi.pct}%" + (if (bi.plug.isNotEmpty()) "  ·  đang cắm " + bi.plug else "")
+        } else if (bi.charging) {
+            head.setTextColor(0xFF22E58A.toInt())
+            val left = bi.fullMah - bi.nowMah
+            head.text = if (ma > 0 && bi.fullMah > 0) "Sạc đầy sau ~" + GameTools.fmtHours(left / ma) else "Đang sạc, chưa ước tính được"
+            subTv.text = "⚡ Đang sạc ${bi.pct}%" + (if (bi.plug.isNotEmpty()) "  ·  " + bi.plug else "") + "  ·  ước tính theo tốc độ sạc hiện tại, gần đầy sẽ chậm lại"
+        } else {
+            head.setTextColor(Color.WHITE)
+            head.text = if (ma > 0 && bi.nowMah > 0) "Dùng được ~" + GameTools.fmtHours(bi.nowMah / ma) else "Đang đo mức tiêu thụ…"
+            subTv.text = "Pin ${bi.pct}%  ·  ước tính theo mức tiêu thụ hiện tại, chơi game nặng sẽ nhanh hết hơn"
+        }
+        val sb = StringBuilder()
+        sb.append(if (bi.charging) "Dòng sạc:  " else "Dòng xả:  ").append(if (ma > 0) "${Math.round(ma)} mA" else "máy không báo").append('\n')
+        sb.append(if (bi.charging) "Tốc độ sạc:  " else "Tốc độ tụt:  ").append(if (pctPerH > 0) String.format(java.util.Locale.US, "%.1f %%/giờ", pctPerH) else "--").append('\n')
+        sb.append("Điện tích:  ").append(if (bi.nowMah > 0) "${Math.round(bi.nowMah)} / ~${Math.round(bi.fullMah)} mAh" else "máy không báo")
+        rows.text = sb.toString()
+    }
+
+    private fun batteryCard() {
+        val c = box()
+        c.addView(text("PIN  //  DỰ ĐOÁN", 11f, accent, true).also { it.letterSpacing = 0.15f })
+        val head = text("Đang đo…", 22f, Color.WHITE, true)
+        c.addView(head, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+        val subTv = text("", 12f, sub)
+        c.addView(subTv, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+        val rows = text("", 13f, fg)
+        rows.setLineSpacing(0f, 1.25f)
+        c.addView(rows, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        batHead = head; batSub = subTv; batRows = rows
+        updateBattery()
     }
 
     private fun rebuild() {
@@ -322,9 +390,108 @@ class GameActivity : AppCompatActivity() {
         put(body, c, 0)
     }
 
+    /** Vòng tròn dung lượng: cung màu = phần còn trống, chữ giữa = % còn trống. */
+    private inner class StorageRing(ctx: android.content.Context, private val freePct: Float, private val col: Int) : View(ctx) {
+        private val track = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE; strokeWidth = dp(10).toFloat(); color = 0xFF222B44.toInt()
+        }
+        private val arc = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE; strokeWidth = dp(10).toFloat(); strokeCap = android.graphics.Paint.Cap.ROUND; color = col
+        }
+        private val tp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textAlign = android.graphics.Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD
+        }
+        private val tp2 = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = sub; textAlign = android.graphics.Paint.Align.CENTER
+        }
+        private val rect = android.graphics.RectF()
+        override fun onDraw(c: android.graphics.Canvas) {
+            val pad = dp(10).toFloat()
+            rect.set(pad, pad, width - pad, height - pad)
+            c.drawArc(rect, 0f, 360f, false, track)
+            c.drawArc(rect, -90f, 360f * freePct.coerceIn(0f, 1f), false, arc)
+            tp.textSize = width * 0.24f
+            tp2.textSize = width * 0.11f
+            val cy = height / 2f
+            c.drawText("${Math.round(freePct * 100)}%", width / 2f, cy + tp.textSize * 0.2f, tp)
+            c.drawText("CÒN TRỐNG", width / 2f, cy + tp.textSize * 0.2f + tp2.textSize * 1.6f, tp2)
+        }
+    }
+
+    private fun gb(b: Long) = String.format(java.util.Locale.US, "%.1f GB", b / 1073741824.0)
+
+    /** Vòng tròn thể hiện dung lượng bộ nhớ trong còn lại của máy. */
+    private fun storageCard() {
+        val st = GameTools.storage() ?: return
+        val free = st[0]; val total = st[1]
+        val pct = free.toFloat() / total
+        val col = when { pct < 0.10f -> 0xFFFF5C6C.toInt(); pct < 0.20f -> 0xFFFFB020.toInt(); else -> 0xFF22E58A.toInt() }
+        val c = box()
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.addView(StorageRing(this, pct, col), LinearLayout.LayoutParams(dp(120), dp(120)))
+        val col2 = LinearLayout(this)
+        col2.orientation = LinearLayout.VERTICAL
+        col2.setPadding(dp(16), 0, 0, 0)
+        col2.addView(text("BỘ NHỚ TRONG", 11f, accent, true).also { it.letterSpacing = 0.15f })
+        col2.addView(text("Còn ${gb(free)}", 20f, Color.WHITE, true))
+        col2.addView(text("Đã dùng ${gb(total - free)} / tổng ${gb(total)}", 12f, sub))
+        if (pct < 0.10f) col2.addView(text("Sắp đầy, game có thể giật hoặc không cài thêm được", 12f, col),
+            LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+        row.addView(col2, LinearLayout.LayoutParams(0, -2, 1f))
+        c.addView(row, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    /** Tối ưu hiệu năng một chạm: dọn RAM nền, xoá cache Siso, bật Không làm phiền (mỗi bước bật / tắt được). */
+    private fun optimizeSection() {
+        section("Tối ưu hiệu năng")
+        val b = box()
+        val stat = text("", 13f, fg, true)
+        fun refreshStat() { stat.text = "RAM đang dùng ${GameTools.ramPct(this)}%  ·  còn trống ${GameTools.freeMb(this)} MB" }
+        refreshStat()
+        b.addView(stat)
+        swKey(b, "Dọn app chạy nền", "Tắt tiến trình nền của các app cài thêm để nhường RAM, game đang chơi không bị đóng", "opt_ram", true)
+        swKey(b, "Xoá bộ nhớ đệm của Siso", "Giải phóng dung lượng, giảm tải bộ nhớ", "opt_cache", true)
+        swKey(b, "Bật Không làm phiền", "Chặn thông báo chen vào làm giật game (cần cấp quyền Không làm phiền)", "opt_dnd", false)
+        val result = text("", 12f, sub)
+        val go = button("⚡  TỐI ƯU NGAY", true) { }
+        go.setOnClickListener {
+            go.isEnabled = false
+            val beforeMb = GameTools.freeMb(this)
+            val parts = ArrayList<String>()
+            var apps = 0
+            if (p.getBoolean("opt_ram", true)) apps = GameTools.cleanRam(this)
+            if (p.getBoolean("opt_cache", true)) parts.add("xoá " + GameTools.fmtBytes(GameTools.cleanStorage(this)) + " cache")
+            if (p.getBoolean("opt_dnd", false)) {
+                if (!GameAssist.hasDndAccess(this)) {
+                    parts.add("chưa có quyền Không làm phiền")
+                    try { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) } catch (e: Exception) { }
+                } else if (GameAssist.dndOn(this) || GameAssist.setDnd(this, true)) parts.add("đã bật Không làm phiền")
+            }
+            result.text = "Đang tối ưu…"
+            go.postDelayed({
+                if (isFinishing || isDestroyed) return@postDelayed
+                val gain = GameTools.freeMb(this) - beforeMb
+                val ramTxt = if (p.getBoolean("opt_ram", true))
+                    (if (gain > 0) "RAM giải phóng ~$gain MB ($apps app)" else "RAM đã gọn, không dọn thêm được") else null
+                result.text = "Xong: " + (listOfNotNull(ramTxt) + parts).joinToString("  ·  ").ifEmpty { "chưa bật bước nào" }
+                result.setTextColor(0xFF22E58A.toInt())
+                refreshStat()
+                go.isEnabled = true
+            }, 1200)
+        }
+        put(b, go, 12)
+        put(b, result, 8)
+        note(b, "Android không cho đóng game đang mở ở nền trước, và chỉ xoá được cache của chính Siso, không xoá cache app khác.")
+    }
+
     private fun build() {
         body.removeAllViews()
         hero()
+        storageCard()
+        batteryCard()
+        optimizeSection()
 
         // bong bóng
         val top = box()
@@ -350,6 +517,7 @@ class GameActivity : AppCompatActivity() {
         playTimeSection()
         macroSection()
         keysSection()
+        layoutSection()
     }
 
     // ---- thông số
@@ -646,20 +814,29 @@ class GameActivity : AppCompatActivity() {
             button("＋ Cần lái", false) { addStick() }, top = 14)
         buttons(b,
             button("＋ Phím → macro", false) { addMacroBind() },
-            button("Chỉnh phím trên game", true) {
+            View(this), top = 6)
+        note(b, "• Phím chạm: giữ phím = giữ ngón tay, nhả phím = nhấc ngón tay (bắn, nhảy, kỹ năng…).\n" +
+            "• Cần lái: 4 phím điều khiển một cần ảo, bấm 2 phím được đi chéo.\n" +
+            "• Chỉ nhận phím của thiết bị thật, không nhận bàn phím ảo. Cần gạt analog của tay cầm không đọc được, dùng nút bấm hoặc D-pad.\n" +
+            "• Đang ở trong Siso Browser thì tạm ngừng để bạn còn chọn phím. Đổi chỗ các nút: xem mục “Đổi vị trí nút” bên dưới.")
+    }
+
+    // ---- đổi vị trí nút (tách riêng khỏi gán phím)
+    private fun layoutSection() {
+        section("Đổi vị trí nút")
+        val b = box()
+        put(b, text("Kéo các nút ảo tới chỗ tiện tay, hoặc tạo nút ảo thay cho nút gốc của game. Không cần bàn phím hay tay cầm.", 12.5f, sub), 2)
+        buttons(b,
+            button("Chỉnh vị trí nút trên game", true) {
                 val s = needService()
                 if (s != null) { s.game.editLayout(); moveTaskToBack(true) }
-            }, top = 6)
+            }, top = 12)
         buttons(b,
             button("＋ Nút ảo dời chỗ", false) { addMoveBind() },
             button("＋ Nút ảo → macro", false) { addMacroButton() }, top = 6)
-        note(b, "• Phím chạm: giữ phím = giữ ngón tay, nhả phím = nhấc ngón tay (bắn, nhảy, kỹ năng…).\n" +
-            "• Cần lái: 4 phím điều khiển một cần ảo, bấm 2 phím được đi chéo.\n" +
-            "• Nút ảo dời chỗ: game không cho đổi chỗ nút, nên tạo một nút ảo ở chỗ tiện tay hơn. Chạm nút ảo = chạm vào nút gốc của game. Dạng cần ảo thì ngón kéo lệch bao nhiêu, điểm chạm gốc lệch theo bấy nhiêu. Không cần phím vật lý.\n" +
+        note(b, "• Nút ảo dời chỗ: game không cho đổi chỗ nút, nên tạo một nút ảo ở chỗ tiện tay hơn. Chạm nút ảo = chạm vào nút gốc của game. Dạng cần ảo thì ngón kéo lệch bao nhiêu, điểm chạm gốc lệch theo bấy nhiêu. Tạo nút chỉ mất 2 lần chạm, không cần kéo từng dấu.\n" +
             "• Nút ảo → macro: một nút nổi trên màn hình, chạm để chạy / dừng macro. Đừng đặt nút ảo đúng chỗ macro sẽ chạm.\n" +
-            "• Bấm “Chỉnh phím trên game” rồi mở game: ＋ Chạm / ＋ Cần lái để thêm nút, kéo tới đúng chỗ cần chạm, chạm vào nút để đổi phím, ✕ để xoá, bấm Lưu để áp dụng. Vị trí lưu theo tỉ lệ màn hình.\n" +
-            "• Chỉ nhận phím của thiết bị thật, không nhận bàn phím ảo. Cần gạt analog của tay cầm không đọc được, dùng nút bấm hoặc D-pad.\n" +
-            "• Đang ở trong Siso Browser thì tạm ngừng để bạn còn chọn phím.")
+            "• Bấm “Chỉnh vị trí nút trên game” rồi mở game. ＋ Nút dời / ＋ Cần dời: chỉ cần chạm 2 lần — chạm đúng nút gốc của game, rồi chạm chỗ tiện tay muốn đặt nút ảo. ＋ Chạm: nhấn phím rồi chạm nút của game. Nút lệch thì kéo lại, chạm nút để đổi phím, ✕ để xoá, bấm Lưu để áp dụng. Vị trí lưu theo tỉ lệ màn hình.")
     }
 
     private fun appLabel(pkg: String): String = try {
@@ -710,7 +887,7 @@ class GameActivity : AppCompatActivity() {
     private fun addTap() {
         captureKey("Phím → chạm", "Nhấn phím trên bàn phím / tay cầm để gán…") { code ->
             if (addBind(KeyBind(KeyBind.TAP, intArrayOf(code)))) {
-                toast("Đã gán ${GameAssist.keyName(code)}. Bấm “Chỉnh phím trên game” để chọn chỗ chạm")
+                toast("Đã gán ${GameAssist.keyName(code)}. Bấm “Chỉnh vị trí nút trên game” để chọn chỗ chạm")
                 rebuild()
             }
         }
@@ -720,7 +897,7 @@ class GameActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setTitle("Cần lái").setItems(arrayOf("W A S D", "Phím mũi tên", "Tự chọn 4 phím")) { _, i ->
             fun finish(keys: IntArray) {
                 if (addBind(KeyBind(KeyBind.STICK, keys, 0.2f, 0.7f, 0.12f))) {
-                    toast("Đã thêm cần lái. Bấm “Chỉnh phím trên game” để đặt vào đúng cần của game")
+                    toast("Đã thêm cần lái. Bấm “Chỉnh vị trí nút trên game” để đặt vào đúng cần của game")
                     rebuild()
                 }
             }
@@ -743,7 +920,7 @@ class GameActivity : AppCompatActivity() {
         }.setNegativeButton("Hủy", null).show()
     }
 
-    /** Nút ảo dời chỗ: tạo nút ảo ở chỗ khác, chạm nút ảo = chạm nút gốc của game. Chỗ đặt chỉnh bằng "Chỉnh phím trên game". */
+    /** Nút ảo dời chỗ: tạo nút ảo ở chỗ khác, chạm nút ảo = chạm nút gốc của game. Chỗ đặt chỉnh bằng "Chỉnh vị trí nút trên game". */
     private fun addMoveBind() {
         val items = arrayOf("Nút bấm (chạm nút ảo = chạm nút gốc)", "Cần ảo (kéo ngón, điểm chạm gốc kéo theo)")
         AlertDialog.Builder(this).setTitle("Nút ảo dời chỗ").setItems(items) { _, i ->
@@ -752,7 +929,7 @@ class GameActivity : AppCompatActivity() {
             val o = 0.05f * (l.count { it.type == KeyBind.VBTN } % 6)
             l.add(KeyBind(KeyBind.VBTN, IntArray(0), 0.82f - o, 0.35f + o, 0.10f, "", 0.5f + o, 0.5f + o, i == 1))
             ks.save(l)
-            toast("Đã thêm. Bấm “Chỉnh phím trên game”, kéo nút ảo tới chỗ tiện tay và vòng GỐC vào đúng nút của game")
+            toast("Đã thêm. Bấm “Chỉnh vị trí nút trên game”, kéo nút ảo tới chỗ tiện tay và vòng GỐC vào đúng nút của game")
             rebuild()
         }.setNegativeButton("Hủy", null).show()
     }
@@ -767,7 +944,7 @@ class GameActivity : AppCompatActivity() {
             val o = 0.07f * (l.count { it.type == KeyBind.VMACRO } % 5)
             l.add(KeyBind(KeyBind.VMACRO, IntArray(0), 0.9f, 0.2f + o, macro = scripts[i].name))
             ks.save(l)
-            toast("Đã thêm nút ảo cho “${scripts[i].name}”. Bấm “Chỉnh phím trên game” để đặt chỗ")
+            toast("Đã thêm nút ảo cho “${scripts[i].name}”. Bấm “Chỉnh vị trí nút trên game” để đặt chỗ")
             rebuild()
         }.setNegativeButton("Hủy", null).show()
     }

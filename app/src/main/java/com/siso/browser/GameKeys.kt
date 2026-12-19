@@ -181,6 +181,12 @@ class GameKeys(private val svc: ClickerService) {
         pumpAny()
     }
 
+    /** Nhả nút ảo: nhả điểm gốc chính và mọi điểm gốc thêm. */
+    private fun releaseV(b: KeyBind, id: String) {
+        release(id)
+        for (i in 0 until b.extra.size) release("$id#$i")
+    }
+
     private fun release(id: String) {
         val h = held[id] ?: return
         h.ending = true
@@ -384,45 +390,46 @@ class GameKeys(private val svc: ClickerService) {
         removeVirtual()
         vKey = key
         if (!want) return
-        store.list().filter { it.isVirtual }.forEach { addVirtual(it) }
+        val all = store.list()
+        all.filter { it.isVirtual }.forEach { addVirtual(it, all) }
     }
 
     private fun removeVirtual() {
         vviews.forEach { (b, v) ->
-            if (b.type == KeyBind.VBTN) release(vId(b))
+            if (b.type == KeyBind.VBTN) releaseV(b, vId(b))
             try { wm.removeView(v) } catch (e: Exception) { }
         }
         vviews.clear()
         vKey = ""
     }
 
-    private fun addVirtual(b: KeyBind) {
+    private fun addVirtual(b: KeyBind, all: List<KeyBind>) {
         val acc = SisoTheme.accent(svc)
         val sc = screen()
-        val size = sizeFor(b, sc)
+        val vis = sizeFor(b, sc)
+        val size = winSize(b, sc)             // cửa sổ = vùng chạm (≥ hình hiển thị)
+        val root = android.widget.FrameLayout(svc)
         val v = TextView(svc)
         v.gravity = Gravity.CENTER
         v.setTextColor(Color.WHITE)
-        v.textSize = 11f
+        v.textSize = 20f
         v.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        v.setShadowLayer(4f, 0f, 0f, 0xFF000000.toInt())
         v.maxLines = 2
         v.ellipsize = android.text.TextUtils.TruncateAt.END
-        v.text = when {
-            b.type == KeyBind.VMACRO -> b.macro
-            b.follow -> "CẦN"
-            else -> ""
-        }
+        v.text = markerText(b, false, all)   // số giống lúc chỉnh phím
         v.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor((acc and 0x00FFFFFF) or 0x33000000)
-            setStroke(dp(2), acc)
+            setColor(0x55808890)                        // xám trong
+            setStroke(dp(2), 0xCCE0E4EC.toInt())
         }
         v.alpha = 0.6f   // mờ khi không chạm để còn nhìn thấy game
+        root.addView(v, android.widget.FrameLayout.LayoutParams(vis, vis, Gravity.CENTER))
         val lp = overlayLp(size, size)
         lp.x = (b.x * sc[0] - size / 2f).toInt()
         lp.y = (b.y * sc[1] - size / 2f).toInt()
         val id = vId(b)
-        v.setOnTouchListener { _, e ->
+        root.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     v.alpha = 1f
@@ -431,13 +438,13 @@ class GameKeys(private val svc: ClickerService) {
                 MotionEvent.ACTION_MOVE -> if (b.type == KeyBind.VBTN && b.follow) vTouch(b, id, e.rawX, e.rawY)
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.alpha = 0.6f
-                    if (b.type == KeyBind.VBTN) release(id)
+                    if (b.type == KeyBind.VBTN) releaseV(b, id)
                 }
             }
             true
         }
         selfEvtUntil = SystemClock.uptimeMillis() + 800L
-        try { wm.addView(v, lp); vviews.add(Pair(b, v)) } catch (e: Exception) { }
+        try { wm.addView(root, lp); vviews.add(Pair(b, root)) } catch (e: Exception) { }
     }
 
     /**
@@ -447,7 +454,12 @@ class GameKeys(private val svc: ClickerService) {
     private fun vTouch(b: KeyBind, id: String, rx: Float, ry: Float) {
         val s = screen()
         val gx = b.tx * s[0]; val gy = b.ty * s[1]
-        if (!b.follow) { hold(id, gx, gy, gx, gy); return }
+        if (!b.follow) {
+            hold(id, gx, gy, gx, gy)
+            // 1 nút ảo = nhiều thao tác: chạm luôn các điểm gốc thêm cùng lúc
+            b.extra.forEachIndexed { i, p -> hold("$id#$i", p[0] * s[0], p[1] * s[1], p[0] * s[0], p[1] * s[1]) }
+            return
+        }
         val rad = b.r * minOf(s[0], s[1])
         var dx = rx - b.x * s[0]
         var dy = ry - b.y * s[1]
@@ -458,7 +470,7 @@ class GameKeys(private val svc: ClickerService) {
 
     // ---------------------------------------------------------------- trình chỉnh phím ngay trên màn hình game
 
-    private class Marker(val bind: KeyBind, val root: android.widget.FrameLayout, val label: TextView, val lp: WindowManager.LayoutParams, var size: Int, val target: Boolean = false)
+    private class Marker(val bind: KeyBind, val root: android.widget.FrameLayout, val label: TextView, val lp: WindowManager.LayoutParams, var size: Int, val target: Boolean = false, var ring: View? = null, var ex: Int = -1)
 
     private val markers = ArrayList<Marker>()
     private var editBar: View? = null
@@ -472,7 +484,10 @@ class GameKeys(private val svc: ClickerService) {
     private fun overlayLp(w: Int, h: Int): WindowManager.LayoutParams {
         val p = WindowManager.LayoutParams(w, h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT)
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                // mỗi nút ảo là một cửa sổ riêng: không có cờ này thì ngón thứ hai chạm sang cửa sổ khác bị dồn về cửa sổ của ngón thứ nhất
+                // (thành ACTION_POINTER_DOWN, bị bỏ qua) nên 2 thao tác cùng lúc không nhận
+                WindowManager.LayoutParams.FLAG_SPLIT_TOUCH, PixelFormat.TRANSLUCENT)
         p.gravity = Gravity.TOP or Gravity.START
         return p
     }
@@ -484,67 +499,108 @@ class GameKeys(private val svc: ClickerService) {
         else -> dp(52)
     }
 
+    /** Kích thước cửa sổ = vùng chạm. Nút ảo (không phải vòng GỐC) nhân thêm hệ số hit; còn lại bằng hình hiển thị. */
+    private fun winSize(b: KeyBind, s: IntArray, target: Boolean = false): Int {
+        val base = sizeFor(b, s, target)
+        return if (!target && b.isVirtual) (base * b.hit.coerceIn(KeyBind.HIT_MIN, KeyBind.HIT_MAX)).toInt() else base
+    }
+
     private fun place(m: Marker) {
         val s = screen()
-        m.size = sizeFor(m.bind, s, m.target)
-        val cx = if (m.target) m.bind.tx else m.bind.x
-        val cy = if (m.target) m.bind.ty else m.bind.y
+        m.size = winSize(m.bind, s, m.target)
+        val vis = sizeFor(m.bind, s, m.target) - dp(8)
+        m.label.layoutParams = android.widget.FrameLayout.LayoutParams(vis, vis, Gravity.CENTER)
+        val cx = if (m.ex >= 0) m.bind.extra[m.ex][0] else if (m.target) m.bind.tx else m.bind.x
+        val cy = if (m.ex >= 0) m.bind.extra[m.ex][1] else if (m.target) m.bind.ty else m.bind.y
         m.lp.width = m.size; m.lp.height = m.size
         m.lp.x = (cx * s[0] - m.size / 2f).toInt()
         m.lp.y = (cy * s[1] - m.size / 2f).toInt()
         try { wm.updateViewLayout(m.root, m.lp) } catch (e: Exception) { }
     }
 
-    private fun markerText(b: KeyBind, target: Boolean = false): String = when {
-        b.type == KeyBind.STICK -> "CẦN LÁI\n" + b.keys.joinToString(" ") { GameAssist.keyName(it) }
-        b.type == KeyBind.VBTN -> if (target) "GỐC" else if (b.follow) "CẦN\nẢO" else "NÚT\nẢO"
-        b.type == KeyBind.VMACRO -> b.macro
-        else -> GameAssist.keyName(b.keys[0])
+    /** Số thứ tự của nút trong danh sách (không tính phím → macro vì không hiện trên màn hình). 0 nếu không có. */
+    private fun numOf(b: KeyBind, list: List<KeyBind>?): Int =
+        (list?.filter { it.type != KeyBind.MACRO }?.indexOfFirst { it === b } ?: -1) + 1
+
+    /** Chữ ở giữa nút: SỐ THỨ TỰ to ở giữa, bên dưới chữ nhỏ (tên phím / "gốc" / tên macro). Nút ảo và vòng GỐC chung một số. */
+    private fun markerText(b: KeyBind, target: Boolean = false, list: List<KeyBind>? = editBinds, ex: Int = -1): CharSequence {
+        val n = numOf(b, list).takeIf { it > 0 }?.toString() ?: "•"
+        val sub = when {
+            b.type == KeyBind.STICK -> b.keys.joinToString(" ") { GameAssist.keyName(it) }
+            b.type == KeyBind.VBTN -> if (target) (if (ex >= 0) "gốc ${ex + 2}" else "gốc") else ""
+            b.type == KeyBind.VMACRO -> b.macro
+            b.keys.isNotEmpty() -> GameAssist.keyName(b.keys[0])
+            else -> ""
+        }
+        if (sub.isEmpty()) return n
+        val sb = android.text.SpannableStringBuilder(n + "\n" + sub)
+        sb.setSpan(android.text.style.RelativeSizeSpan(0.55f), n.length + 1, sb.length, 0)
+        return sb
     }
+
+    private fun renumber() { markers.forEach { it.label.text = markerText(it.bind, it.target, ex = it.ex) } }
 
     /**
      * Một nút trên màn hình game: kéo để đổi chỗ, chạm để gán lại phím, ✕ để xoá.
      * Nút ảo dời chỗ có hai dấu: nút ảo (chỗ bạn bấm) và vòng GỐC nét đứt (chỗ chạm thật trong game).
      */
-    private fun addMarker(b: KeyBind, target: Boolean = false) {
+    private fun addMarker(b: KeyBind, target: Boolean = false, ex: Int = -1) {
         val acc = SisoTheme.accent(svc)
         val s = screen()
         val root = android.widget.FrameLayout(svc)
         val v = TextView(svc)
         v.gravity = Gravity.CENTER
         v.setTextColor(Color.WHITE)
-        v.textSize = if (b.type == KeyBind.STICK || b.isVirtual) 11f else 14f
+        v.textSize = 20f
         v.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        v.setShadowLayer(4f, 0f, 0f, 0xFF000000.toInt())   // số luôn đọc được trên nền game
         v.maxLines = 2
         v.ellipsize = android.text.TextUtils.TruncateAt.END
-        v.text = markerText(b, target)
+        v.text = markerText(b, target, ex = ex)
         v.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            if (target) {
-                setColor(0x44FFB020)
-                setStroke(dp(2), 0xFFFFB020.toInt(), dp(6).toFloat(), dp(4).toFloat())
-            } else {
-                setColor((acc and 0x00FFFFFF) or 0x66000000)
-                setStroke(dp(2), acc)
+            if (target) {   // vòng GỐC: xám trong, viền đứt
+                setColor(0x33808890)
+                setStroke(dp(2), 0xCCE0E4EC.toInt(), dp(6).toFloat(), dp(4).toFloat())
+            } else {        // nút: xám trong
+                setColor(0x66808890)
+                setStroke(dp(2), 0xCCE0E4EC.toInt())
             }
         }
-        val inset = dp(8)
-        root.addView(v, android.widget.FrameLayout.LayoutParams(-1, -1).apply { setMargins(0, inset, inset, 0) })
+        val vis0 = sizeFor(b, s, target) - dp(8)
+        val showHit = !target && b.isVirtual
+        var ring: View? = null
+        if (showHit) {   // khung nét đứt = vùng chạm thật của nút ảo
+            ring = View(svc)
+            root.addView(ring, android.widget.FrameLayout.LayoutParams(-1, -1))
+        }
+        root.addView(v, android.widget.FrameLayout.LayoutParams(vis0, vis0, Gravity.CENTER))
         val x = TextView(svc)
         x.text = "✕"; x.textSize = 11f; x.gravity = Gravity.CENTER; x.setTextColor(Color.WHITE)
         x.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFE5484D.toInt()) }
         root.addView(x, android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.TOP or Gravity.END))
-        val size = sizeFor(b, s, target)
+        val size = winSize(b, s, target)
         val lp = overlayLp(size, size)
-        val m = Marker(b, root, v, lp, size, target)
-        val cx = if (target) b.tx else b.x
-        val cy = if (target) b.ty else b.y
+        val m = Marker(b, root, v, lp, size, target, ring, ex)
+        styleRing(m, false)
+        val cx = if (ex >= 0) b.extra[ex][0] else if (target) b.tx else b.x
+        val cy = if (ex >= 0) b.extra[ex][1] else if (target) b.ty else b.y
         lp.x = (cx * s[0] - size / 2f).toInt(); lp.y = (cy * s[1] - size / 2f).toInt()
         x.setOnClickListener {
+            if (m.ex >= 0) {   // xoá riêng một điểm gốc thêm
+                val i = m.ex
+                if (i < b.extra.size) b.extra.removeAt(i)
+                try { wm.removeView(m.root) } catch (e: Exception) { }
+                markers.remove(m)
+                markers.filter { it.bind === b && it.ex > i }.forEach { it.ex-- }
+                renumber()
+                return@setOnClickListener
+            }
             // xoá nút ảo thì xoá luôn cả cặp (nút ảo + vòng GỐC)
             editBinds?.remove(b)
             markers.filter { it.bind === b }.forEach { mk -> try { wm.removeView(mk.root) } catch (e: Exception) { } }
             markers.removeAll { it.bind === b }
+            renumber()   // xoá một nút thì đánh số lại cho các nút còn lại
         }
         var ox = 0f; var oy = 0f; var sx = 0; var sy = 0; var moved = false
         v.setOnTouchListener { _, e ->
@@ -558,14 +614,67 @@ class GameKeys(private val svc: ClickerService) {
                         val sc = screen()
                         val nx = ((lp.x + m.size / 2f) / sc[0]).coerceIn(0f, 1f)
                         val ny = ((lp.y + m.size / 2f) / sc[1]).coerceIn(0f, 1f)
-                        if (target) { b.tx = nx; b.ty = ny } else { b.x = nx; b.y = ny }
+                        if (m.ex >= 0) { b.extra[m.ex][0] = nx; b.extra[m.ex][1] = ny }
+                        else if (target) { b.tx = nx; b.ty = ny } else { b.x = nx; b.y = ny }
                     }
                 }
-                MotionEvent.ACTION_UP -> if (!moved && b.type == KeyBind.TAP) rebind(m)
+                MotionEvent.ACTION_UP -> if (!moved) {
+                    if (b.type == KeyBind.TAP) rebind(m)
+                    else if (showHit) selectMarker(m)
+                }
             }
             true
         }
         try { wm.addView(root, lp); markers.add(m) } catch (e: Exception) { }
+    }
+
+    private var selMarker: Marker? = null
+
+    private fun styleRing(m: Marker, selected: Boolean) {
+        val r = m.ring ?: return
+        val acc = SisoTheme.accent(svc)
+        r.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(10).toFloat()
+            setColor(if (selected) (acc and 0x00FFFFFF) or 0x22000000 else 0x11FFFFFF)
+            setStroke(dp(if (selected) 2 else 1), if (selected) acc else 0x99E0E4EC.toInt(), dp(5).toFloat(), dp(4).toFloat())
+        }
+    }
+
+    /** Chạm một nút ảo trong lúc chỉnh: chọn nút đó để chỉnh vùng chạm (chạm lần nữa = bỏ chọn). */
+    private fun selectMarker(m: Marker) {
+        val was = selMarker
+        selMarker?.let { styleRing(it, false) }
+        if (was === m) { selMarker = null; toast("Bỏ chọn: nút Chạm − / + sẽ chỉnh tất cả nút ảo"); return }
+        selMarker = m
+        styleRing(m, true)
+        toast("Đã chọn nút · vùng chạm ${(m.bind.hit * 100).toInt()}%")
+    }
+
+    /** Thêm một điểm gốc cho nút ảo đang chọn: 1 lần chạm nút ảo = chạm cùng lúc nhiều điểm trong game. */
+    private fun addExtraTarget() {
+        val m = selMarker
+        val b = m?.bind
+        if (m == null || b == null || b.type != KeyBind.VBTN || b.follow) {
+            toast("Chạm chọn một nút ảo (nút thường, không phải cần) trước, rồi bấm ＋ Điểm gốc"); return
+        }
+        if (b.extra.size >= KeyBind.MAX_EXTRA) { toast("Tối đa ${KeyBind.MAX_EXTRA + 1} điểm cho một nút"); return }
+        pickPoint("Chạm vào điểm thứ ${b.extra.size + 2} của game (chạm cùng lúc với nút này)") { x, y ->
+            b.extra.add(floatArrayOf(x, y))
+            addMarker(b, true, b.extra.size - 1)
+            toast("Đã thêm điểm gốc ${b.extra.size + 1}. Kéo để chỉnh, ✕ để xoá riêng điểm đó, rồi bấm Lưu")
+        }
+    }
+
+    /** Chỉnh vùng chạm của nút ảo đang chọn (hoặc tất cả nút ảo nếu chưa chọn nút nào). */
+    private fun resizeHit(d: Float) {
+        val targets = selMarker?.let { listOf(it) }
+            ?: markers.filter { !it.target && it.bind.isVirtual }
+        if (targets.isEmpty()) { toast("Chưa có nút ảo nào để chỉnh vùng chạm"); return }
+        targets.forEach { it.bind.hit = (it.bind.hit + d).coerceIn(KeyBind.HIT_MIN, KeyBind.HIT_MAX); place(it) }
+        val h = targets[0].bind.hit
+        toast((if (selMarker != null) "Vùng chạm nút này: " else "Vùng chạm tất cả nút ảo: ") + "${Math.round(h * 100)}%" +
+            if (h <= KeyBind.HIT_MIN) " (nhỏ nhất = bằng hình nút)" else "")
     }
 
     private fun keyTaken(code: Int, except: KeyBind?) = editBinds?.any { it !== except && it.keys.contains(code) } == true
@@ -587,17 +696,78 @@ class GameKeys(private val svc: ClickerService) {
         ui.postDelayed({ if (capture != null && m.label.text.toString() == "…") { capture = null; m.label.text = markerText(m.bind) } }, 8000)
     }
 
-    /** Thêm nút chạm mới: nhấn phím rồi nút hiện giữa màn hình, kéo tới chỗ cần chạm. */
+    // ---- chọn điểm bằng cách chạm thẳng lên màn hình (thay cho kéo từng dấu bằng tay)
+
+    private var pickLayer: View? = null
+
+    private fun cancelPick() {
+        pickLayer?.let { try { wm.removeView(it) } catch (e: Exception) { } }
+        pickLayer = null
+    }
+
+    /**
+     * Phủ một lớp trong suốt lên game: chạm vào đâu thì trả về toạ độ (tỉ lệ 0..1) chỗ đó.
+     * ring = chỗ đã chọn ở bước trước, hiện vòng nét đứt để biết đang ở đâu.
+     */
+    private fun pickPoint(msg: String, ring: FloatArray? = null, cb: (Float, Float) -> Unit) {
+        cancelPick()
+        val acc = SisoTheme.accent(svc)
+        val sc = screen()
+        val layer = android.widget.FrameLayout(svc)
+        layer.setBackgroundColor(0x22000000)
+        if (ring != null) {
+            val d = dp(44)
+            val rv = View(svc)
+            rv.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x44FFB020)
+                setStroke(dp(2), 0xFFFFB020.toInt(), dp(6).toFloat(), dp(4).toFloat())
+            }
+            layer.addView(rv, android.widget.FrameLayout.LayoutParams(d, d).apply {
+                gravity = Gravity.TOP or Gravity.START
+                leftMargin = (ring[0] * sc[0] - d / 2f).toInt(); topMargin = (ring[1] * sc[1] - d / 2f).toInt()
+            })
+        }
+        val banner = LinearLayout(svc)
+        banner.orientation = LinearLayout.HORIZONTAL
+        banner.gravity = Gravity.CENTER_VERTICAL
+        banner.setPadding(dp(14), dp(8), dp(6), dp(8))
+        banner.background = ChamferDrawable(0xF00E1424.toInt(), acc, dp(1).toFloat(), dp(12).toFloat())
+        banner.setOnClickListener { }   // nuốt chạm trên thanh, không tính là chọn điểm
+        val t = TextView(svc)
+        t.text = msg; t.textSize = 14f; t.setTextColor(Color.WHITE)
+        banner.addView(t)
+        val x = TextView(svc)
+        x.text = "Hủy"; x.textSize = 14f; x.setTextColor(0xFFFF6B6B.toInt()); x.setPadding(dp(16), dp(6), dp(10), dp(6))
+        x.setOnClickListener { cancelPick(); toast("Đã hủy") }
+        banner.addView(x)
+        layer.addView(banner, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(28) })
+        layer.setOnTouchListener { _, e ->
+            if (e.actionMasked == MotionEvent.ACTION_UP) {
+                val s2 = screen()
+                val fx = (e.rawX / s2[0]).coerceIn(0f, 1f)
+                val fy = (e.rawY / s2[1]).coerceIn(0f, 1f)
+                cancelPick()
+                cb(fx, fy)
+            }
+            true
+        }
+        try {
+            wm.addView(layer, overlayLp(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT))
+            pickLayer = layer
+        } catch (e: Exception) { toast("Không hiện được lớp chọn điểm") }
+    }
+
+    /** Thêm nút chạm mới: nhấn phím, rồi chạm đúng nút của game trên màn hình là xong. */
     private fun addTapFlow() {
         toast("Nhấn phím trên bàn phím / tay cầm để tạo nút (Back để hủy)")
         capture = { code ->
             ui.post {
                 if (keyTaken(code, null)) toast("Phím này đã được gán")
-                else {
-                    val n = editBinds?.size ?: 0
-                    val b = KeyBind(KeyBind.TAP, intArrayOf(code), 0.5f + 0.05f * (n % 6), 0.5f + 0.05f * (n % 6))
+                else pickPoint("Chạm vào nút của game cho phím “${GameAssist.keyName(code)}”") { x, y ->
+                    val b = KeyBind(KeyBind.TAP, intArrayOf(code), x, y)
                     editBinds?.add(b); addMarker(b)
-                    toast("Kéo nút “${GameAssist.keyName(code)}” tới chỗ cần chạm")
+                    toast("Xong. Kéo để chỉnh lại nếu lệch")
                 }
             }
         }
@@ -611,21 +781,26 @@ class GameKeys(private val svc: ClickerService) {
         )
         val keys = sets.firstOrNull { ks -> ks.none { keyTaken(it, null) } }
         if (keys == null) { toast("W A S D và phím mũi tên đã được gán cho nút khác"); return }
-        val b = KeyBind(KeyBind.STICK, keys, 0.2f, 0.7f, 0.12f)
-        editBinds?.add(b); addMarker(b)
-        toast("Đã thêm cần lái ${keys.joinToString(" ") { GameAssist.keyName(it) }}. Kéo vào đúng cần của game")
+        pickPoint("Chạm vào tâm cần lái của game (${keys.joinToString(" ") { GameAssist.keyName(it) }})") { x, y ->
+            val b = KeyBind(KeyBind.STICK, keys, x, y, 0.12f)
+            editBinds?.add(b); addMarker(b)
+            toast("Xong. Chỉnh cỡ bằng Cần − / Cần +")
+        }
     }
 
     /**
-     * Thêm nút ảo dời chỗ: game không cho đổi chỗ nút, nên tạo một nút ảo ở chỗ tiện tay hơn.
+     * Thêm nút ảo dời chỗ, chỉ cần chạm 2 lần: (1) chạm đúng nút gốc của game, (2) chạm chỗ tiện tay muốn đặt nút ảo.
      * Chạm nút ảo = chạm vào nút gốc của game. follow = true: cần ảo, kéo ngón trong vòng thì điểm chạm thật kéo theo.
      */
     private fun addMoveFlow(follow: Boolean) {
-        val n = editBinds?.count { it.type == KeyBind.VBTN } ?: 0
-        val o = 0.05f * (n % 6)
-        val b = KeyBind(KeyBind.VBTN, IntArray(0), 0.82f - o, 0.35f + o, 0.10f, "", 0.5f + o, 0.5f + o, follow)
-        editBinds?.add(b); addMarker(b, false); addMarker(b, true)
-        toast(if (follow) "Kéo cần ảo tới chỗ tiện tay, kéo vòng GỐC (nét đứt) vào đúng cần của game" else "Kéo nút ảo tới chỗ tiện tay, kéo vòng GỐC (nét đứt) vào đúng nút của game")
+        val what = if (follow) "CẦN" else "NÚT"
+        pickPoint("Bước 1/2: chạm vào đúng $what của game") { gx, gy ->
+            pickPoint("Bước 2/2: chạm vào chỗ muốn đặt ${what.lowercase()} ảo", floatArrayOf(gx, gy)) { vx, vy ->
+                val b = KeyBind(KeyBind.VBTN, IntArray(0), vx, vy, 0.10f, "", gx, gy, follow)
+                editBinds?.add(b); addMarker(b, false); addMarker(b, true)
+                toast("Xong. Kéo để chỉnh lại nếu lệch, rồi bấm Lưu")
+            }
+        }
     }
 
     /** Mở trình chỉnh phím trên app đang mở (game): kéo, thêm, xoá, đổi phím cho từng nút rồi Lưu. */
@@ -633,10 +808,10 @@ class GameKeys(private val svc: ClickerService) {
         endEdit()
         val list = store.list()
         editBinds = list
-        list.filter { it.type != KeyBind.MACRO }.forEach { addMarker(it, false); if (it.type == KeyBind.VBTN) addMarker(it, true) }
+        list.filter { it.type != KeyBind.MACRO }.forEach { addMarker(it, false); if (it.type == KeyBind.VBTN) { addMarker(it, true); it.extra.indices.forEach { i -> addMarker(it, true, i) } } }
         addEditBar()
         refreshVirtual()   // ẩn các nút ảo thật trong lúc chỉnh
-        toast(if (list.isEmpty()) "Bấm ＋ Chạm rồi nhấn một phím, hoặc ＋ Nút dời để tạo nút ảo ở chỗ khác" else "Kéo nút tới chỗ cần chạm. Chạm nút để đổi phím, ✕ để xoá. Xong bấm Lưu")
+        toast(if (list.isEmpty()) "Bấm ＋ Nút dời rồi chạm 2 lần: nút gốc của game, rồi chỗ muốn đặt. Xong bấm Lưu" else "Kéo nút để chỉnh lại. Chạm nút để đổi phím, ✕ để xoá. Xong bấm Lưu")
     }
 
     private fun addEditBar() {
@@ -654,6 +829,7 @@ class GameKeys(private val svc: ClickerService) {
         }
         val row1 = newRow()
         val row2 = newRow()
+        val row3 = newRow()
         fun btn(row: LinearLayout, t: String, col: Int, act: () -> Unit) {
             val v = TextView(svc)
             v.text = t; v.textSize = 13f; v.setTextColor(col); v.gravity = Gravity.CENTER
@@ -667,6 +843,9 @@ class GameKeys(private val svc: ClickerService) {
         btn(row1, "＋ Cần dời", Color.WHITE) { addMoveFlow(true) }
         btn(row2, "Cần −", Color.WHITE) { resizeSticks(-0.02f) }
         btn(row2, "Cần +", Color.WHITE) { resizeSticks(0.02f) }
+        btn(row3, "Vùng chạm −", Color.WHITE) { resizeHit(-0.1f) }
+        btn(row3, "Vùng chạm +", Color.WHITE) { resizeHit(0.1f) }
+        btn(row3, "＋ Điểm gốc", Color.WHITE) { addExtraTarget() }
         btn(row2, "↺ Khôi phục", 0xFFFFD60A.toInt()) { editLayout(); toast("Đã khôi phục bản đã lưu") }
         btn(row2, "Lưu", acc) {
             val l = editBinds
@@ -692,6 +871,8 @@ class GameKeys(private val svc: ClickerService) {
 
     fun endEdit() {
         capture = null
+        selMarker = null
+        cancelPick()
         markers.forEach { try { wm.removeView(it.root) } catch (e: Exception) { } }
         markers.clear()
         editBar?.let { try { wm.removeView(it) } catch (e: Exception) { } }

@@ -356,6 +356,22 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         if (uri != null) importBackup(uri)
     }
 
+    // ---- Ống kính AI (tìm thông tin / dịch ảnh) ----
+    private var lens: Lens? = null
+    private var lensPhotoUri: Uri? = null
+    private val lensHost = object : Lens.Host {
+        override fun pickGallery() { pickLens.launch("image/*") }
+        override fun takePhoto() { lensTakePhoto() }
+        override fun searchWeb(q: String) { newTab(ENGINES[prefs.getInt("engine", 0)].second + Uri.encode(q), false) }
+    }
+    private val pickLens = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) lensFromUri(uri)
+    }
+    private val takeLens = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = lensPhotoUri
+        if (ok && u != null) lensFromUri(u)
+    }
+
     // ---------------------------------------------------------------- lifecycle
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1142,6 +1158,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                 val u = r.url
                 if (u.host == "siso.home" && u.path == "/go") { loadInput(u.getQueryParameter("q") ?: ""); return true }
+                if (u.host == "siso.home" && u.path == "/lens") { openLens(); return true }
                 if (u.host == "siso.home" && u.path == "/add") { addDial(); return true }
                 if (u.host == "siso.home" && u.path == "/del") { delDial(u.getQueryParameter("i")?.toIntOrNull() ?: -1); return true }
                 val sc = u.scheme ?: return false
@@ -1525,6 +1542,27 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         })
         box.addView(tvSize)
         box.addView(sb)
+        // Vùng chạm: tỉ lệ % so với bán kính nút, chỉnh độc lập với cỡ hiển thị
+        val hLo = (PadItem.HIT_MIN * 100).toInt()
+        val hHi = (PadItem.HIT_MAX * 100).toInt()
+        val tvHit = TextView(this)
+        tvHit.setPadding(0, dp(12), 0, 0)
+        val sbHit = SeekBar(this)
+        sbHit.max = (hHi - hLo) / 5
+        sbHit.progress = (Math.round(item.hit * 100f / 5f) - hLo / 5).coerceIn(0, sbHit.max)
+        tvHit.text = "Vùng chạm: ${sbHit.progress * 5 + hLo}%  (nét chấm quanh nút)"
+        sbHit.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(b: SeekBar, p: Int, fromUser: Boolean) {
+                val pct = p * 5 + hLo
+                item.hit = pct / 100f
+                tvHit.text = "Vùng chạm: $pct%  (nét chấm quanh nút)"
+                pad.invalidate()
+            }
+            override fun onStartTrackingTouch(b: SeekBar) {}
+            override fun onStopTrackingTouch(b: SeekBar) {}
+        })
+        box.addView(tvHit)
+        box.addView(sbHit)
         val dlg = AlertDialog.Builder(this)
             .setTitle(if (item.type == 0) "Sửa nút" else if (item.type == 1) "Cần điều hướng (WASD)" else "Cần điều hướng (mũi tên)")
             .setView(box)
@@ -2148,6 +2186,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         if (web && !image) add("Xem trước trang") { previewPage(url) }
         add("Sao chép địa chỉ liên kết") { copy(url); toast("Đã chép") }
         if (!image && !text.isNullOrBlank()) add("Sao chép văn bản liên kết") { copy(text.trim()); toast("Đã chép") }
+        if (image) add("◎ Tìm bằng ảnh / Dịch ảnh") { lensFromWebImage(url) }
         add(if (image) "Tải ảnh về" else "Tải đường liên kết xuống") { download(url) }
         if (web && !image) add("Thêm vào danh sách đọc") {
             readingList.add(Store.Item(text?.trim().takeUnless { it.isNullOrEmpty() } ?: url, url))
@@ -2327,6 +2366,53 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     }
 
     private class MenuTile(val glyph: String, val label: String, val on: Boolean, val stay: Boolean = false, val state: String? = null, val act: () -> Unit)
+
+    // ---------------------------------------------------------------- Ống kính AI
+
+    private fun lensOpen(): Lens {
+        val l = lens ?: Lens(this, lensHost).also { lens = it }
+        l.show()
+        return l
+    }
+
+    /** Mở Ống kính AI (chưa có ảnh: người dùng chọn Chụp / Thư viện). */
+    private fun openLens() { lensOpen() }
+
+    private fun lensFromUri(uri: Uri) {
+        val l = lensOpen()
+        l.setLoading("Đang đọc ảnh…")
+        Thread {
+            val bmp = Lens.decode(this, uri)
+            runOnUiThread {
+                if (bmp != null) l.setImage(bmp) else l.setError("Không đọc được ảnh này. Thử ảnh khác nhé.")
+            }
+        }.start()
+    }
+
+    private fun lensTakePhoto() {
+        needAndroidPerms(listOf(android.Manifest.permission.CAMERA)) { ok ->
+            if (!ok) { toast("Cần quyền máy ảnh để chụp"); return@needAndroidPerms }
+            try {
+                val dir = File(cacheDir, "lens").apply { mkdirs() }
+                val f = File(dir, "photo_${System.currentTimeMillis()}.jpg")
+                val u = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+                lensPhotoUri = u
+                takeLens.launch(u)
+            } catch (e: Exception) { toast("Không mở được máy ảnh") }
+        }
+    }
+
+    /** Gửi một ảnh đang hiện trên trang web (giữ ảnh → Tìm bằng ảnh / Dịch ảnh) vào Ống kính AI. */
+    private fun lensFromWebImage(url: String) {
+        val l = lensOpen()
+        l.setLoading("Đang tải ảnh…")
+        val ref = cur?.url?.takeIf { it.startsWith("http") }
+        val ck = try { CookieManager.getInstance().getCookie(url) } catch (e: Exception) { null }
+        Lens.fetch(url, ref, ck) { bmp ->
+            if (bmp != null) l.setImage(bmp)
+            else l.setError("Không tải được ảnh này (trang chặn hoặc ảnh dạng blob). Hãy chụp màn hình rồi chọn ảnh từ Thư viện.")
+        }
+    }
 
     /** Hỏi AI về trang đang xem (lấy chữ của trang làm ngữ cảnh). */
     private fun askAi(first: String?) {
@@ -2624,6 +2710,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 startActivity(Intent.createChooser(i, null))
             },
             MenuTile("✦", "Hỏi AI", true) { askAi(null) },
+            MenuTile("◎", "Ống kính AI", false) { openLens() },
             MenuTile("≡", "Tóm tắt", false) { askAi("Tóm tắt trang này thành các ý chính ngắn gọn.") },
             MenuTile("文", "Dịch trang", false) { translatePage() },
             MenuTile("Aa", "Tìm chữ", false) { findInPage() }
