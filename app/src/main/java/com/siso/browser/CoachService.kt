@@ -1,5 +1,6 @@
 package com.siso.browser
 
+import android.accessibilityservice.AccessibilityService
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
@@ -39,6 +40,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -64,6 +66,13 @@ class CoachActivity : Activity() {
             try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (e: Throwable) { }
             finish(); return
         }
+        if (CoachService.a11yReady()) {
+            // Chụp bằng Trợ năng: không cần hộp thoại xin quyền ghi màn hình, bật thẳng không rời game
+            try {
+                ContextCompat.startForegroundService(this, Intent(this, CoachService::class.java).setAction(CoachService.ACTION_START_A11Y))
+            } catch (e: Throwable) { Toast.makeText(this, "Không bật được huấn luyện viên", Toast.LENGTH_LONG).show() }
+            finish(); return
+        }
         try {
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             @Suppress("DEPRECATION")
@@ -82,6 +91,7 @@ class CoachActivity : Activity() {
                 ContextCompat.startForegroundService(this, Intent(this, CoachService::class.java)
                     .setAction(CoachService.ACTION_START).putExtra("code", resultCode).putExtra("data", data))
             } else Toast.makeText(this, "Đã hủy bật huấn luyện viên", Toast.LENGTH_SHORT).show()
+            GameService.refreshPanel()
             finish()
         }
     }
@@ -91,10 +101,14 @@ class CoachService : Service() {
     companion object {
         const val ACTION_START = "com.siso.browser.COACH_START"
         const val ACTION_STOP = "com.siso.browser.COACH_STOP"
+        const val ACTION_START_A11Y = "com.siso.browser.COACH_START_A11Y"
         const val CHAN = "siso_coach"
         const val NOTIF = 4120
 
         @Volatile var running = false
+
+        /** Chụp màn hình bằng dịch vụ Trợ năng (Android 11+, đã bật Siso Auto Click): không cần hộp thoại xin quyền. */
+        fun a11yReady(): Boolean = Build.VERSION.SDK_INT >= 30 && ClickerService.inst != null
 
         fun stop(c: Context) {
             if (!running) return
@@ -114,6 +128,8 @@ class CoachService : Service() {
     private var wh: Handler? = null
     private var net: ExecutorService? = null
     private var overlay: CoachOverlay? = null
+    private var a11yMode = false
+    private val capturingA11y = AtomicBoolean(false)
     private var fw = 0
     private var fh = 0
 
@@ -142,6 +158,15 @@ class CoachService : Service() {
                     stopForeground(true); stopSelf()
                 }
             }
+            ACTION_START_A11Y -> {
+                startFg(false)
+                if (!Coach.hasKey(this)) {
+                    toast("Chưa có khóa Gemini. Dán khóa ở Hỗ trợ (dự đoán) trong Cài đặt game")
+                    shutdown(quiet = true)
+                } else if (!beginA11y()) {
+                    toast("Không bật được huấn luyện viên")
+                }
+            }
             else -> shutdown()
         }
         return START_NOT_STICKY
@@ -149,7 +174,7 @@ class CoachService : Service() {
 
     private fun toast(s: String) { ui.post { Toast.makeText(this, s, Toast.LENGTH_LONG).show() } }
 
-    private fun startFg() {
+    private fun startFg(projectionMode: Boolean = true) {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26)
             nm.createNotificationChannel(NotificationChannel(CHAN, "Huấn luyện viên AI", NotificationManager.IMPORTANCE_LOW))
@@ -161,8 +186,13 @@ class CoachService : Service() {
             .setContentText("Ảnh màn hình được gửi tới Gemini. Chạm Tắt để dừng")
             .addAction(0, "Tắt", stop)
             .setOngoing(true).build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        else startForeground(NOTIF, n)
+        if (projectionMode) {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            else startForeground(NOTIF, n)
+        } else {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(NOTIF, n)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -220,6 +250,7 @@ class CoachService : Service() {
     }
 
     private fun rebuildCapture() {
+        if (a11yMode) return
         val fs = frameSize()
         if (fs[0] == fw && fs[1] == fh) return
         fw = fs[0]; fh = fs[1]
@@ -230,7 +261,7 @@ class CoachService : Service() {
         try { old?.setOnImageAvailableListener(null, null); old?.close() } catch (e: Throwable) { }
     }
 
-    private fun addOverlay() {
+    private fun addOverlay(secure: Boolean = true) {
         val v = CoachOverlay(this) { ui.post { rebuildCapture() } }
         syncOverlayPrefs(v)
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -238,7 +269,7 @@ class CoachService : Service() {
         // FLAG_SECURE: lớp phủ bị loại khỏi ảnh chụp, nên Gemini không nhìn thấy mũi tên của chính mình rồi nhận nhầm
         val f = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_SECURE
+            (if (secure) WindowManager.LayoutParams.FLAG_SECURE else 0)
         val l = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type, f, PixelFormat.TRANSLUCENT)
         l.gravity = Gravity.TOP or Gravity.START
         try { wm.addView(v, l); overlay = v } catch (e: Exception) { }
@@ -251,6 +282,7 @@ class CoachService : Service() {
         v.showEta = p.getBoolean("coach_eta", true)
         v.alertGeneral = p.getBoolean("coach_alert", true)
         v.alertOnly = p.getBoolean("coach_alert_only", false)
+        v.textY = p.getInt("coach_text_y", 30)
     }
 
     // ---------------------------------------------------------------- khung hình (luồng nền)
@@ -275,34 +307,113 @@ class CoachService : Service() {
             val full = Bitmap.createBitmap(rowPx, h, Bitmap.Config.ARGB_8888)
             full.copyPixelsFromBuffer(pl.buffer)
             val bmp = if (rowPx != w) Bitmap.createBitmap(full, 0, 0, w, h) else full
-
-            // màn hình gần như đứng yên (menu, tạm dừng) thì không gọi Gemini, đỡ tốn lượt của khóa miễn phí
-            val small = Bitmap.createScaledBitmap(bmp, 24, 14, false)
-            val px = IntArray(24 * 14); small.getPixels(px, 0, 24, 0, 0, 24, 14)
-            val luma = IntArray(px.size) { val c = px[it]; (Color.red(c) * 3 + Color.green(c) * 6 + Color.blue(c)) / 10 }
-            val prev = prevLuma
-            prevLuma = luma
-            if (prev != null && now - lastCall < 20000L) {
-                var d = 0; for (i in luma.indices) d += abs(luma[i] - prev[i])
-                if (d / luma.size < 2) {
-                    CoachState.statusMove = "AI · màn hình đứng yên"; CoachState.statusSkill = ""
-                    if (dueMove) lastReq[0] = now
-                    if (dueSkill) lastReq[1] = now
-                    return
-                }
-            }
-
-            val bos = ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.JPEG, 75, bos)
-            val jpeg = bos.toByteArray()
-            val tCapture = System.currentTimeMillis()    // mốc để bù độ trễ
-            lastCall = now
-            if (dueMove) { busy[0].set(true); lastReq[0] = now; net?.execute { call(Coach.MOVE, jpeg, tCapture) } }
-            if (dueSkill) { busy[1].set(true); lastReq[1] = now; net?.execute { call(Coach.SKILL, jpeg, tCapture) } }
+            handleBitmap(bmp, now, dueMove, dueSkill)
         } catch (e: Throwable) {
         } finally {
             try { img.close() } catch (e: Throwable) { }
         }
+    }
+
+    /** Dùng chung cho cả hai cách chụp: bỏ qua khi màn hình đứng yên, nén JPEG rồi gửi Gemini theo từng luồng đang tới hạn. */
+    private fun handleBitmap(bmp: Bitmap, now: Long, dueMove: Boolean, dueSkill: Boolean) {
+        // màn hình gần như đứng yên (menu, tạm dừng) thì không gọi Gemini, đỡ tốn lượt của khóa miễn phí
+        val small = Bitmap.createScaledBitmap(bmp, 24, 14, false)
+        val px = IntArray(24 * 14); small.getPixels(px, 0, 24, 0, 0, 24, 14)
+        val luma = IntArray(px.size) { val c = px[it]; (Color.red(c) * 3 + Color.green(c) * 6 + Color.blue(c)) / 10 }
+        val prev = prevLuma
+        prevLuma = luma
+        if (prev != null && now - lastCall < 20000L) {
+            var d = 0; for (i in luma.indices) d += abs(luma[i] - prev[i])
+            if (d / luma.size < 2) {
+                CoachState.statusMove = "AI · màn hình đứng yên"; CoachState.statusSkill = ""
+                if (dueMove) lastReq[0] = now
+                if (dueSkill) lastReq[1] = now
+                return
+            }
+        }
+        val bos = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 75, bos)
+        val jpeg = bos.toByteArray()
+        val tCapture = System.currentTimeMillis()    // mốc để bù độ trễ
+        lastCall = now
+        if (dueMove) { busy[0].set(true); lastReq[0] = now; net?.execute { call(Coach.MOVE, jpeg, tCapture) } }
+        if (dueSkill) { busy[1].set(true); lastReq[1] = now; net?.execute { call(Coach.SKILL, jpeg, tCapture) } }
+    }
+
+    // ---------------------------------------------------------------- chụp bằng Trợ năng (không hộp thoại xin quyền)
+
+    private fun beginA11y(): Boolean {
+        return try {
+            wm = getSystemService(WINDOW_SERVICE) as WindowManager
+            baseTick = p.getInt("coach_tick", 3000).toLong().coerceIn(1500L, 15000L)
+            tick[0] = baseTick; tick[1] = skillBase()
+            val ht = HandlerThread("siso-coach"); ht.start()
+            worker = ht; wh = Handler(ht.looper)
+            net = Executors.newFixedThreadPool(2)
+            CoachState.clear()
+            CoachState.statusMove = "AI · chờ khung hình"
+            a11yMode = true
+            addOverlay(secure = false)   // chụp bằng Trợ năng không chấp nhận cửa sổ FLAG_SECURE nên lớp phủ được ẩn tạm lúc chụp
+            running = true
+            wh?.postDelayed(a11yLoop, 600)
+            true
+        } catch (e: Throwable) {
+            shutdown(quiet = true)
+            false
+        }
+    }
+
+    private val a11yLoop = object : Runnable {
+        override fun run() {
+            if (!running || !a11yMode) return
+            try { a11yTick() } catch (e: Throwable) { capturingA11y.set(false) }
+            wh?.postDelayed(this, 300)
+        }
+    }
+
+    private fun a11yTick() {
+        if (capturingA11y.get()) return
+        val s = ClickerService.inst
+        if (s == null || Build.VERSION.SDK_INT < 30) { CoachState.statusMove = "AI · cần bật Trợ năng Siso Auto Click"; return }
+        val now = SystemClock.uptimeMillis()
+        val wantMove = p.getBoolean("coach_enemy", true) || p.getBoolean("coach_eta", true) ||
+            p.getBoolean("coach_alert", true) || p.getBoolean("coach_alert_only", false)
+        val wantSkill = p.getBoolean("coach_skill", true)
+        val dueMove = wantMove && !busy[0].get() && now - lastReq[0] >= tick[0]
+        val dueSkill = wantSkill && !busy[1].get() && now - lastReq[1] >= tick[1]
+        if (!dueMove && !dueSkill) return
+        capturingA11y.set(true)
+        ui.post { overlay?.visibility = View.INVISIBLE }          // ẩn mũi tên để Gemini không đọc nhầm nhãn của chính mình
+        wh?.postDelayed({
+            try {
+                s.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, Executor { r -> wh?.post(r) },
+                    object : AccessibilityService.TakeScreenshotCallback {
+                        override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
+                            ui.post { overlay?.visibility = View.VISIBLE }
+                            try {
+                                val hb = r.hardwareBuffer
+                                val hw = Bitmap.wrapHardwareBuffer(hb, r.colorSpace)
+                                val full = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                                hb.close()
+                                if (full != null) {
+                                    val f = 720f / minOf(full.width, full.height).coerceAtLeast(1)
+                                    val small = Bitmap.createScaledBitmap(full, (full.width * f).toInt().coerceAtLeast(64), (full.height * f).toInt().coerceAtLeast(64), true)
+                                    handleBitmap(small, SystemClock.uptimeMillis(), dueMove, dueSkill)
+                                }
+                            } catch (e: Throwable) {
+                            } finally { capturingA11y.set(false) }
+                        }
+                        override fun onFailure(errorCode: Int) {
+                            ui.post { overlay?.visibility = View.VISIBLE }
+                            CoachState.statusMove = "AI · chụp lỗi ($errorCode)"
+                            capturingA11y.set(false)
+                        }
+                    })
+            } catch (e: Throwable) {
+                ui.post { overlay?.visibility = View.VISIBLE }
+                capturingA11y.set(false)
+            }
+        }, 120)
     }
 
     private fun setStatus(kind: Int, s: String) { if (kind == Coach.MOVE) CoachState.statusMove = s else CoachState.statusSkill = s }
@@ -368,6 +479,8 @@ class CoachService : Service() {
     private fun shutdown(quiet: Boolean = false) {
         val was = running
         running = false
+        a11yMode = false
+        wh?.removeCallbacksAndMessages(null)
         overlay?.let { try { wm.removeView(it) } catch (e: Exception) { } }
         overlay = null
         try { reader?.setOnImageAvailableListener(null, null) } catch (e: Throwable) { }
@@ -402,6 +515,7 @@ internal class CoachOverlay(c: Context, private val onRotate: () -> Unit) : View
     @Volatile var showEta = true
     @Volatile var alertGeneral = true
     @Volatile var alertOnly = false
+    @Volatile var textY = 30   // vị trí khối chữ dự đoán: % chiều cao màn hình, tính từ trên xuống
 
     private val d = resources.displayMetrics.density
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = 3f * d }
@@ -454,6 +568,7 @@ internal class CoachOverlay(c: Context, private val onRotate: () -> Unit) : View
         val s = CoachState.snap
         val ah = ahead
         val stale = 9000L   // dữ liệu cũ quá thì thôi không vẽ
+        val lines = ArrayList<Pair<String, Int>>()   // chữ dự đoán gom về giữa màn hình cho dễ đọc
 
         label(cv, CoachState.status, w - 8f * d, 12f * d, Color.WHITE, 150, true)
 
@@ -466,34 +581,38 @@ internal class CoachOverlay(c: Context, private val onRotate: () -> Unit) : View
             val mk = s.marker
             if (showEta && mk != null && meSpeed > 0.03f) {
                 val eta = hypot((mk.x - m0.x) * w, (mk.y - m0.y) * h) / (meSpeed * w)
-                if (eta < 60f) label(cv, "Tới nơi ~%.1fs".format(eta), mk.x * w + 8f * d, mk.y * h - 6f * d, 0xFFFFEB78.toInt(), alpha, false)
+                if (eta < 60f) lines.add(Pair("Tới nơi ~%.1fs".format(eta), 0xFFFFEB78.toInt()))
             }
         }
 
-        // Bám không chắc (mới thấy, game nhanh, camera xoay) thì không chỉ vị trí/hướng, chỉ nhắc chung ở giữa trên màn hình
+        // Mọi địch được dự đoán đều có mũi tên chỉ: có hướng đi thì mũi tên hướng đi, chưa rõ hướng hoặc đứng yên thì mũi tên chỉ xuống đầu
         var unsure = false
-        if (showEnemy || alertGeneral || alertOnly) for (e in s.enemies) {
+        if (showEnemy || alertOnly) for (e in s.enemies) {
             if (now - e.t > stale) continue
-            val still = hypot(e.vx * w, e.vy * h) / w < 0.03f
-            if (still && e.hits >= 3) continue
-            if (alertOnly || !showEnemy || e.hits < 3) { unsure = true; continue }
+            if (alertOnly || !showEnemy) { unsure = true; continue }
             val e0 = e.at(now, 0); val e1 = e.at(now, ah)
-            val alpha = 255
-            val tx = (e1.x * w).coerceIn(0f, w); val ty = (e1.y * h).coerceIn(0f, h)
-            arrow(cv, e0.x * w, e0.y * h, tx, ty, 0xFFFF5050.toInt(), alpha)
             val who = if (e.name.isNotEmpty()) e.name else "Địch"
-            labelCenter(cv, who, e0.x * w, e0.y * h - 26f * d, 0xFFFFFFFF.toInt(), alpha)   // tên trên đầu, để không nhầm với đồng đội
-            var rel = ""
-            if (m0 != null && m1 != null) {
-                val d0 = hypot((e0.x - m0.x) * w, (e0.y - m0.y) * h); val d1 = hypot((e1.x - m1.x) * w, (e1.y - m1.y) * h)
-                rel = when { d1 < d0 * 0.92f -> " · lại gần"; d1 > d0 * 1.08f -> " · ra xa"; else -> " · đi ngang" }
+            val spd = hypot(e.vx * w, e.vy * h) / w
+            if (e.hits >= 2 && spd >= 0.03f) {
+                val alpha = if (e.hits >= 3) 255 else 150   // mờ khi mới có hai lần nhận diện, hướng còn chưa chắc
+                val tx = (e1.x * w).coerceIn(0f, w); val ty = (e1.y * h).coerceIn(0f, h)
+                arrow(cv, e0.x * w, e0.y * h, tx, ty, 0xFFFF5050.toInt(), alpha)
+                labelCenter(cv, who, e0.x * w, e0.y * h - 26f * d, 0xFFFFFFFF.toInt(), alpha)   // tên trên đầu, để không nhầm với đồng đội
+                var rel = ""
+                if (m0 != null && m1 != null) {
+                    val d0 = hypot((e0.x - m0.x) * w, (e0.y - m0.y) * h); val d1 = hypot((e1.x - m1.x) * w, (e1.y - m1.y) * h)
+                    rel = when { d1 < d0 * 0.92f -> " · lại gần"; d1 > d0 * 1.08f -> " · ra xa"; else -> " · đi ngang" }
+                }
+                lines.add(Pair(who + " " + dirName(e.vx * w, e.vy * h) + rel, 0xFFFF9696.toInt()))
+            } else {
+                val ex = (e0.x * w).coerceIn(0f, w); val ey = e0.y * h
+                arrow(cv, ex, ey - 46f * d, ex, ey - 22f * d, 0xFFFF5050.toInt(), 255)
+                labelCenter(cv, who, ex, ey - 52f * d, 0xFFFFFFFF.toInt(), 255)
+                lines.add(Pair(who + if (e.hits >= 2) " đứng yên" else " chưa rõ hướng", 0xFFFF9696.toInt()))
             }
-            val right = tx > w * 0.7f
-            label(cv, who + " " + dirName(e.vx * w, e.vy * h) + rel,
-                if (right) tx - 8f * d else tx + 8f * d, (ty - 4f * d).coerceIn(14f * d, h - 4f * d), 0xFFFF9696.toInt(), alpha, right)
         }
 
-        if (unsure && (alertGeneral || alertOnly))
+        if (unsure && alertOnly)
             labelCenter(cv, "Có thể có địch gần", w / 2f, 30f * d, 0xFFFFB44D.toInt(), 255)
 
         if (showSkill && now - s.skillsAt < 3000L) for (k in s.skills) {
@@ -502,7 +621,17 @@ internal class CoachOverlay(c: Context, private val onRotate: () -> Unit) : View
             val x = k.x * w; val y = k.y * h
             arrow(cv, x, y, (x + k.dx * len).coerceIn(0f, w), (y + k.dy * len).coerceIn(0f, h), col, 230)
             val tag = if (k.enemy) "Skill " + (if (k.name.isNotEmpty()) k.name else "địch") else "Skill của bạn"
-            label(cv, tag, x + 8f * d, y - 6f * d, col, 230, false)
+            lines.add(Pair(tag, col))
+        }
+
+        if (lines.isNotEmpty()) {
+            val big = 12f * d
+            txt.textSize = big; txtBg.textSize = big
+            val lh = 16f * d
+            val shown = lines.take(6)
+            var yy = (h * textY / 100f).coerceIn(20f * d, (h - shown.size * lh).coerceAtLeast(20f * d))
+            for ((t, c) in shown) { labelCenter(cv, t, w / 2f, yy, c, 255); yy += lh }
+            txt.textSize = 10f * d; txtBg.textSize = 10f * d
         }
 
         val busyDraw = s.me != null || s.enemies.isNotEmpty() || s.skills.isNotEmpty()

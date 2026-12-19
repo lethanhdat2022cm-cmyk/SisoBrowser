@@ -243,7 +243,11 @@
         <service
             android:name=".CoachService"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
+            android:foregroundServiceType="mediaProjection|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Huấn luyện viên AI: chụp màn hình game, nhờ Gemini nhận diện và vẽ mũi tên nhắc" />
+        </service>
         <activity
             android:name=".CoachActivity"
             android:exported="false"

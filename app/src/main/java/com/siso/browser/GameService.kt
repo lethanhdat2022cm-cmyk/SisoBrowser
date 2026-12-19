@@ -112,6 +112,12 @@ class GameService : Service() {
         }
 
         /** Gọi sau khi đổi cài đặt: bật / tắt / cập nhật các overlay theo cấu hình. */
+        /** Dựng lại bảng menu (trang cài đặt) sau khi CoachActivity / PredictActivity xin quyền xong. */
+        fun refreshPanel() {
+            val s = inst ?: return
+            s.h.post { if (s.panel != null && s.page == 4) s.openPanel() }
+        }
+
         fun sync(c: Context) {
             if (need(c) && Settings.canDrawOverlays(c)) {
                 ContextCompat.startForegroundService(c, Intent(c, GameService::class.java).setAction(ACTION_SYNC))
@@ -1091,22 +1097,29 @@ class GameService : Service() {
         if (PredictService.running) {
             PredictService.stop(this)
         } else {
-            closePanel()
             try { startActivity(Intent(this, PredictActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             catch (e: Exception) { toast("Không mở được hộp thoại xin quyền") }
         }
-        h.postDelayed({ if (panel != null && page == 6) openPanel() }, 800)
+        for (d in longArrayOf(800L, 3000L, 7000L)) h.postDelayed({ if (panel != null && page == 6) openPanel() }, d)
     }
 
     private fun toggleCoach() {
         if (CoachService.running) {
             CoachService.stop(this)
+        } else if (!Coach.hasKey(this)) {
+            toast("Chưa có khóa Gemini. Dán khóa ở Cài đặt game → Hỗ trợ (dự đoán)")
+        } else if (CoachService.a11yReady()) {
+            // Bật thẳng, không mở hộp thoại, không rời game, menu và viền vẫn giữ nguyên
+            try {
+                ContextCompat.startForegroundService(this, Intent(this, CoachService::class.java).setAction(CoachService.ACTION_START_A11Y))
+            } catch (e: Exception) { toast("Không bật được huấn luyện viên") }
         } else {
-            closePanel()
+            // Chưa bật Trợ năng Siso Auto Click: phải xin quyền ghi màn hình (hộp thoại của hệ thống hiện lên trên game)
+            toast("Bật Trợ năng Siso Auto Click để bật thẳng, không cần hộp thoại")
             try { startActivity(Intent(this, CoachActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             catch (e: Exception) { toast("Không mở được hộp thoại xin quyền") }
         }
-        h.postDelayed({ if (panel != null && page == 4) openPanel() }, 800)
+        for (d in longArrayOf(800L, 3000L, 7000L)) h.postDelayed({ if (panel != null && page == 4) openPanel() }, d)
     }
 
     private fun buildPredictPage(box: LinearLayout) {
