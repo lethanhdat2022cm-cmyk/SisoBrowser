@@ -359,3 +359,8 @@ Menu ⋮ → **Hỗ trợ game** (◉), hoặc chạm bong bóng điều khiển
 - Menu Hỗ trợ chơi game có công tắc **Tự mở menu khi vào app**: vào bất kì app / game nào (trừ màn hình chính, bàn phím và chính Siso) thì bảng menu hỗ trợ tự hiện ra, **tự đóng sau 8 giây** nếu không chạm vào; chạm vào bảng thì bảng ở lại.
 - Cùng một app chỉ tự mở lại sau 30 giây, để chuyển qua lại giữa các app không bị bảng nhảy liên tục.
 - Cần bật dịch vụ Trợ năng Siso Auto Click (để nhận biết app đang mở) và quyền hiện trên ứng dụng khác. "Tắt mọi overlay" cũng tắt chế độ này.
+
+## v1.17.5 — Sửa: đăng nhập bằng Gmail trên web khác bị treo
+- Nguyên nhân: nút "Đăng nhập bằng Google" (và Facebook, Apple…) trên web khác mở một **cửa sổ bật lên** (window.open) rồi gửi kết quả về trang gốc. Trình duyệt chưa hỗ trợ cửa sổ bật lên nên cửa sổ đó không bao giờ mở, trang cứ quay mãi.
+- Sửa: bật cửa sổ bật lên (`setSupportMultipleWindows` + `javaScriptCanOpenWindowsAutomatically`). Cửa sổ đăng nhập mở thành một tab riêng có liên kết với trang gốc; đăng nhập xong trang gọi `window.close()` thì tab tự đóng và quay về trang gốc, kết quả đã gửi về. Bấm Back cũng đóng tab đó.
+- Liên kết `target="_blank"` giờ mở ở tab mới (như trình duyệt thường) thay vì đè lên trang hiện tại. Chống spam: tối đa một cửa sổ bật lên mỗi 0,7 giây. Tab bật lên không được lưu vào phiên và không vào danh sách "mở lại tab vừa đóng".

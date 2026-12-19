@@ -159,6 +159,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         var url = HOME
         var desktop = false
         var lastAutoTr = ""
+        var opener: Tab? = null   // tab cửa sổ bật lên (đăng nhập Google, OAuth…): đóng xong quay về tab mở nó
         val media = LinkedHashMap<String, String>()
         var thumb: Bitmap? = null
     }
@@ -447,7 +448,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             val arr = JSONArray()
             var curIdx = -1
             tabs.forEach { t ->
-                if (t.incognito) return@forEach
+                if (t.incognito || t.opener != null) return@forEach
                 if (t.url != HOME && !t.url.startsWith("http")) return@forEach
                 val o = JSONObject()
                 o.put("url", t.url)
@@ -871,6 +872,34 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         if (incognito) toast("Tab ẩn danh: không lưu lịch sử")
     }
 
+    private var lastPopupAt = 0L
+
+    /** Tab cho cửa sổ bật lên do trang mở (window.open): giữ liên kết với trang gốc để đăng nhập xong gửi được kết quả về. */
+    private fun newPopupTab(opener: Tab): Tab? {
+        val t = Tab(opener.incognito)
+        t.opener = opener
+        t.desktop = opener.desktop
+        val w = WebView(this)
+        if (opener.incognito) {
+            try {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                    ProfileStore.getInstance().getOrCreateProfile("incognito")
+                    WebViewCompat.setProfile(w, "incognito")
+                }
+            } catch (e: Exception) { }
+        }
+        t.web = w
+        setupWeb(t)
+        t.holder = SwipeRefreshLayout(this)
+        t.holder.addView(w, ViewGroup.LayoutParams(MATCH, MATCH))
+        t.holder.setOnRefreshListener { w.reload() }
+        t.holder.setOnChildScrollUpCallback { _, _ -> w.scrollY > 0 }
+        content.addView(t.holder, 0, FrameLayout.LayoutParams(MATCH, MATCH))
+        tabs.add(t)
+        switchTo(t)
+        return t
+    }
+
     private fun switchTo(t: Tab) {
         val old = cur
         if (old != null && old !== t && tabs.contains(old)) capture(old)
@@ -887,7 +916,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
 
     private fun closeTab(t: Tab) {
         val i = tabs.indexOf(t)
-        if (!t.incognito && t.url.startsWith("http")) closedTabs.addLast(t.url)
+        if (!t.incognito && t.opener == null && t.url.startsWith("http")) closedTabs.addLast(t.url)
         tabs.remove(t)
         content.removeView(t.holder)
         t.holder.removeAllViews()
@@ -898,7 +927,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             } catch (e: Exception) { }
         }
         if (tabs.isEmpty()) newTab(HOME, false)
-        else if (cur === t || cur == null) switchTo(tabs[minOf(i, tabs.size - 1)])
+        else if (cur === t || cur == null) switchTo(t.opener?.takeIf { tabs.contains(it) } ?: tabs[minOf(i, tabs.size - 1)])
         else updateCount()
         saveSession()
     }
@@ -1111,6 +1140,10 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         s.displayZoomControls = false
         s.loadWithOverviewMode = true
         s.useWideViewPort = true
+        // Đăng nhập bằng Gmail / Facebook / Apple trên web khác dùng cửa sổ bật lên (window.open) rồi gửi kết quả về trang gốc.
+        // Thiếu hai dòng này cửa sổ không bao giờ mở nên trang cứ quay mãi.
+        s.setSupportMultipleWindows(true)
+        s.javaScriptCanOpenWindowsAutomatically = true
         s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         s.allowFileAccess = false
         s.allowContentAccess = false
@@ -1302,6 +1335,22 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             }
 
             override fun onReceivedTitle(v: WebView, title: String?) { if (title != null) t.title = title }
+
+            override fun onCreateWindow(v: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
+                val now = System.currentTimeMillis()
+                if (now - lastPopupAt < 700L) return false   // chống trang spam cửa sổ
+                lastPopupAt = now
+                val nt = try { newPopupTab(t) } catch (e: Exception) { null } ?: return false
+                val tr = resultMsg.obj as? WebView.WebViewTransport ?: return false
+                tr.webView = nt.web
+                resultMsg.sendToTarget()
+                return true
+            }
+
+            override fun onCloseWindow(v: WebView) {
+                // trang gọi window.close() (đăng nhập xong): đóng cửa sổ bật lên, quay về trang gốc. Đợi một nhịp, không huỷ WebView ngay trong lời gọi của chính nó.
+                v.post { if (tabs.contains(t) && t.opener != null) closeTab(t) }
+            }
 
             override fun onJsAlert(v: WebView, u: String?, m: String?, r: JsResult): Boolean {
                 WebExtras.jsAlert(this@MainActivity, u, m, r); return true
