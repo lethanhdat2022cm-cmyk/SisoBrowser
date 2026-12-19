@@ -845,7 +845,25 @@ class OsActivity : AppCompatActivity() {
                 .put("pkg", prefs.getString("gm_pkg", "") ?: "")
                 .put("start", prefs.getLong("gm_t", 0L))
                 .put("dndOk", try { getSystemService(android.app.NotificationManager::class.java).isNotificationPolicyAccessGranted } catch (e: Throwable) { false })
-                .put("ovOk", Settings.canDrawOverlays(this@OsActivity)).toString()
+                .put("ovOk", Settings.canDrawOverlays(this@OsActivity))
+                .put("auto", GameAssist.sp(this@OsActivity).getBoolean("auto_menu", false))
+                .put("accOk", ClickerService.inst != null).toString()
+        }
+        /** Bật/tắt menu game tự mở khi vào app (1 chạm). Trả về: 1 bật, 0 tắt, -1 thiếu quyền hiển thị (đã mở màn cấp quyền), 2 bật nhưng chưa bật Trợ năng. */
+        @JavascriptInterface fun gameAutoToggle(): Int {
+            val g = GameAssist.sp(this@OsActivity)
+            val on = !g.getBoolean("auto_menu", false)
+            if (on && !Settings.canDrawOverlays(this@OsActivity)) {
+                runOnUiThread { try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { } }
+                return -1
+            }
+            g.edit().putBoolean("auto_menu", on).apply()
+            GameService.sync(this@OsActivity)
+            if (!on) return 0
+            return if (ClickerService.inst == null) 2 else 1
+        }
+        @JavascriptInterface fun gameAccessibilityOpen() {
+            runOnUiThread { try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { } }
         }
         @JavascriptInterface fun gameCfgSave(json: String) {
             try { JSONObject(json); prefs.edit().putString("gm_cfg", json).apply() } catch (e: Exception) { }

@@ -199,23 +199,35 @@ class GameKeys(private val svc: ClickerService) {
     private var dirty = false
     private var cancelStreak = 0
 
-    private fun hold(id: String, x: Float, y: Float, sx: Float, sy: Float) {
+    private fun hold(id: String, x: Float, y: Float, sx: Float, sy: Float, pump: Boolean = true) {
         if (Build.VERSION.SDK_INT < 26) { tapOnce(x, y); return }
         val h = held[id]
         if (h == null) held[id] = Held(x, y, sx, sy) else { h.x = x; h.y = y; h.ending = false }
-        pumpAny()
+        if (pump) pumpAny()
     }
 
     /** Nhả nút ảo: nhả điểm gốc chính và mọi điểm gốc thêm. */
     private fun releaseV(b: KeyBind, id: String) {
-        release(id)
-        for (i in 0 until b.extra.size) release("$id#$i")
+        vDown.remove(id)
+        release(id, false)
+        for (i in 0 until b.extra.size) release("$id#$i", false)
+        pumpAny()   // nhả tất cả ngón của nút trong cùng một cử chỉ
     }
 
-    private fun release(id: String) {
+    private fun release(id: String, pump: Boolean = true) {
         val h = held[id] ?: return
         h.ending = true
-        pumpAny()
+        if (pump) pumpAny()
+    }
+
+    /** Các nút ảo đang bị ngón tay giữ (id → nút, vị trí ngón gần nhất) — để dựng lại khi hệ thống huỷ cử chỉ. */
+    private class VPress(val b: KeyBind, var x: Float, var y: Float)
+    private val vDown = LinkedHashMap<String, VPress>()
+    private var inflightTok = 0
+
+    private fun restoreHeld() {
+        if (vDown.isEmpty()) return
+        vDown.entries.toList().forEach { (id, p) -> vTouch(p.b, id, p.x, p.y) }
     }
 
     fun releaseAll() {
@@ -242,7 +254,7 @@ class GameKeys(private val svc: ClickerService) {
             inflight = false
             resetStrokes()
             if (held.isNotEmpty() && ++cancelStreak <= 3) ui.postDelayed({ pumpAny() }, 80)
-            else { held.clear(); cancelStreak = 0 }
+            else { held.clear(); cancelStreak = 0; ui.postDelayed({ restoreHeld() }, 250) }
         }
     }
 
@@ -279,6 +291,11 @@ class GameKeys(private val svc: ClickerService) {
             gone.forEach { held.remove(it) }
             if (n == 0) return
             inflight = true; dirty = false
+            val tk = ++inflightTok
+            // hệ thống đôi khi không gọi lại callback (cử chỉ bị bỏ): không canh thì inflight kẹt và mọi nút ảo ngừng hoạt động
+            ui.postDelayed({
+                if (inflight && inflightTok == tk) { inflight = false; dirty = false; resetStrokes(); pumpAny() }
+            }, 700L)
             if (!svc.dispatchGesture(b.build(), cb, null)) { inflight = false; resetStrokes() }
         } catch (e: Exception) {
             inflight = false
@@ -425,6 +442,7 @@ class GameKeys(private val svc: ClickerService) {
             try { wm.removeView(v) } catch (e: Exception) { }
         }
         vviews.clear()
+        vDown.clear()
         vKey = ""
     }
 
@@ -454,14 +472,29 @@ class GameKeys(private val svc: ClickerService) {
         lp.x = (b.x * sc[0] - size / 2f).toInt()
         lp.y = (b.y * sc[1] - size / 2f).toInt()
         val id = vId(b)
+        var lead = -1   // ngón đang điều khiển nút này (các ngón thêm trên cùng cửa sổ không làm mất nút)
+        fun rawOf(e: MotionEvent, i: Int) = Pair(e.rawX - e.getX(0) + e.getX(i), e.rawY - e.getY(0) + e.getY(i))
         root.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> if (lead == -1) {
+                    val i = e.actionIndex
+                    lead = e.getPointerId(i)
                     v.alpha = 1f
-                    if (b.type == KeyBind.VMACRO) toggleMacro(b.macro) else vTouch(b, id, e.rawX, e.rawY)
+                    if (b.type == KeyBind.VMACRO) toggleMacro(b.macro)
+                    else { val (rx, ry) = rawOf(e, i); vDown[id] = VPress(b, rx, ry); vTouch(b, id, rx, ry) }
                 }
-                MotionEvent.ACTION_MOVE -> if (b.type == KeyBind.VBTN && b.follow) vTouch(b, id, e.rawX, e.rawY)
+                MotionEvent.ACTION_MOVE -> if (b.type == KeyBind.VBTN && b.follow && lead != -1) {
+                    val i = e.findPointerIndex(lead)
+                    if (i >= 0) { val (rx, ry) = rawOf(e, i); vDown[id]?.let { it.x = rx; it.y = ry }; vTouch(b, id, rx, ry) }
+                }
+                MotionEvent.ACTION_POINTER_UP -> if (e.getPointerId(e.actionIndex) == lead) {
+                    // ngón chính nhấc lên nhưng còn ngón khác trên nút: ngón đó giữ tiếp, không nhả nút
+                    val j = (0 until e.pointerCount).firstOrNull { it != e.actionIndex }
+                    if (j != null) lead = e.getPointerId(j)
+                    else { lead = -1; v.alpha = 0.6f; if (b.type == KeyBind.VBTN) releaseV(b, id) }
+                }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    lead = -1
                     v.alpha = 0.6f
                     if (b.type == KeyBind.VBTN) releaseV(b, id)
                 }
@@ -480,9 +513,9 @@ class GameKeys(private val svc: ClickerService) {
         val s = screen()
         val gx = b.tx * s[0]; val gy = b.ty * s[1]
         if (!b.follow) {
-            hold(id, gx, gy, gx, gy)
-            // 1 nút ảo = nhiều thao tác: chạm luôn các điểm gốc thêm cùng lúc
-            b.extra.forEachIndexed { i, p -> hold("$id#$i", p[0] * s[0], p[1] * s[1], p[0] * s[0], p[1] * s[1]) }
+            // 1 nút ảo = nhiều thao tác: chạm điểm gốc chính + mọi điểm gốc thêm trong CÙNG một cử chỉ
+            hold(id, gx, gy, gx, gy, b.extra.isEmpty())
+            b.extra.forEachIndexed { i, p -> hold("$id#$i", p[0] * s[0], p[1] * s[1], p[0] * s[0], p[1] * s[1], i == b.extra.size - 1) }
             return
         }
         val rad = b.r * minOf(s[0], s[1])

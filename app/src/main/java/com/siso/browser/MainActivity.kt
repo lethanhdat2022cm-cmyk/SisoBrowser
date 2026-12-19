@@ -2781,6 +2781,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("↩︎", "Mở lại tab", false) { reopenTab() },
             MenuTile("▭", "Bản PC", t.desktop) { toggleDesktop(t) },
             MenuTile("▣", "Game", gameMode) { toggleGameMode() },
+            MenuTile("⚡", "Tự mở menu game", GameAssist.sp(this).getBoolean("auto_menu", false), true) { toggleAutoGameMenu() },
             MenuTile("▦", "Phím ảo", padOn, true) { togglePad() }
         ), 4)
 
@@ -3727,6 +3728,20 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     private fun applyKeepOn(on: Boolean) {
         if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    /** Bật/tắt menu game tự mở khi vào app — 1 chạm từ menu ⋮. */
+    private fun toggleAutoGameMenu() {
+        val g = GameAssist.sp(this)
+        val on = !g.getBoolean("auto_menu", false)
+        if (on && !Settings.canDrawOverlays(this)) {
+            toast("Cấp quyền “Hiển thị trên ứng dụng khác” cho Siso Browser")
+            try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (e: Exception) { }
+            return
+        }
+        g.edit().putBoolean("auto_menu", on).apply()
+        GameService.sync(this)
+        toast(if (on) (if (ClickerService.inst == null) "Đã bật — cần bật Trợ năng Siso Auto Click để nhận biết app" else "Đã bật tự mở menu game") else "Đã tắt tự mở menu game")
     }
 
     private fun toggleGameMode() {

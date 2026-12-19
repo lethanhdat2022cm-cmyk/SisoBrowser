@@ -623,6 +623,46 @@ class GameService : Service() {
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
+    /** Đặt lại menu: vị trí bong bóng/thông số/dock và mọi tinh chỉnh về mặc định. Các công tắc bật/tắt giữ nguyên. */
+    private fun resetMenu() {
+        val e = p.edit()
+        p.all.keys.toList().forEach { k ->
+            val keep = k == "hud_on" || k == "ch_on" || k == "bubble_on" || k == "tb_on" || k == "dock_on" || k == "auto_menu" || k == "play_start"
+            val reset = k.startsWith("hud_") || k.startsWith("ch_") || k.startsWith("bub_") || k.startsWith("tb_") ||
+                (k.startsWith("dock_") && (k.endsWith("_x") || k.endsWith("_y"))) || k == "ping_host" || k == "rest_min" || k == "pop_hint"
+            if (reset && !keep) e.remove(k)
+        }
+        e.apply()
+        page = 0
+        // dựng lại các overlay đang bật để nhận vị trí/kiểu mặc định
+        removeHud(); removeCross(); removeBubble(); removeTopBar(); removeDock()
+        applyConfig()
+        toast("Đã đặt lại menu về mặc định")
+        if (panel != null) openPanel()
+    }
+
+    /** Tắt hẳn menu game: mọi overlay và tự mở menu. Chỉ gọi sau khi người dùng đã xác nhận. */
+    private fun turnOffMenu() {
+        p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false)
+            .putBoolean("tb_on", false).putBoolean("dock_on", false).putBoolean("auto_menu", false).apply()
+        page = 0
+        closePanel()
+        applyConfig()
+        toast("Đã tắt menu game")
+        stopSelf()
+    }
+
+    /** Bật/tắt "tự mở menu khi vào app" ngay trong bảng menu, 1 chạm. */
+    private fun toggleAutoMenu() {
+        val on = !p.getBoolean("auto_menu", false)
+        p.edit().putBoolean("auto_menu", on).apply()
+        if (on && ClickerService.inst == null) toast("Đã bật, nhưng cần bật Trợ năng Siso Auto Click để nhận biết app đang mở")
+        else toast(if (on) "Đã bật tự mở menu khi vào app" else "Đã tắt tự mở menu")
+        if (!need(this)) { closePanel(); stopSelf(); return }
+        applyConfig()
+        openPanel()   // vẽ lại, không đóng bảng
+    }
+
     private fun openPanel() {
         closePanel()
         val bx = bubbleLp?.x ?: dp(56)
@@ -689,11 +729,22 @@ class GameService : Service() {
         cardRow("Thông số", "hud_on")
         cardRow("Tâm ảo", "ch_on")
         cardRow("Thanh công cụ trên", "tb_on")
-        card.addView(chip("Dừng mọi overlay", false) {
-            p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false)
-                .putBoolean("tb_on", false).putBoolean("dock_on", false).apply()
-            applyConfig()
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        run {
+            val on = p.getBoolean("auto_menu", false)
+            val r = LinearLayout(this)
+            r.orientation = LinearLayout.HORIZONTAL
+            r.gravity = Gravity.CENTER_VERTICAL
+            r.setPadding(0, dp(7), 0, dp(7))
+            val l = TextView(this); l.text = "Tự mở menu"; l.textSize = 12f; l.setTextColor(0xFFE8ECF5.toInt())
+            r.addView(l, LinearLayout.LayoutParams(0, -2, 1f))
+            val st = TextView(this); st.text = if (on) "Bật" else "Tắt"; st.textSize = 12f
+            st.setTextColor(if (on) accent() else 0xFF7C86A8.toInt())
+            st.setTypeface(st.typeface, Typeface.BOLD)
+            r.addView(st)
+            r.setOnClickListener { toggleAutoMenu() }
+            card.addView(r, LinearLayout.LayoutParams(-1, -2))
+        }
+        card.addView(chip("Dừng mọi overlay", false) { page = 5; openPanel() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         top.addView(card, LinearLayout.LayoutParams(0, -2, 2.2f).apply { leftMargin = dp(3) })
         box.addView(top, LinearLayout.LayoutParams(-1, -2))
 
@@ -788,6 +839,12 @@ class GameService : Service() {
             }
         }
 
+        // hàng cuối: đặt lại menu + tắt menu (tắt phải xác nhận)
+        box.addView(row(
+            chip("↺ Đặt lại menu", false) { resetMenu() },
+            chip("⏻ Tắt menu", false) { page = 5; openPanel() }
+        ))
+
         showPanel(box, bx, by)
     }
 
@@ -869,7 +926,20 @@ class GameService : Service() {
             2 -> buildCrossPage(box)
             3 -> buildDevicesPage(box)
             4 -> buildSettingsPage(box)
+            5 -> buildConfirmOffPage(box)
         }
+    }
+
+    private fun buildConfirmOffPage(box: LinearLayout) {
+        panelTitle?.text = "Tắt menu game?"
+        val msg = TextView(this)
+        msg.setTextColor(0xFFE8ECF5.toInt()); msg.textSize = 13f
+        msg.text = "Tắt toàn bộ menu game: bong bóng, thông số, tâm ảo, thanh công cụ, dock và tự mở menu. Muốn dùng lại phải bật lại trong Cài đặt Game."
+        box.addView(msg, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(8) })
+        box.addView(row(
+            chip("Hủy", false) { page = 0; openPanel() },
+            chip("Xác nhận tắt", true) { turnOffMenu() }
+        ))
     }
 
     private fun buildSettingsPage(box: LinearLayout) {
@@ -877,6 +947,9 @@ class GameService : Service() {
         box.addView(row(
             chip("Cài đặt thông số ›", false) { page = 1; openPanel() },
             chip("Cài đặt tâm ảo ›", false) { page = 2; openPanel() }
+        ))
+        box.addView(row(
+            chip(if (p.getBoolean("auto_menu", false)) "Tự mở menu: Bật" else "Tự mở menu: Tắt", p.getBoolean("auto_menu", false)) { toggleAutoMenu() }
         ))
         box.addView(row(
             chip("Thiết bị kết nối ›", false) { page = 3; openPanel() },

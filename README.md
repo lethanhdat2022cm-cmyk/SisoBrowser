@@ -364,3 +364,11 @@ Menu ⋮ → **Hỗ trợ game** (◉), hoặc chạm bong bóng điều khiển
 - Nguyên nhân: nút "Đăng nhập bằng Google" (và Facebook, Apple…) trên web khác mở một **cửa sổ bật lên** (window.open) rồi gửi kết quả về trang gốc. Trình duyệt chưa hỗ trợ cửa sổ bật lên nên cửa sổ đó không bao giờ mở, trang cứ quay mãi.
 - Sửa: bật cửa sổ bật lên (`setSupportMultipleWindows` + `javaScriptCanOpenWindowsAutomatically`). Cửa sổ đăng nhập mở thành một tab riêng có liên kết với trang gốc; đăng nhập xong trang gọi `window.close()` thì tab tự đóng và quay về trang gốc, kết quả đã gửi về. Bấm Back cũng đóng tab đó.
 - Liên kết `target="_blank"` giờ mở ở tab mới (như trình duyệt thường) thay vì đè lên trang hiện tại. Chống spam: tối đa một cửa sổ bật lên mỗi 0,7 giây. Tab bật lên không được lưu vào phiên và không vào danh sách "mở lại tab vừa đóng".
+
+## Menu game tự mở — bật/tắt 1 chạm
+- Bảng menu game: thẻ "Hiển thị" có hàng **Tự mở menu** (Bật/Tắt), và Cài đặt trong bảng có nút **Tự mở menu**.
+- Menu ⋮ của trình duyệt có ô **Tự mở menu game** (giữ nguyên menu khi bấm). Chưa cấp quyền hiển thị trên app khác thì tự mở màn cấp quyền.
+- "Dừng mọi overlay" cũng tắt luôn tự mở menu.
+- Launcher (SISO OS PE) → Game Center: nút **☰** trên thanh trên bật/tắt nhanh menu game tự mở; trang "Cài đặt chế độ chơi game" có công tắc **Tự mở menu game khi vào app** (kèm nút mở Trợ năng nếu thiếu).
+- Bảng menu game: hàng cuối có **↺ Đặt lại menu** (đưa vị trí và tinh chỉnh về mặc định, giữ nguyên các công tắc) và **⏻ Tắt menu** (hiện màn xác nhận rồi mới tắt). "Dừng mọi overlay" cũng phải xác nhận.
+- Sửa nút ảo (Gán phím) khi bấm nhiều thao tác cùng lúc: nhiều ngón trên cùng một nút không làm mất nút; nút có nhiều điểm gốc bắt đầu/nhả trong cùng một cử chỉ; có bộ canh giờ gỡ trạng thái kẹt khi hệ thống không báo lại cử chỉ; bị huỷ nhiều lần thì tự dựng lại các nút còn đang giữ thay vì bỏ hẳn.
