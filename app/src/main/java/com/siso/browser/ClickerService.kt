@@ -240,17 +240,17 @@ class ClickerService : AccessibilityService() {
             return v
         }
 
-        playBtn = btn("▶", 0xFF16A34A.toInt()) { togglePlay() }
+        playBtn = btn("▶︎", 0xFF16A34A.toInt()) { togglePlay() }
         if (mode == Clk.M_RECORD) recBtn = btn("●", 0xFFDC2626.toInt()) { toggleRecord() }
         if (mode != Clk.M_RECORD) {
             btn("+") { addNew(if (mode == Clk.M_HOLD) Clk.HOLD else Clk.TAP) }
-            if (mode == Clk.M_MULTI || mode == Clk.M_ALL) btn("↗") { addNew(Clk.SWIPE) }
+            if (mode == Clk.M_MULTI || mode == Clk.M_ALL) btn("↗︎") { addNew(Clk.SWIPE) }
             if (mode == Clk.M_ALL) btn("◉") { addNew(Clk.HOLD) }
             btn("−") { removeLast() }
         }
         btn("▣") { saveScript(true) }
         btn("◐") { togglePoints() }
-        btn("⚙") { openApp(true) }
+        btn("⚙︎") { openApp(true) }
         if (store.bool("quick", false)) quickBtn = btn("⇄") { switchScript() }
         moveBtn = btn("✥") { }
         btn("⌂") { openApp(false) }
@@ -284,7 +284,7 @@ class ClickerService : AccessibilityService() {
         barButtons.forEach { b ->
             if (b !== playBtn && b !== moveBtn && b !== quickBtn) b.visibility = if (collapse) View.GONE else View.VISIBLE
         }
-        playBtn?.text = if (running) "II" else "▶"
+        playBtn?.text = if (running) "II" else "▶︎"
         if (!running) hideTimer()
         val hidePts = running && store.bool("game", false)
         val touchable = !running && pointsShown
@@ -583,7 +583,7 @@ class ClickerService : AccessibilityService() {
         override fun run() {
             val t = timerView ?: return
             val sec = (SystemClock.uptimeMillis() - runStart) / 1000
-            t.text = "⏱ %02d:%02d  ·  vòng %d  ·  %d/%d".format(sec / 60, sec % 60, progLoop + 1, progIdx, script.acts.size)
+            t.text = "%02d:%02d  ·  vòng %d  ·  %d/%d".format(sec / 60, sec % 60, progLoop + 1, progIdx, script.acts.size)
             ui.postDelayed(this, 500)
         }
     }

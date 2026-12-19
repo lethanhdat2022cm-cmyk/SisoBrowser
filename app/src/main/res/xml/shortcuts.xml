@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="newtab"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_newtab"
+        android:shortcutLongLabel="@string/sc_newtab">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="com.siso.browser"
+            android:targetClass="com.siso.browser.MainActivity">
+            <extra android:name="siso_action" android:value="newtab" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="incognito"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_incognito"
+        android:shortcutLongLabel="@string/sc_incognito">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="com.siso.browser"
+            android:targetClass="com.siso.browser.MainActivity">
+            <extra android:name="siso_action" android:value="incognito" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="bookmarks"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_bookmarks"
+        android:shortcutLongLabel="@string/sc_bookmarks">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="com.siso.browser"
+            android:targetClass="com.siso.browser.MainActivity">
+            <extra android:name="siso_action" android:value="bookmarks" />
+        </intent>
+    </shortcut>
+</shortcuts>

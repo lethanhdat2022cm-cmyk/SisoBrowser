@@ -163,7 +163,7 @@ object Ai {
             b.setOnClickListener { f() }
             return b
         }
-        head.addView(hbtn("⚙") { keyDialog(a) })
+        head.addView(hbtn("⚙︎") { keyDialog(a) })
         head.addView(hbtn("✕") { d.dismiss() })
         root.addView(head, LinearLayout.LayoutParams(-1, -2))
 

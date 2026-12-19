@@ -50,7 +50,7 @@ function css(){var s=document.createElement('style');s.textContent=
 document.head.appendChild(s)}
 function build(){
  panel=document.createElement('div');panel.id='sai-p';
- panel.innerHTML='<div id="sai-h"><b>✦ Trợ lý AI</b><button id="sai-k" aria-label="Khóa API">⚙</button><button id="sai-x" aria-label="Đóng">✕</button></div><div id="sai-l"></div><div id="sai-c"></div><div id="sai-f"><textarea id="sai-i" rows="1" placeholder="Hỏi AI…"></textarea><button id="sai-s" aria-label="Gửi">➤</button></div>';
+ panel.innerHTML='<div id="sai-h"><b>✦ Trợ lý AI</b><button id="sai-k" aria-label="Khóa API">⚙︎</button><button id="sai-x" aria-label="Đóng">✕</button></div><div id="sai-l"></div><div id="sai-c"></div><div id="sai-f"><textarea id="sai-i" rows="1" placeholder="Hỏi AI…"></textarea><button id="sai-s" aria-label="Gửi">➤</button></div>';
  document.body.appendChild(panel);list=panel.querySelector('#sai-l');inp=panel.querySelector('#sai-i');
  var c=panel.querySelector('#sai-c');(O.chips||[]).forEach(function(q){var b=document.createElement('button');b.textContent=q;b.onclick=function(){send(q)};c.appendChild(b)});if(!(O.chips||[]).length)c.style.display='none';
  panel.querySelector('#sai-x').onclick=close;

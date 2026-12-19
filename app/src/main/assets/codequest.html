@@ -164,6 +164,17 @@ footer{display:none;}
   .split:not(.horiz):focus-within #outPane{flex-basis:0!important;min-height:0;display:none;}
   .split:not(.horiz):focus-within .gutter{display:none;}
 }
+
+/* ===== Menu "⋯": các nút ít dùng gom vào một menu ===== */
+.wsbar{-webkit-mask-image:none;mask-image:none;padding-right:0;overflow:visible;}
+#moreBtn{padding:5px 12px;font-size:17px;line-height:1;font-weight:700;}
+#moreBtn[aria-expanded="true"]{border-color:var(--accent);color:var(--accent2);}
+.moremenu{display:none;position:fixed;z-index:60;right:8px;min-width:210px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 120px);overflow-y:auto;
+  background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:0 14px 34px rgba(0,0,0,.45);padding:6px;flex-direction:column;gap:2px;}
+.moremenu.open{display:flex;}
+.moremenu .toolbtn{display:block;width:100%;text-align:left;background:transparent;border:0;border-radius:8px;padding:12px 12px;font-size:14px;}
+.moremenu .toolbtn:active,.moremenu .toolbtn:hover{background:var(--panel2);}
+.moremenu .toolbtn[style*="display:none"]{display:none!important;}
 </style>
 </head>
 <body>
@@ -194,7 +205,7 @@ function css(){var s=document.createElement('style');s.textContent=
 document.head.appendChild(s)}
 function build(){
  panel=document.createElement('div');panel.id='sai-p';
- panel.innerHTML='<div id="sai-h"><b>✦ Trợ lý AI</b><button id="sai-k" aria-label="Khóa API">⚙</button><button id="sai-x" aria-label="Đóng">✕</button></div><div id="sai-l"></div><div id="sai-c"></div><div id="sai-f"><textarea id="sai-i" rows="1" placeholder="Hỏi AI…"></textarea><button id="sai-s" aria-label="Gửi">➤</button></div>';
+ panel.innerHTML='<div id="sai-h"><b>✦ Trợ lý AI</b><button id="sai-k" aria-label="Khóa API">⚙︎</button><button id="sai-x" aria-label="Đóng">✕</button></div><div id="sai-l"></div><div id="sai-c"></div><div id="sai-f"><textarea id="sai-i" rows="1" placeholder="Hỏi AI…"></textarea><button id="sai-s" aria-label="Gửi">➤</button></div>';
  document.body.appendChild(panel);list=panel.querySelector('#sai-l');inp=panel.querySelector('#sai-i');
  var c=panel.querySelector('#sai-c');(O.chips||[]).forEach(function(q){var b=document.createElement('button');b.textContent=q;b.onclick=function(){send(q)};c.appendChild(b)});if(!(O.chips||[]).length)c.style.display='none';
  panel.querySelector('#sai-x').onclick=close;
@@ -246,15 +257,18 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
           <button class="toolbtn" id="redoBtn" title="Quay lại bước đã trả" aria-label="Làm lại">↷</button>
           <button class="toolbtn" id="pasteBtn">↓ Dán</button>
           <button class="toolbtn" id="copyBtn">❐ Copy</button>
-          <button class="toolbtn" id="tplBtn">≡ Mẫu</button>
+          <button class="toolbtn" id="moreBtn" title="Thêm" aria-label="Thêm" aria-haspopup="true" aria-expanded="false">⋯</button>
+        </div>
+        <div class="moremenu" id="moreMenu" role="menu">
+          <button class="toolbtn" id="tplBtn">≡ Mẫu có sẵn</button>
           <button class="toolbtn" id="clearBtn">✕ Xóa hết</button>
-          <button class="toolbtn" id="swapBtn">⇅ Đổi chỗ</button>
-          <button class="toolbtn" id="dirBtn">◫ Ngang/dọc</button>
+          <button class="toolbtn" id="swapBtn">⇅ Đổi vị trí khung</button>
+          <button class="toolbtn" id="dirBtn">◫ Xếp ngang / dọc</button>
           <button class="toolbtn" id="openFileBtn" style="display:none">Mở tệp</button>
           <button class="toolbtn" id="saveFileBtn" style="display:none">Lưu tệp</button>
-          <button class="toolbtn" id="tabOpenBtn" style="display:none">↗ Tab</button>
-          <button class="toolbtn" id="resetBtn">↺ Mẫu gốc</button>
-          <button class="toolbtn" id="capBtn">(i) Hỗ trợ</button>
+          <button class="toolbtn" id="tabOpenBtn" style="display:none">↗︎ Mở trong tab</button>
+          <button class="toolbtn" id="resetBtn">↺ Khôi phục mẫu</button>
+          <button class="toolbtn" id="capBtn">(i) Mức hỗ trợ</button>
           <button class="toolbtn" id="closeBtn">✕ Đóng</button>
         </div>
         <div class="split" id="split">
@@ -847,7 +861,7 @@ document.querySelector('.tabstrip').appendChild(document.querySelector('.wsbar')
 function applyTheme(t){
   document.documentElement.setAttribute('data-theme', t);
   try{ if(window.Android&&Android.theme) Android.theme(t==='dark'); }catch(e){}
-  {const tb=document.getElementById('themeBtn');tb.textContent = t === 'dark' ? '☀' : '☾';tb.title = t === 'dark' ? 'Chế độ sáng' : 'Chế độ tối';tb.setAttribute('aria-label',tb.title);}
+  {const tb=document.getElementById('themeBtn');tb.textContent = t === 'dark' ? '☼' : '☾';tb.title = t === 'dark' ? 'Chế độ sáng' : 'Chế độ tối';tb.setAttribute('aria-label',tb.title);}
   try{ localStorage.setItem('codequest_theme', t); }catch(e){}
 }
 let savedTheme = null;
@@ -1309,6 +1323,24 @@ if(window.Android){
 }
 
 loadLang();
+</script>
+
+<script>
+(function(){
+  var btn=document.getElementById('moreBtn'),menu=document.getElementById('moreMenu');
+  if(!btn||!menu)return;
+  function close(){menu.classList.remove('open');btn.setAttribute('aria-expanded','false');}
+  function open(){
+    var r=btn.getBoundingClientRect();
+    menu.style.top=(r.bottom+6)+'px';
+    menu.classList.add('open');btn.setAttribute('aria-expanded','true');
+  }
+  btn.addEventListener('click',function(e){e.stopPropagation();menu.classList.contains('open')?close():open();});
+  menu.addEventListener('click',function(e){if(e.target.closest('button'))setTimeout(close,0);});
+  document.addEventListener('click',function(e){if(!menu.contains(e.target))close();});
+  addEventListener('resize',close);
+  document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});
+})();
 </script>
 </body>
 </html>

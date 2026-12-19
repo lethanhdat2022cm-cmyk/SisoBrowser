@@ -176,7 +176,7 @@ class ClickerActivity : AppCompatActivity() {
     private fun nav() {
         val r = LinearLayout(this)
         r.orientation = LinearLayout.HORIZONTAL
-        val items = arrayOf("⌂" to "Trang chủ", "☰" to "Kịch bản", "⚙" to "Cài đặt")
+        val items = arrayOf("⌂" to "Trang chủ", "☰" to "Kịch bản", "⚙︎" to "Cài đặt")
         items.forEachIndexed { i, item ->
             val col = if (page == i) accent else sub
             val v = LinearLayout(this)
@@ -346,12 +346,12 @@ class ClickerActivity : AppCompatActivity() {
         val r1 = LinearLayout(this)
         r1.orientation = LinearLayout.HORIZONTAL
         tile(r1, "✎", "Tùy chỉnh", "Giao diện thanh & điểm") { prevPage = page; page = 3; build(); scroll.scrollTo(0, 0) }
-        tile(r1, "⏱", "Kiểm tra CPS", "Đo tốc độ nhấp của bạn") { cpsTest() }
+        tile(r1, "◷", "Kiểm tra CPS", "Đo tốc độ nhấp của bạn") { cpsTest() }
         add(r1, 4)
         val r2 = LinearLayout(this)
         r2.orientation = LinearLayout.HORIZONTAL
         val at = svc?.scheduledAt ?: 0L
-        tile(r2, "⏰", "Bắt đầu hẹn giờ", if (at > 0) "Lúc ${fmtTime(at)}" else "Chạy vào giờ đã đặt") { scheduleDialog() }
+        tile(r2, "◴", "Bắt đầu hẹn giờ", if (at > 0) "Lúc ${fmtTime(at)}" else "Chạy vào giờ đã đặt") { scheduleDialog() }
         val an = st.str("autoAppName", "")
         tile(r2, "▤", "Khởi động tự động", if (an.isNotBlank()) an else "Mở app rồi tự chạy") { pickApp() }
         add(r2, 8)
@@ -780,7 +780,7 @@ class ClickerActivity : AppCompatActivity() {
             // thanh điều khiển
             val bs = dp(st.int("barSize", 40)).toFloat()
             val dark = st.bool("barDark", false)
-            val glyphs = arrayOf("▶", "▣", "◐", "⚙", "✥", "⌂")
+            val glyphs = arrayOf("▶︎", "▣", "◐", "⚙︎", "✥", "⌂")
             val bw = bs + dp(8)
             val bh = glyphs.size * bs + dp(12)
             val sc = min(1f, (h - dp(20)) / bh)

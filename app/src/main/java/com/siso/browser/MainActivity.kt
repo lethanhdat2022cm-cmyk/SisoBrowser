@@ -58,6 +58,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.webkit.ProfileStore
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
+import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -81,7 +82,6 @@ class MainActivity : AppCompatActivity() {
             0xFF2F6FE0.toInt(), 0xFFD64545.toInt(), 0xFF2A8A57.toInt(), 0xFF6F7F94.toInt())
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
-        const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
         const val SIGNIN_UA = "Mozilla/5.0 (Android 14; Mobile; rv:125.0) Gecko/125.0 Firefox/125.0"
         val ENGINES = listOf(
             "Google" to "https://www.google.com/search?q=",
@@ -316,6 +316,14 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     private var switcherPrivate = false
     private val closedTabs = ArrayDeque<String>()
     @Volatile private var blockedCount = 0
+    private val upgradedHosts = HashSet<String>()
+    private val httpOk = HashSet<String>()
+    private var permCb: ((Boolean) -> Unit)? = null
+    private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        val cb = permCb
+        permCb = null
+        cb?.invoke(res.values.all { it })
+    }
 
     private val chooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         fileCb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data))
@@ -351,6 +359,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         offline = Store(this, "offline")
         readingList = Store(this, "reading")
         buildUi()
+        autoSync(30L * 60 * 1000)
         applyNightFilter()
         applyProxy()
         applyKeepOn(prefs.getBoolean("keepon", false))
@@ -366,7 +375,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         if (Build.VERSION.SDK_INT <= 28) requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
         // Mở lại các tab của phiên trước (nếu có); nếu đang mở app từ một liên kết (VIEW intent)
         // thì vẫn khôi phục các tab cũ ở nền rồi mở thêm tab cho liên kết đó lên trước.
-        val fromIntent = intent?.data?.toString()
+        val fromIntent = intentTarget(intent)
         val restored = restoreSession()
         if (fromIntent != null) newTab(fromIntent, false) else if (!restored) newTab(HOME, false)
         if (savedInstanceState == null) runAction(intent?.getStringExtra(EXTRA_ACTION))
@@ -392,7 +401,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.data?.let { newTab(it.toString(), false) }
+        intentTarget(intent)?.let { newTab(it, false) }
         runAction(intent.getStringExtra(EXTRA_ACTION))
     }
 
@@ -404,6 +413,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     override fun onStop() {
         super.onStop()
         saveSession()
+        autoSync(10L * 60 * 1000)
     }
 
     /** Lưu danh sách tab đang mở (bỏ qua tab ẩn danh) để khôi phục lại lần sau mở app. */
@@ -439,6 +449,116 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         } catch (e: Exception) { false }
     }
 
+    /** Địa chỉ cần mở từ intent: liên kết, chữ bôi đen ("Tìm bằng Siso") hoặc lệnh tìm kiếm web. */
+    private fun intentTarget(i: Intent?): String? {
+        if (i == null) return null
+        val d = i.data
+        if (d != null) return d.toString()
+        val q = when (i.action) {
+            Intent.ACTION_PROCESS_TEXT -> i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+            Intent.ACTION_WEB_SEARCH -> i.getStringExtra(android.app.SearchManager.QUERY)
+            else -> null
+        }?.trim()
+        if (q.isNullOrEmpty()) return null
+        return if (q.startsWith("http://") || q.startsWith("https://")) q
+        else ENGINES[prefs.getInt("engine", 0)].second + Uri.encode(q)
+    }
+
+    /** Phím tắt cho bàn phím rời (máy tính bảng, DeX, Chromebook). */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val e = event
+        if (e != null && settingsView == null && switcher == null && !padOn && !gameMode) {
+            val t = cur
+            if (e.isCtrlPressed) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_T -> { if (e.isShiftPressed) reopenTab() else newTab(HOME, false); return true }
+                    KeyEvent.KEYCODE_N -> { newTab(HOME, e.isShiftPressed); return true }
+                    KeyEvent.KEYCODE_W -> { if (t != null) closeTab(t); return true }
+                    KeyEvent.KEYCODE_L -> { urlBar.requestFocus(); urlBar.selectAll(); return true }
+                    KeyEvent.KEYCODE_R -> { t?.web?.reload(); return true }
+                    KeyEvent.KEYCODE_F -> { findInPage(); return true }
+                    KeyEvent.KEYCODE_D -> { if (t != null) toggleBookmark(t); return true }
+                    KeyEvent.KEYCODE_TAB -> {
+                        if (t != null && tabs.size > 1) {
+                            val step = if (e.isShiftPressed) -1 else 1
+                            switchTo(tabs[(tabs.indexOf(t) + step + tabs.size) % tabs.size])
+                        }
+                        return true
+                    }
+                }
+            }
+            if (keyCode == KeyEvent.KEYCODE_F5) { t?.web?.reload(); return true }
+            if (e.isAltPressed && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) { if (t != null && t.web.canGoBack()) t.web.goBack(); return true }
+            if (e.isAltPressed && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) { if (t != null && t.web.canGoForward()) t.web.goForward(); return true }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    // ---------------------------------------------------------------- quyền của trang web
+
+    private fun needAndroidPerms(perms: List<String>, then: (Boolean) -> Unit) {
+        val missing = perms.filter { ContextCompat.checkSelfPermission(this, it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) { then(true); return }
+        permCb?.invoke(false)
+        permCb = then
+        permLauncher.launch(missing.toTypedArray())
+    }
+
+    private fun sitePermission(t: Tab, req: PermissionRequest) {
+        val host = req.origin?.host ?: ""
+        val res = req.resources.toList()
+        val cam = res.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+        val mic = res.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+        val drm = res.contains(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID)
+        if (!cam && !mic) {
+            if (drm) req.grant(arrayOf(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID)) else req.deny()
+            return
+        }
+        val give = ArrayList<String>()
+        if (cam) give.add(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+        if (mic) give.add(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+        if (drm) give.add(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID)
+        val kind = if (cam && mic) "camic" else if (cam) "cam" else "mic"
+        val what = if (cam && mic) "camera và micro" else if (cam) "camera" else "micro"
+        val need = ArrayList<String>()
+        if (cam) need.add(Manifest.permission.CAMERA)
+        if (mic) need.add(Manifest.permission.RECORD_AUDIO)
+        fun go() { needAndroidPerms(need) { ok -> if (ok) req.grant(give.toTypedArray()) else req.deny() } }
+        val saved = if (t.incognito) null else WebExtras.savedPerm(prefs, host, kind)
+        if (saved == true) go()
+        else if (saved == false) req.deny()
+        else WebExtras.askPermission(this, host, what, !t.incognito) { allow, remember ->
+            if (remember) WebExtras.savePerm(prefs, host, kind, allow)
+            if (allow) go() else req.deny()
+        }
+    }
+
+    private fun siteGeo(t: Tab, origin: String, cb: GeolocationPermissions.Callback) {
+        val host = try { Uri.parse(origin).host ?: origin } catch (e: Exception) { origin }
+        fun go() {
+            needAndroidPerms(listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) {
+                val ok = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                    .any { p -> ContextCompat.checkSelfPermission(this, p) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+                cb.invoke(origin, ok, false)
+            }
+        }
+        val saved = if (t.incognito) null else WebExtras.savedPerm(prefs, host, "geo")
+        if (saved == true) go()
+        else if (saved == false) cb.invoke(origin, false, false)
+        else WebExtras.askPermission(this, host, "vị trí", !t.incognito) { allow, remember ->
+            if (remember) WebExtras.savePerm(prefs, host, "geo", allow)
+            if (allow) go() else cb.invoke(origin, false, false)
+        }
+    }
+
+    private fun closeOtherTabs(keep: Tab) {
+        val n = tabs.count { it !== keep }
+        if (n == 0) { toast("Không có tab nào khác"); return }
+        AlertDialog.Builder(this).setTitle("Đóng $n tab khác?")
+            .setPositiveButton("Đóng") { _, _ -> tabs.filter { it !== keep }.forEach { closeTab(it) } }
+            .setNegativeButton("Hủy", null).show()
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyTheme()
@@ -450,6 +570,15 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     }
 
     override fun onDestroy() {
+        if (isFinishing && prefs.getBoolean("clearonexit", false)) {
+            try {
+                CookieManager.getInstance().removeAllCookies(null)
+                WebStorage.getInstance().deleteAllData()
+                cur?.web?.clearCache(true)
+                history.clear()
+                prefs.edit().remove("session_tabs").apply()
+            } catch (e: Exception) { }
+        }
         tabs.forEach { try { it.web.destroy() } catch (e: Exception) { } }
         tts?.shutdown()
         super.onDestroy()
@@ -1006,9 +1135,13 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 if (u.host == "siso.home" && u.path == "/add") { addDial(); return true }
                 if (u.host == "siso.home" && u.path == "/del") { delDial(u.getQueryParameter("i")?.toIntOrNull() ?: -1); return true }
                 val sc = u.scheme ?: return false
+                if (sc == "http" && r.isForMainFrame && r.method == "GET" && prefs.getBoolean("httpsonly", false) && !httpOk.contains(u.host ?: "")) {
+                    val up = WebExtras.upgradeHttps(u.toString())
+                    if (up != u.toString()) { upgradedHosts.add(u.host ?: ""); v.loadUrl(up); return true }
+                }
                 if ((sc == "http" || sc == "https") && r.isForMainFrame) {
-                    val want = if (u.host == "accounts.google.com") SIGNIN_UA else if (t.desktop) DESKTOP_UA else mobileUa
-                    if (v.settings.userAgentString != want) { v.settings.userAgentString = want; v.loadUrl(u.toString()); return true }
+                    val want = if (u.host == "accounts.google.com") SIGNIN_UA else if (t.desktop) desktopUa() else mobileUa
+                    if (v.settings.userAgentString != want) { v.settings.userAgentString = want; applyUaMeta(v, want == desktopUa()); v.loadUrl(u.toString()); return true }
                 }
                 if ((sc == "http" || sc == "https") && r.isForMainFrame && r.method == "GET" && prefs.getBoolean("trackblock", true)) {
                     val clean = TrackerBlock.clean(u.toString())
@@ -1084,6 +1217,9 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 if (prefs.getBoolean("adblock", true)) v.evaluateJavascript(AdBlock.CSS_JS, null)
                 Uri.parse(url).host?.let { h -> adRulesJs(h)?.let { js -> v.evaluateJavascript(js, null) } }
                 v.evaluateJavascript(PIP_JS, null)
+                if (url.startsWith("http") && !url.startsWith(HOME)) {
+                    Uri.parse(url).host?.let { h -> WebExtras.scriptsFor(prefs, h)?.let { js -> v.evaluateJavascript(js, null) } }
+                }
                 if (!t.incognito && url.startsWith("http") && !url.startsWith(HOME)) history.add(Store.Item(t.title, url))
                 if (t === cur && prefs.getBoolean("autotr", false) && url.startsWith("http") &&
                     !(Uri.parse(url).host ?: "").endsWith(".translate.goog") && t.lastAutoTr != url
@@ -1098,8 +1234,26 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 }
             }
 
+            override fun onReceivedHttpAuthRequest(v: WebView, h: HttpAuthHandler, host: String?, realm: String?) {
+                WebExtras.httpAuth(this@MainActivity, h, host, realm)
+            }
+
+            override fun onReceivedSslError(v: WebView, h: SslErrorHandler, e: android.net.http.SslError) {
+                WebExtras.sslError(this@MainActivity, h, e)
+            }
+
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
                 if (r.isForMainFrame) {
+                    val eh = r.url.host ?: ""
+                    if (r.url.scheme == "https" && upgradedHosts.contains(eh) &&
+                        (e.errorCode == WebViewClient.ERROR_CONNECT || e.errorCode == WebViewClient.ERROR_TIMEOUT)
+                    ) {
+                        upgradedHosts.remove(eh)
+                        httpOk.add(eh)
+                        toast("Trang không hỗ trợ HTTPS, mở bằng HTTP")
+                        v.loadUrl(r.url.buildUpon().scheme("http").build().toString())
+                        return
+                    }
                     if (t === cur) { progress.finish(); hideLoader() }
                     val html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
                         "<body style='font-family:sans-serif;padding:32px;text-align:center'><h2>Không mở được trang</h2>" +
@@ -1118,6 +1272,20 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             }
 
             override fun onReceivedTitle(v: WebView, title: String?) { if (title != null) t.title = title }
+
+            override fun onJsAlert(v: WebView, u: String?, m: String?, r: JsResult): Boolean {
+                WebExtras.jsAlert(this@MainActivity, u, m, r); return true
+            }
+            override fun onJsConfirm(v: WebView, u: String?, m: String?, r: JsResult): Boolean {
+                WebExtras.jsConfirm(this@MainActivity, u, m, r); return true
+            }
+            override fun onJsPrompt(v: WebView, u: String?, m: String?, d: String?, r: JsPromptResult): Boolean {
+                WebExtras.jsPrompt(this@MainActivity, u, m, d, r); return true
+            }
+            override fun onPermissionRequest(req: PermissionRequest) { runOnUiThread { sitePermission(t, req) } }
+            override fun onGeolocationPermissionsShowPrompt(origin: String, cb: GeolocationPermissions.Callback) {
+                runOnUiThread { siteGeo(t, origin, cb) }
+            }
             override fun onShowCustomView(view: View, cb: CustomViewCallback) { showCustom(view, cb) }
             override fun onHideCustomView() { hideCustom() }
 
@@ -1603,7 +1771,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 b.setOnClickListener { run() }
                 row.addView(b, LinearLayout.LayoutParams(dp(40), dp(40)))
             }
-            act("↗", 19f) { closePanel(); shareText(t.url) }
+            act("↗︎", 19f) { closePanel(); shareText(t.url) }
             act("❐", 18f) { copy(t.url); toast("Đã sao chép liên kết"); closePanel() }
             act("✎", 18f) {
                 hideSuggest()
@@ -1725,7 +1893,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             }
             row.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
             val fillBtn = TextView(this)
-            fillBtn.text = "↖"
+            fillBtn.text = "↖︎"
             fillBtn.textSize = 18f
             fillBtn.gravity = Gravity.CENTER
             fillBtn.setTextColor(sub)
@@ -1759,9 +1927,38 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     }
 
     /** Google chặn đăng nhập trong WebView ("Trình duyệt này có thể không an toàn"), nên trang đăng nhập dùng UA kiểu Firefox. */
+    /** UA máy tính dùng đúng số phiên bản Chrome của WebView thật (YouTube lỗi phát video nếu UA và client hints lệch nhau). */
+    private fun chromeVersion() = Regex("Chrome/([\\d.]+)").find(mobileUa)?.groupValues?.get(1) ?: "124.0.0.0"
+
+    private fun desktopUa() =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion()} Safari/537.36"
+
+    /** Đồng bộ client hints (Sec-CH-UA, navigator.userAgentData) với UA đang dùng: bản máy tính = Linux, không phải mobile. */
+    private fun applyUaMeta(w: WebView, desktop: Boolean) {
+        try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
+            val b = UserAgentMetadata.Builder()
+            if (desktop) {
+                val full = chromeVersion()
+                val major = full.substringBefore('.')
+                b.setBrandVersionList(listOf(
+                    UserAgentMetadata.BrandVersion.Builder().setBrand("Chromium").setMajorVersion(major).setFullVersion(full).build(),
+                    UserAgentMetadata.BrandVersion.Builder().setBrand("Google Chrome").setMajorVersion(major).setFullVersion(full).build(),
+                    UserAgentMetadata.BrandVersion.Builder().setBrand("Not_A Brand").setMajorVersion("24").setFullVersion("24.0.0.0").build()
+                ))
+                b.setPlatform("Linux").setMobile(false).setModel("").setPlatformVersion("6.5.0")
+                b.setArchitecture("x86").setBitness(64).setFullVersion(full)
+            }
+            WebSettingsCompat.setUserAgentMetadata(w.settings, b.build())
+        } catch (e: Throwable) { }
+    }
+
     private fun applyUa(t: Tab, host: String?) {
-        val want = if (host == "accounts.google.com") SIGNIN_UA else if (t.desktop) DESKTOP_UA else mobileUa
-        if (t.web.settings.userAgentString != want) t.web.settings.userAgentString = want
+        val want = if (host == "accounts.google.com") SIGNIN_UA else if (t.desktop) desktopUa() else mobileUa
+        if (t.web.settings.userAgentString != want) {
+            t.web.settings.userAgentString = want
+            applyUaMeta(t.web, want == desktopUa())
+        }
     }
 
     private fun loadInput(raw: String) {
@@ -1774,8 +1971,14 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             else -> ENGINES[prefs.getInt("engine", 0)].second + Uri.encode(s)
         }
         armLoader()
-        applyUa(t, Uri.parse(url).host)
-        t.web.loadUrl(url)
+        val host = Uri.parse(url).host ?: ""
+        applyUa(t, host)
+        var go = url
+        if (prefs.getBoolean("httpsonly", false) && !httpOk.contains(host)) {
+            go = WebExtras.upgradeHttps(url)
+            if (go != url) upgradedHosts.add(host)
+        }
+        t.web.loadUrl(go)
     }
 
     // ---------------------------------------------------------------- trình code tích hợp (✐)
@@ -1907,7 +2110,13 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 .setPositiveButton("Tải") { _, _ ->
                     urls.forEachIndexed { i, u ->
                         if (checked[i]) {
-                            if (hls(u)) { copy(u); toast("Luồng HLS không tải trực tiếp được, đã chép liên kết") } else download(u)
+                            if (hls(u)) { copy(u); toast("Luồng HLS không tải trực tiếp được, đã chép liên kết") }
+                            else if (found[u] == "v") {
+                                // gợi ý loại tệp theo đuôi, mặc định mp4 để không ra đuôi .bin
+                                val pe = (Uri.parse(u).lastPathSegment ?: "").substringAfterLast('.', "").lowercase()
+                                val hint = MimeTypeMap.getSingleton().getMimeTypeFromExtension(pe)?.takeIf { it.startsWith("video/") || it.startsWith("audio/") } ?: "video/mp4"
+                                download(u, null, hint)
+                            } else download(u)
                         }
                     }
                 }
@@ -2382,7 +2591,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         // ---- 3) hàng danh sách có mô tả
         body.addView(View(this), LinearLayout.LayoutParams(MATCH, dp(10)))
         listRow(body, "✎", "Hình thức", "Chủ đề, hình nền, cỡ chữ") { showAppearance() }
-        listRow(body, "⟳", "Đồng bộ và sao lưu", "Sao lưu / khôi phục dấu trang, lịch sử") { showBackup() }
+        listRow(body, "⟳", "Đồng bộ và sao lưu", if (CloudSync.configured(prefs)) "Đám mây WebDAV đang bật · sao lưu tệp" else "Đồng bộ đám mây (WebDAV), sao lưu ra tệp") { showBackup() }
         listRow(body, "⚿", "Mật khẩu", "Mở trình quản lý mật khẩu của Google") { newTab("https://passwords.google.com", false) }
         listRow(body, "▤", "Thẻ", "Phương thức thanh toán đã lưu (Google Pay)") { newTab("https://pay.google.com/gp/w/home/paymentmethods", false) }
         listRow(body, "⌖", "Địa chỉ", "Thông tin cá nhân và địa chỉ (Tài khoản Google)") { newTab("https://myaccount.google.com/personal-info", false) }
@@ -2395,7 +2604,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("＋", "Tab mới", false) { newTab(HOME, false) },
             MenuTile("◐", "Tab ẩn danh", false) { newTab(HOME, true) },
             MenuTile(if (marked) "★" else "☆", if (marked) "Bỏ dấu trang" else "Thêm dấu trang", marked) { toggleBookmark(t) },
-            MenuTile("↗", "Chia sẻ", false) {
+            MenuTile("↗︎", "Chia sẻ", false) {
                 val i = Intent(Intent.ACTION_SEND)
                 i.type = "text/plain"
                 i.putExtra(Intent.EXTRA_TEXT, t.url)
@@ -2420,10 +2629,24 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("↓", "Tải video", false) { showMedia() },
             MenuTile("▷", "Video nổi", false) { floatVideo() },
             MenuTile("⊠", "Ẩn QC tay", false) { startAdPicker() },
-            MenuTile("↩", "Mở lại tab", false) { reopenTab() },
+            MenuTile("↩︎", "Mở lại tab", false) { reopenTab() },
             MenuTile("▭", "Bản PC", t.desktop) { toggleDesktop(t) },
             MenuTile("▣", "Game", gameMode) { toggleGameMode() },
             MenuTile("▦", "Phím ảo", padOn, true) { togglePad() }
+        ), 4)
+
+        val httpsOn = prefs.getBoolean("httpsonly", false)
+        label(body, "Tiện ích")
+        circles(body, listOf(
+            MenuTile("i", "Thông tin trang", false) {
+                WebExtras.pageInfo(this, t.web, t.url, t.title, blockedCount, t.desktop, ::toast, ::copy)
+            },
+            MenuTile("◫", "Chụp màn hình", false) { toast(WebExtras.screenshot(this, t.web)) },
+            MenuTile("⧉", "Nhân đôi tab", false) { newTab(t.url, t.incognito) },
+            MenuTile("✕", "Đóng tab khác", false) { closeOtherTabs(t) },
+            MenuTile("JS", "Userscript", false) { WebExtras.scriptsDialog(this, prefs, try { Uri.parse(t.url).host } catch (e: Exception) { null }, ::toast) },
+            MenuTile("SSL", "Chỉ HTTPS", httpsOn, true, bt(httpsOn)) { toggle("httpsonly", false) },
+            MenuTile("⚑", "Quyền trang web", false) { WebExtras.permissionsDialog(this, prefs, ::toast) }
         ), 4)
 
         label(body, "Ứng dụng SISO")
@@ -2603,11 +2826,69 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     // ---------------------------------------------------------------- sao lưu / khôi phục
 
     private fun showBackup() {
+        val last = prefs.getLong("sync_last", 0)
+        val st = if (!CloudSync.configured(prefs)) "Chưa bật"
+            else if (last == 0L) "Đã cấu hình, chưa đồng bộ"
+            else "Lần cuối: " + android.text.format.DateFormat.format("dd/MM HH:mm", last)
         AlertDialog.Builder(this).setTitle("Đồng bộ và sao lưu")
-            .setMessage("Siso Browser chưa có tài khoản đồng bộ đám mây. Bạn có thể sao lưu dấu trang, lịch sử và lối tắt ra một tệp, rồi khôi phục trên máy khác.")
-            .setPositiveButton("Sao lưu") { _, _ -> exportBackup() }
-            .setNegativeButton("Khôi phục") { _, _ -> pickBackup.launch("*/*") }
-            .setNeutralButton("Đóng", null).show()
+            .setItems(arrayOf("Đồng bộ đám mây (WebDAV) — $st", "Đồng bộ ngay", "Sao lưu ra tệp", "Khôi phục từ tệp")) { _, i ->
+                when (i) {
+                    0 -> cloudConfig()
+                    1 -> cloudSync(true)
+                    2 -> exportBackup()
+                    else -> pickBackup.launch("*/*")
+                }
+            }
+            .setNegativeButton("Đóng", null).show()
+    }
+
+    private fun cloudConfig() {
+        CloudSync.configDialog(this, prefs, { cloudSync(true) }, ::toast)
+    }
+
+    private fun buildSyncJson(): JSONObject {
+        val o = JSONObject()
+        o.put("bookmarks", storeJson(bookmarks))
+        o.put("history", storeJson(history))
+        o.put("reading", storeJson(readingList))
+        o.put("dials", prefs.getString("dials", DEFAULT_DIALS))
+        return o
+    }
+
+    private fun applySyncJson(o: JSONObject) {
+        fun items(a: JSONArray?): List<Store.Item> {
+            val out = mutableListOf<Store.Item>()
+            if (a != null) for (i in 0 until a.length()) {
+                val x = a.optJSONObject(i) ?: continue
+                out.add(Store.Item(x.optString("t"), x.optString("u")))
+            }
+            return out
+        }
+        bookmarks.set(items(o.optJSONArray("bookmarks")))
+        history.set(items(o.optJSONArray("history")))
+        readingList.set(items(o.optJSONArray("reading")))
+        val d = o.optString("dials", "")
+        if (d.isNotBlank()) prefs.edit().putString("dials", d).apply()
+        tabs.filter { it.url.startsWith(HOME) }.forEach { loadHome(it) }
+    }
+
+    private fun cloudSync(manual: Boolean) {
+        if (!CloudSync.configured(prefs)) { if (manual) cloudConfig(); return }
+        if (manual) toast("Đang đồng bộ…")
+        CloudSync.sync(prefs, buildSyncJson(), downloadProxy()) { ok, msg, merged ->
+            if (isFinishing || isDestroyed) return@sync
+            if (ok && merged != null) {
+                applySyncJson(merged)
+                prefs.edit().putLong("sync_last", System.currentTimeMillis()).apply()
+            }
+            if (manual || !ok) toast(msg)
+        }
+    }
+
+    private fun autoSync(minGapMs: Long) {
+        if (!prefs.getBoolean("sync_auto", true) || !CloudSync.configured(prefs)) return
+        if (System.currentTimeMillis() - prefs.getLong("sync_last", 0) < minGapMs) return
+        cloudSync(false)
     }
 
     private fun storeJson(s: Store): JSONArray {
@@ -3124,6 +3405,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         section("Chung")
         row("SISO Store", "Mở kho ứng dụng của Siso", null) { dismissSettings(); newTab(STORE_URL, false) }
         row("Công cụ tìm kiếm", null, value(ENGINES[prefs.getInt("engine", 0)].first)) { pickEngine() }
+        row("Đồng bộ đám mây", "Dấu trang, lịch sử, danh sách đọc, lối tắt qua WebDAV", value(if (CloudSync.configured(prefs)) "Bật" else "Tắt")) { cloudConfig() }
         switchRow("Gợi ý khi tìm kiếm", "Gửi chữ đang gõ tới công cụ tìm kiếm để lấy gợi ý. Tab ẩn danh không gửi", "suggest", true) { hideSuggest() }
         row("Trợ lý AI (Claude)", if (Ai.hasKey(this@MainActivity)) "Đã có khóa API · bấm để đổi" else "Chưa nhập khóa API", null) { Ai.keyDialog(this@MainActivity) }
         row("Đặt làm trình duyệt mặc định", "Mở liên kết từ ứng dụng khác bằng Siso Browser", null) {
@@ -3143,6 +3425,9 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             tabs.forEach { CookieManager.getInstance().setAcceptThirdPartyCookies(it.web, allow) }
             cur?.web?.reload()
         }
+        switchRow("Chỉ dùng HTTPS", "Tự nâng liên kết http:// lên https://. Trang không hỗ trợ sẽ được mở bằng HTTP", "httpsonly", false) { }
+        switchRow("Xóa dữ liệu khi thoát", "Xóa cookie, bộ nhớ đệm và lịch sử khi đóng hẳn ứng dụng", "clearonexit", false) { }
+        row("Quyền của trang web", "Camera, micro, vị trí đã nhớ", null) { WebExtras.permissionsDialog(this@MainActivity, prefs, ::toast) }
         row("Quảng cáo đã ẩn thủ công", "Chạm để xoá toàn bộ", value("${adRuleCount()}")) {
             AlertDialog.Builder(this).setTitle("Xoá các mục đã ẩn?")
                 .setPositiveButton("Xoá") { _, _ -> prefs.edit().remove("adrules").apply(); refreshSettings() }
@@ -3159,6 +3444,9 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         }
         section("Nâng cao")
         switchRow("Giữ màn hình luôn sáng", null, "keepon", false) { v -> applyKeepOn(v) }
+        row("Userscript", "JavaScript tự chạy theo từng trang web", null) {
+            WebExtras.scriptsDialog(this@MainActivity, prefs, try { Uri.parse(cur?.url ?: "").host } catch (e: Exception) { null }, ::toast)
+        }
         row("Chế độ game", "Toàn màn hình và khóa xoay", null) { dismissSettings(); toggleGameMode() }
         section("Giới thiệu")
         row("Siso Browser", "Phiên bản $version", null) { }
@@ -3174,7 +3462,8 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     private fun toggleDesktop(t: Tab) {
         t.desktop = !t.desktop
         val s = t.web.settings
-        s.userAgentString = if (t.desktop) DESKTOP_UA else mobileUa
+        s.userAgentString = if (t.desktop) desktopUa() else mobileUa
+        applyUaMeta(t.web, t.desktop)
         s.useWideViewPort = true
         s.loadWithOverviewMode = true
         t.web.reload()
@@ -3236,12 +3525,31 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         val et = EditText(this)
         et.setSingleLine(true)
         et.hint = "Từ cần tìm"
+        et.imeOptions = EditorInfo.IME_ACTION_SEARCH
         val box = FrameLayout(this)
         box.setPadding(dp(20), dp(8), dp(20), 0)
         box.addView(et)
-        AlertDialog.Builder(this).setTitle("Tìm trong trang").setView(box)
-            .setPositiveButton("Tìm") { _, _ -> t.web.findAllAsync(et.text.toString()) }
-            .setNegativeButton("Xóa đánh dấu") { _, _ -> t.web.clearMatches() }.show()
+        val dlg = AlertDialog.Builder(this).setTitle("Tìm trong trang").setView(box)
+            .setPositiveButton("Tiếp ▼", null)
+            .setNeutralButton("▲ Trước", null)
+            .setNegativeButton("Đóng") { _, _ -> t.web.clearMatches() }
+            .create()
+        t.web.setFindListener { active, total, _ ->
+            dlg.setTitle(if (total == 0) "Không thấy kết quả" else "Tìm trong trang (${active + 1}/$total)")
+        }
+        dlg.setOnDismissListener { t.web.setFindListener(null); t.web.clearMatches() }
+        dlg.show()
+        var last = ""
+        fun step(forward: Boolean) {
+            val q = et.text.toString()
+            if (q.isEmpty()) return
+            if (q != last) { last = q; t.web.findAllAsync(q) } else t.web.findNext(forward)
+        }
+        dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener { step(true) }
+        dlg.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener { step(false) }
+        et.setOnEditorActionListener { _, _, _ -> step(true); true }
+        et.requestFocus()
+        dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
     }
 
     private fun toggleBookmark(t: Tab) {

@@ -97,6 +97,24 @@ giữ màn hình sáng, chế độ game (toàn màn hình + khóa xoay), ẩn b
 - Cài đặt → **Hiện thời gian tải trang**: sau mỗi trang báo "Hiện hình" (lúc thấy nội dung đầu tiên) và "Tải xong".
 - Tra DNS trước khi bấm Enter (lúc đang gõ địa chỉ); màn chờ logo tự ẩn sau tối đa 5 giây (trước là 10 giây).
 
+## v1.11.0 — Hoàn thiện trình duyệt + nhiều tính năng mới
+- **Đồng bộ đám mây (WebDAV)**: Menu → Đồng bộ và sao lưu, hoặc Cài đặt → Đồng bộ đám mây. Đồng bộ dấu trang, lịch sử, danh sách đọc và lối tắt trang chủ qua Nextcloud, Synology, Koofr… hoặc PC/VPS chạy `rclone serve webdav`. Dữ liệu được gộp, không ghi đè; tự đồng bộ khi mở và rời app. Xoá mục ở máy này chưa lan sang máy khác.
+- **Sửa YouTube báo "Đã xảy ra lỗi" ở chế độ máy tính**: UA máy tính dùng đúng số phiên bản Chrome của WebView và đồng bộ client hints (Linux, không mobile).
+- **Sửa tải video ra `.bin`**: tự đoán đuôi theo loại tệp thật, tham số `mime=` trong liên kết hoặc đuôi đường dẫn; video không rõ loại sẽ lưu `.mp4`.
+- **Hộp thoại JavaScript**: `alert` / `confirm` / `prompt` của trang giờ hiện thật (trước đây bị nuốt mất, làm một số trang web không chạy đúng).
+- **Quyền của trang web**: trang xin dùng camera / micro / vị trí sẽ hỏi trước (họp video, ghi âm, bản đồ chạy được). Tick \"Nhớ lựa chọn\" để lần sau khỏi hỏi; xem và xoá ở Cài đặt → Quyền của trang web. Tab ẩn danh không bao giờ lưu lựa chọn.
+- **Đăng nhập HTTP** (hộp tên/mật khẩu cho trang có xác thực cơ bản) và **cảnh báo chứng chỉ SSL** (mặc định quay lại cho an toàn, vẫn có thể tiếp tục).
+- **Chỉ dùng HTTPS** (Cài đặt hoặc Menu → Tiện ích): tự nâng `http://` lên `https://`; trang không hỗ trợ thì tự mở bằng HTTP.
+- **Xóa dữ liệu khi thoát**: xoá cookie, bộ nhớ đệm, lịch sử và phiên tab khi đóng hẳn app.
+- **Userscript**: JavaScript tự chạy sau khi trang tải xong, lọc theo tên miền (`*` = mọi trang), bật/tắt/sửa/xoá. Menu → Tiện ích → Userscript.
+- **Thông tin trang**: địa chỉ, mã hoá HTTPS, chứng chỉ (cấp cho/bởi/hạn), số cookie, nút xoá dữ liệu riêng của trang đó.
+- **Chụp màn hình** trang đang xem (lưu vào Ảnh/SisoBrowser), **Nhân đôi tab**, **Đóng tab khác**.
+- **Tìm trong trang** mới: đếm kết quả (vd 2/9), nút Trước / Tiếp, Enter để tìm.
+- **Phím tắt bàn phím rời**: Ctrl+T tab mới, Ctrl+Shift+T mở lại tab, Ctrl+Shift+N tab ẩn danh, Ctrl+W đóng tab, Ctrl+L thanh địa chỉ, Ctrl+R / F5 tải lại, Ctrl+F tìm, Ctrl+D dấu trang, Ctrl+Tab chuyển tab, Alt+← / → lùi / tiến.
+- **Tìm bằng Siso**: bôi đen chữ ở app khác → \"Siso Browser\" để tìm ngay; nhận cả lệnh tìm kiếm web của hệ thống.
+- **Lối tắt khi nhấn giữ biểu tượng app**: Tab mới, Tab ẩn danh, Dấu trang.
+- Mã mới nằm trong `WebExtras.kt`; quyền mới trong manifest: CAMERA, RECORD_AUDIO, MODIFY_AUDIO_SETTINGS, ACCESS_*_LOCATION (đều chỉ dùng sau khi người dùng đồng ý).
+
 ## v1.10.13 — Menu kiểu cũ, tắt nút AI nổi, sửa kích hoạt launcher
 - **Menu ⋮** trở lại kiểu cũ: thẻ hồ sơ có nút "Sao lưu dữ liệu" / "Đăng nhập Google", 6 nút tròn Bật/Tắt (VPN, Tiết kiệm, Chặn QC, Theo dõi, Chế độ tối, Tự chuyển), lối tắt rộng 2 cột, hàng danh sách có mô tả, rồi mục Công cụ. Nhãn nhóm có màu nhấn. Không còn nút "Xem thêm" (mọi thứ nằm trong một lần cuộn).
 - **SISO OS**: tắt nút trợ lý AI nổi (✦). Vẫn gọi được AI từ ô tìm kiếm của SISO OS.

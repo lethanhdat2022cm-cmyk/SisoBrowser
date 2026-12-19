@@ -166,6 +166,7 @@ class OsActivity : AppCompatActivity() {
         })
 
         if (prefs.getBoolean("syswp", false)) applySysWallpaper(true)
+        if (pe) prewarmIcons()
         web.loadUrl("file:///android_asset/siso-os.html")
     }
 
@@ -322,6 +323,37 @@ class OsActivity : AppCompatActivity() {
         }, 10000)
     }
 
+    /** Icon ứng dụng: nhớ trong RAM, rồi trên đĩa (theo thời điểm cập nhật app) để lần mở sau không phải vẽ lại. */
+    private val iconDir by lazy { java.io.File(cacheDir, "siso_icons").apply { mkdirs() } }
+
+    private fun cachedIcon(key: String, apk: String?, make: () -> String): String =
+        iconCache.getOrPut(key) {
+            val stamp = try { if (apk != null) java.io.File(apk).lastModified() else 0L } catch (e: Exception) { 0L }
+            val f = java.io.File(iconDir, "${key.hashCode()}_$stamp.txt")
+            try { if (f.exists()) return@getOrPut f.readText() } catch (e: Exception) { }
+            val v = try { make() } catch (e: Exception) { "" }
+            if (v.isNotEmpty()) try {
+                iconDir.listFiles { x -> x.name.startsWith("${key.hashCode()}_") }?.forEach { it.delete() }
+                f.writeText(v)
+            } catch (e: Exception) { }
+            v
+        }
+
+    /** Làm nóng bộ nhớ icon ở luồng nền ngay khi mở app, để lúc giao diện hỏi danh sách thì đã có sẵn. */
+    private fun prewarmIcons() {
+        Thread {
+            try {
+                for (user in um.userProfiles) {
+                    val serial = um.getSerialNumberForUser(user)
+                    for (a in la.getActivityList(null, user)) {
+                        val key = "${a.componentName.packageName}/${a.componentName.className}|$serial"
+                        cachedIcon(key, a.applicationInfo?.sourceDir) { toBase64Icon(a.getBadgedIcon(0)) }
+                    }
+                }
+            } catch (e: Throwable) { }
+        }.apply { priority = Thread.MIN_PRIORITY; start() }
+    }
+
     private fun toBase64Icon(d: android.graphics.drawable.Drawable): String {
         val s = 96
         val bm = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
@@ -406,9 +438,7 @@ class OsActivity : AppCompatActivity() {
                         val pkg = a.componentName.packageName
                         val cls = a.componentName.className
                         val key = "$pkg/$cls|$serial"
-                        val icon = iconCache.getOrPut("$pkg/$cls|$serial") {
-                            try { toBase64Icon(a.getBadgedIcon(0)) } catch (e: Exception) { "" }
-                        }
+                        val icon = cachedIcon(key, a.applicationInfo?.sourceDir) { toBase64Icon(a.getBadgedIcon(0)) }
                         val label = a.label.toString()
                         rows.add(label.lowercase() to JSONObject()
                             .put("k", key).put("p", pkg).put("c", cls).put("u", serial)

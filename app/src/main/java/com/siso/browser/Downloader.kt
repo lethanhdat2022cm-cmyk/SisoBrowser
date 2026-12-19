@@ -44,10 +44,47 @@ class Downloader(private val ctx: Context, private val toast: (String) -> Unit) 
         return if (s.isEmpty()) "tep_tai_ve" else s.take(120)
     }
 
+    private fun isGeneric(m: String?): Boolean {
+        val x = m?.substringBefore(';')?.trim()?.lowercase() ?: return true
+        return x.isEmpty() || x == "application/octet-stream" || x == "binary/octet-stream" ||
+            x == "application/force-download" || x == "application/x-download" || x == "application/download"
+    }
+
+    private fun extOf(n: String) = if (n.contains('.')) n.substringAfterLast('.').lowercase() else ""
+
+    /**
+     * Sửa tên và loại tệp khi máy chủ trả loại chung chung (octet-stream) làm tệp ra đuôi .bin.
+     * Thứ tự suy đoán: loại tệp thật -> tham số ?mime= trong liên kết (googlevideo...) -> đuôi trong đường dẫn.
+     * Trả về (tên mới, mime mới hoặc null nếu không đổi).
+     */
+    private fun betterName(name: String, mime: String?, url: String): Pair<String, String?> {
+        val mt = MimeTypeMap.getSingleton()
+        val m = mime?.substringBefore(';')?.trim()?.lowercase()
+        val ext = extOf(name)
+        if (ext.isNotEmpty() && ext != "bin" && ext.length <= 5) {
+            val g = mt.getMimeTypeFromExtension(ext)
+            return name to (if (isGeneric(m) && g != null) g else null)
+        }
+        var mm: String? = if (isGeneric(m)) null else m
+        if (mm == null) {
+            val q = try { Uri.parse(url).getQueryParameter("mime") } catch (e: Exception) { null }
+            if (q != null && q.contains('/') && !isGeneric(q)) mm = q.lowercase()
+        }
+        if (mm == null) {
+            val pe = extOf(try { Uri.parse(url).lastPathSegment ?: "" } catch (e: Exception) { "" })
+            if (pe.isNotEmpty() && pe != "bin") mm = mt.getMimeTypeFromExtension(pe)
+        }
+        val e2 = if (mm != null) mt.getExtensionFromMimeType(mm) else null
+        if (e2 == null) return name to null
+        val base = if (ext == "bin") name.substringBeforeLast('.') else name
+        return "$base.$e2" to mm
+    }
+
     fun start(url: String, cd: String?, mime: String?, ua: String, cookie: String?, referer: String?, proxy: java.net.Proxy?) {
         val id = nid++
-        val name0 = safe(URLUtil.guessFileName(url, cd, mime))
-        val it = Item(name0, "Đang tải…", null, mime ?: "application/octet-stream")
+        val fixed0 = betterName(safe(URLUtil.guessFileName(url, cd, mime)), mime, url)
+        val name0 = safe(fixed0.first)
+        val it = Item(name0, "Đang tải…", null, fixed0.second ?: mime ?: "application/octet-stream")
         ui.post { items.add(0, it); toast("Đang tải: $name0") }
         pool.execute {
             try {
@@ -70,8 +107,9 @@ class Downloader(private val ctx: Context, private val toast: (String) -> Unit) 
     /** Dữ liệu blob do JS đọc rồi gửi sang dạng base64 */
     fun saveBase64(name: String?, mime: String?, b64: String) {
         val id = nid++
-        val n = safe(name?.takeIf { it.isNotBlank() } ?: URLUtil.guessFileName("", null, mime))
-        val it = Item(n, "Đang lưu…", null, mime ?: "application/octet-stream")
+        val fixedB = betterName(safe(name?.takeIf { it.isNotBlank() } ?: URLUtil.guessFileName("", null, mime)), mime, "")
+        val n = safe(fixedB.first)
+        val it = Item(n, "Đang lưu…", null, fixedB.second ?: mime ?: "application/octet-stream")
         ui.post { items.add(0, it) }
         pool.execute {
             try { saveBytes(it, Base64.decode(b64, Base64.DEFAULT), it.mime); } catch (e: Exception) {
@@ -104,13 +142,17 @@ class Downloader(private val ctx: Context, private val toast: (String) -> Unit) 
         }
         val c = conn ?: throw RuntimeException("không kết nối được")
         val total = c.contentLengthLong
-        val m = c.contentType?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() } ?: it.mime
+        val cm = c.contentType?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() }
+        var m = if (cm != null && !isGeneric(cm)) cm else it.mime
         // Nếu tên chưa có đuôi thì thêm đuôi theo loại tệp
         c.getHeaderField("Content-Disposition")?.let { d ->
             val g = URLUtil.guessFileName(url, d, m)
             val n = safe(g)
             if (n.contains('.')) it.name = n
         }
+        val fixed = betterName(it.name, m, url)
+        it.name = safe(fixed.first)
+        if (fixed.second != null) m = fixed.second!!
         val out = openOut(it, m)
         var done = 0L
         var last = 0L
