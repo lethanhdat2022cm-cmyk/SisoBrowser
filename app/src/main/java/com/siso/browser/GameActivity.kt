@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -33,11 +34,21 @@ class GameActivity : AppCompatActivity() {
     private lateinit var scroll: ScrollView
     private lateinit var body: LinearLayout
 
-    private val dk by lazy { SisoTheme.dark(this) }
-    private val accent by lazy { SisoTheme.accent(this) }
-    private val bg by lazy { SisoTheme.bg(dk) }
-    private val card by lazy { if (dk) 0xFF1D2130.toInt() else 0xFFFFFFFF.toInt() }
-    private val sel by lazy { ColorUtils.blendARGB(card, accent, if (dk) 0.30f else 0.16f) }
+    // Giao diện chế độ game: luôn nền tối, màu nhấn neon (màu nhấn xám của trình duyệt thì dùng xanh ngọc)
+    private val dk = true
+    private val accent by lazy {
+        val a = SisoTheme.accent(this)
+        val hsl = FloatArray(3)
+        ColorUtils.colorToHSL(a, hsl)
+        when {
+            hsl[1] < 0.25f -> 0xFF19F0B4.toInt()
+            hsl[2] < 0.5f -> { hsl[2] = 0.55f; ColorUtils.HSLToColor(hsl) }
+            else -> a
+        }
+    }
+    private val bg = 0xFF080B14.toInt()
+    private val card = 0xFF121828.toInt()
+    private val sel by lazy { ColorUtils.blendARGB(card, accent, 0.26f) }
     private val fg by lazy { if (dk) 0xFFE8ECF5.toInt() else 0xFF1B2030.toInt() }
     private val sub by lazy { if (dk) 0xFF9099B0.toInt() else 0xFF5C6378.toInt() }
     private val ink by lazy { if (ColorUtils.calculateLuminance(accent) > 0.5) 0xFF0F1117.toInt() else Color.WHITE }
@@ -47,6 +58,7 @@ class GameActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SisoTheme.applyBars(this, dk)
+        window.statusBarColor = bg
         val outer = LinearLayout(this)
         outer.orientation = LinearLayout.VERTICAL
         outer.setBackgroundColor(bg)
@@ -74,12 +86,13 @@ class GameActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- tiện ích giao diện
 
-    private fun bgOf(color: Int, radius: Int = 14, stroke: Int = 0): GradientDrawable {
-        val g = GradientDrawable()
-        g.cornerRadius = dp(radius).toFloat()
-        g.setColor(color)
-        if (stroke != 0) g.setStroke(dp(2), stroke)
-        return g
+    private fun bgOf(color: Int, radius: Int = 14, stroke: Int = 0): Drawable {
+        val cut = dp(maxOf(6, radius * 6 / 10)).toFloat()
+        return when {
+            stroke != 0 -> ChamferDrawable(color, stroke, dp(2).toFloat(), cut)
+            color == accent -> ChamferDrawable(color, ColorUtils.blendARGB(accent, Color.WHITE, 0.45f), dp(1).toFloat(), cut)
+            else -> ChamferDrawable(color, ColorUtils.setAlphaComponent(accent, 90), dp(1).toFloat(), cut)
+        }
     }
 
     private fun text(t: String, size: Float, color: Int, bold: Boolean = false): TextView {
@@ -97,13 +110,25 @@ class GameActivity : AppCompatActivity() {
         parent.addView(v, lp)
     }
 
-    private fun section(t: String) = put(body, text(t, 15f, accent, true), 22)
+    private fun section(t: String) {
+        val r = LinearLayout(this)
+        r.orientation = LinearLayout.HORIZONTAL
+        r.gravity = Gravity.CENTER_VERTICAL
+        val bar = View(this)
+        bar.setBackgroundColor(accent)
+        r.addView(bar, LinearLayout.LayoutParams(dp(4), dp(16)).apply { rightMargin = dp(8) })
+        val tv = text(t.uppercase(), 13f, accent, true)
+        tv.letterSpacing = 0.1f
+        tv.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        r.addView(tv)
+        put(body, r, 24)
+    }
 
     private fun box(): LinearLayout {
         val c = LinearLayout(this)
         c.orientation = LinearLayout.VERTICAL
         c.setPadding(dp(14), dp(12), dp(14), dp(14))
-        c.background = bgOf(card)
+        c.background = ChamferDrawable(card, ColorUtils.setAlphaComponent(accent, 70), dp(1).toFloat(), dp(12).toFloat())
         put(body, c, 8)
         return c
     }
@@ -261,14 +286,49 @@ class GameActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- dựng màn hình
 
+    /** Đầu trang kiểu gaming: tiêu đề lớn, viền neon vát góc, ba đèn trạng thái. */
+    private fun hero() {
+        val c = LinearLayout(this)
+        c.orientation = LinearLayout.VERTICAL
+        c.setPadding(dp(18), dp(16), dp(18), dp(16))
+        c.background = ChamferDrawable(0xFF0E1424.toInt(), accent, dp(2).toFloat(), dp(18).toFloat())
+        val tag = text("SISO  //  HỖ TRỢ CHƠI GAME", 11f, accent, true)
+        tag.letterSpacing = 0.25f
+        c.addView(tag)
+        val title = text("GAMING MODE", 30f, Color.WHITE, true)
+        title.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
+        title.letterSpacing = 0.06f
+        c.addView(title, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(2) })
+        c.addView(text("Công cụ nổi cho mọi game. Bật / tắt ngay trong game bằng bong bóng điều khiển.", 12f, sub),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+
+        val lights = LinearLayout(this)
+        lights.orientation = LinearLayout.HORIZONTAL
+        fun light(label: String, on: Boolean) {
+            val t = text("●  " + label + (if (on) "  ON" else "  OFF"), 10.5f, if (on) 0xFF22E58A.toInt() else 0xFFFF5C6C.toInt(), true)
+            t.letterSpacing = 0.06f
+            t.setPadding(dp(8), dp(5), dp(8), dp(5))
+            t.background = ChamferDrawable(0xFF171F35.toInt(), 0, 0f, dp(6).toFloat())
+            lights.addView(t, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
+        }
+        light("TRỢ NĂNG", ClickerService.inst != null)
+        light("OVERLAY", Settings.canDrawOverlays(this))
+        light("GÁN PHÍM", KeyMapStore(this).enabled)
+        c.addView(lights, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+
+        val glow = View(this)
+        glow.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(accent, ColorUtils.setAlphaComponent(accent, 0)))
+        c.addView(glow, LinearLayout.LayoutParams(-1, dp(3)).apply { topMargin = dp(14) })
+        put(body, c, 0)
+    }
+
     private fun build() {
         body.removeAllViews()
-        put(body, text("Hỗ trợ chơi game", 22f, fg, true), 0)
-        put(body, text("Các công cụ nổi trên mọi game. Bật / tắt ngay trong game bằng bong bóng 🎮.", 12.5f, sub), 4)
+        hero()
 
         // bong bóng
         val top = box()
-        swc(top, "Bong bóng 🎮 điều khiển nhanh", "Chạm bong bóng để mở bảng: độ sáng, tắt thông báo, macro, tâm ảo…",
+        swc(top, "Bong bóng điều khiển nhanh", "Chạm bong bóng để mở bảng: độ sáng, tắt thông báo, macro, tâm ảo…",
             p.getBoolean("bubble_on", false)) { v ->
             if (v && !ensureOverlay()) false else { p.edit().putBoolean("bubble_on", v).apply(); GameService.sync(this); true }
         }
@@ -367,6 +427,7 @@ class GameActivity : AppCompatActivity() {
         put(b, cr, 10)
         seek(b, "Kích thước", "ch_size", 16, 160, 40, { "$it dp" })
         seek(b, "Độ đậm", "ch_alpha", 10, 100, 90, { "$it%" })
+        seek(b, "Độ dày nét", "ch_thick", 50, 250, 100, { "$it%" })
         seek(b, "Lệch ngang", "ch_dx", -150, 150, 0, { "$it dp" })
         seek(b, "Lệch dọc", "ch_dy", -150, 150, 0, { "$it dp" })
     }
@@ -500,7 +561,7 @@ class GameActivity : AppCompatActivity() {
             col.addView(text(s.name, 14f, fg, true))
             col.addView(text("${s.acts.size} thao tác · ${Clk.MODE_NAMES.getOrElse(s.mode) { "" }.removePrefix("Chế độ ")}", 11f, sub))
             r.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-            val run = button(if (running == s.name) "■ Dừng" else "▶ Chạy", running == s.name) {
+            val run = button(if (running == s.name) "■ Dừng" else "▶\uFE0E Chạy", running == s.name) {
                 val g = needService()?.game
                 if (g != null) { g.toggleMacro(s.name); window.decorView.postDelayed({ rebuild() }, 250) }
             }
@@ -589,9 +650,14 @@ class GameActivity : AppCompatActivity() {
                 val s = needService()
                 if (s != null) { s.game.editLayout(); moveTaskToBack(true) }
             }, top = 6)
+        buttons(b,
+            button("＋ Nút ảo dời chỗ", false) { addMoveBind() },
+            button("＋ Nút ảo → macro", false) { addMacroButton() }, top = 6)
         note(b, "• Phím chạm: giữ phím = giữ ngón tay, nhả phím = nhấc ngón tay (bắn, nhảy, kỹ năng…).\n" +
             "• Cần lái: 4 phím điều khiển một cần ảo, bấm 2 phím được đi chéo.\n" +
-            "• Bấm “Chỉnh phím trên game” rồi mở game: ＋ Chạm / ＋ Cần lái để thêm nút, kéo tới đúng chỗ cần chạm, chạm vào nút để đổi phím, ✕ để xoá, ✔ Lưu. Vị trí lưu theo tỉ lệ màn hình.\n" +
+            "• Nút ảo dời chỗ: game không cho đổi chỗ nút, nên tạo một nút ảo ở chỗ tiện tay hơn. Chạm nút ảo = chạm vào nút gốc của game. Dạng cần ảo thì ngón kéo lệch bao nhiêu, điểm chạm gốc lệch theo bấy nhiêu. Không cần phím vật lý.\n" +
+            "• Nút ảo → macro: một nút nổi trên màn hình, chạm để chạy / dừng macro. Đừng đặt nút ảo đúng chỗ macro sẽ chạm.\n" +
+            "• Bấm “Chỉnh phím trên game” rồi mở game: ＋ Chạm / ＋ Cần lái để thêm nút, kéo tới đúng chỗ cần chạm, chạm vào nút để đổi phím, ✕ để xoá, bấm Lưu để áp dụng. Vị trí lưu theo tỉ lệ màn hình.\n" +
             "• Chỉ nhận phím của thiết bị thật, không nhận bàn phím ảo. Cần gạt analog của tay cầm không đọc được, dùng nút bấm hoặc D-pad.\n" +
             "• Đang ở trong Siso Browser thì tạm ngừng để bạn còn chọn phím.")
     }
@@ -674,6 +740,35 @@ class GameActivity : AppCompatActivity() {
                     step(0)
                 }
             }
+        }.setNegativeButton("Hủy", null).show()
+    }
+
+    /** Nút ảo dời chỗ: tạo nút ảo ở chỗ khác, chạm nút ảo = chạm nút gốc của game. Chỗ đặt chỉnh bằng "Chỉnh phím trên game". */
+    private fun addMoveBind() {
+        val items = arrayOf("Nút bấm (chạm nút ảo = chạm nút gốc)", "Cần ảo (kéo ngón, điểm chạm gốc kéo theo)")
+        AlertDialog.Builder(this).setTitle("Nút ảo dời chỗ").setItems(items) { _, i ->
+            val ks = KeyMapStore(this)
+            val l = ks.list()
+            val o = 0.05f * (l.count { it.type == KeyBind.VBTN } % 6)
+            l.add(KeyBind(KeyBind.VBTN, IntArray(0), 0.82f - o, 0.35f + o, 0.10f, "", 0.5f + o, 0.5f + o, i == 1))
+            ks.save(l)
+            toast("Đã thêm. Bấm “Chỉnh phím trên game”, kéo nút ảo tới chỗ tiện tay và vòng GỐC vào đúng nút của game")
+            rebuild()
+        }.setNegativeButton("Hủy", null).show()
+    }
+
+    /** Nút ảo nổi trên màn hình, chạm để chạy / dừng một macro. */
+    private fun addMacroButton() {
+        val scripts = ClickerStore(this).scripts()
+        if (scripts.isEmpty()) { toast("Chưa có macro nào, hãy ghi macro trước"); return }
+        AlertDialog.Builder(this).setTitle("Nút ảo chạy macro").setItems(scripts.map { it.name }.toTypedArray()) { _, i ->
+            val ks = KeyMapStore(this)
+            val l = ks.list()
+            val o = 0.07f * (l.count { it.type == KeyBind.VMACRO } % 5)
+            l.add(KeyBind(KeyBind.VMACRO, IntArray(0), 0.9f, 0.2f + o, macro = scripts[i].name))
+            ks.save(l)
+            toast("Đã thêm nút ảo cho “${scripts[i].name}”. Bấm “Chỉnh phím trên game” để đặt chỗ")
+            rebuild()
         }.setNegativeButton("Hủy", null).show()
     }
 

@@ -315,6 +315,57 @@ class OsActivity : AppCompatActivity() {
         try { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) {}
     }
 
+    // ---- app mở gần đây (Start chỉ hiện 10 app này, Siso Browser luôn ở đầu) ----
+    private fun recentList(): MutableList<String> {
+        val l = ArrayList<String>()
+        try {
+            val a = JSONArray(prefs.getString("recent_apps", "[]") ?: "[]")
+            for (i in 0 until a.length()) l.add(a.getString(i))
+        } catch (e: Exception) { }
+        return l
+    }
+
+    private fun pushRecent(key: String) {
+        val l = recentList()
+        l.remove(key); l.add(0, key)
+        prefs.edit().putString("recent_apps", JSONArray(l.take(30)).toString()).apply()
+    }
+
+    // ---- mở dạng popup: không chuyển trang, hiện thành cửa sổ nổi ngay trên launcher ----
+    private fun popupOn() = prefs.getBoolean("popup_open", true)
+
+    /** Siso Browser dạng cửa sổ nổi (overlay). Trả về false nếu chưa có quyền hoặc lỗi, khi đó mở bản đầy đủ như cũ. */
+    private fun openPopupBrowser(url: String? = null): Boolean {
+        if (!Settings.canDrawOverlays(this)) {
+            // chỉ nhắc xin quyền một lần, các lần sau mở bản đầy đủ để không bị làm phiền
+            if (!prefs.getBoolean("pop_asked", false)) {
+                prefs.edit().putBoolean("pop_asked", true).apply()
+                android.widget.Toast.makeText(this, "Bật \"Hiển thị trên ứng dụng khác\" cho Siso Browser để mở dạng cửa sổ nổi.", android.widget.Toast.LENGTH_LONG).show()
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    return true
+                } catch (e: Exception) { }
+            }
+            return false
+        }
+        return try {
+            val i = Intent(this, PopupBrowserService::class.java).setAction(PopupBrowserService.ACTION_OPEN)
+            if (!url.isNullOrBlank()) i.putExtra(PopupBrowserService.EXTRA_URL, url)
+            androidx.core.content.ContextCompat.startForegroundService(this, i)
+            true
+        } catch (e: Throwable) { false }
+    }
+
+    /** App khác: xin Android mở thành cửa sổ tự do (freeform) kích cỡ ~92% x 68% màn hình. Máy không hỗ trợ thì tự mở bình thường. */
+    private fun popupBundle(): Bundle? = try {
+        val dm = resources.displayMetrics
+        val w = (dm.widthPixels * 0.92).toInt(); val h = (dm.heightPixels * 0.68).toInt()
+        val l = (dm.widthPixels - w) / 2; val t = (dm.heightPixels * 0.08).toInt()
+        val b = android.app.ActivityOptions.makeBasic().setLaunchBounds(android.graphics.Rect(l, t, l + w, t + h)).toBundle()
+        b?.putInt("android.activity.windowingMode", 5)   // WINDOWING_MODE_FREEFORM
+        b
+    } catch (e: Throwable) { null }
+
     private fun isHome(): Boolean {
         val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val r = packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY)
@@ -533,11 +584,19 @@ class OsActivity : AppCompatActivity() {
         @JavascriptInterface fun launchApp(pkg: String, cls: String, serial: Long): Boolean {
             if (!pe) return false
             runOnUiThread {
+                pushRecent("$pkg/$cls|$serial")
                 if (pkg == this@OsActivity.packageName && cls.endsWith("MainActivity")) {
-                    openBrowser(); return@runOnUiThread
+                    if (!(popupOn() && openPopupBrowser())) openBrowser()
+                    return@runOnUiThread
+                }
+                val u = try { um.getUserForSerialNumber(serial) ?: android.os.Process.myUserHandle() } catch (e: Exception) { android.os.Process.myUserHandle() }
+                if (popupOn()) {
+                    val ob = popupBundle()
+                    if (ob != null) {
+                        try { la.startMainActivity(ComponentName(pkg, cls), u, null, ob); return@runOnUiThread } catch (e: Exception) { }
+                    }
                 }
                 try {
-                    val u = um.getUserForSerialNumber(serial) ?: android.os.Process.myUserHandle()
                     la.startMainActivity(ComponentName(pkg, cls), u, null, null)
                 } catch (e: Exception) {
                     try { packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } catch (e2: Exception) {}
@@ -545,6 +604,13 @@ class OsActivity : AppCompatActivity() {
             }
             return true
         }
+
+        /** Danh sách khoá app mở gần đây qua launcher (mới nhất trước), dạng JSON. */
+        @JavascriptInterface fun recents(): String = JSONArray(recentList()).toString()
+
+        @JavascriptInterface fun popupMode(): Boolean = popupOn()
+        @JavascriptInterface fun setPopupMode(on: Boolean) { prefs.edit().putBoolean("popup_open", on).apply() }
+        @JavascriptInterface fun popupPerm(): Boolean = Settings.canDrawOverlays(this@OsActivity)
 
         @JavascriptInterface fun info(pkg: String, cls: String, serial: Long) {
             if (!pe) return
@@ -604,7 +670,7 @@ class OsActivity : AppCompatActivity() {
 
         @JavascriptInterface fun launch(pkg: String): Boolean {
             if (!pe) return false
-            if (pkg == this@OsActivity.packageName) { runOnUiThread { openBrowser() }; return true }
+            if (pkg == this@OsActivity.packageName) { runOnUiThread { if (!(popupOn() && openPopupBrowser())) openBrowser() }; return true }
             val i = packageManager.getLaunchIntentForPackage(pkg) ?: return false
             runOnUiThread { try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) {} }
             return true
@@ -819,7 +885,7 @@ class OsActivity : AppCompatActivity() {
                         prefs.edit().putBoolean("gm_ovs", true).apply()
                     }
                     if (c.optInt("bub", 0) != 0 && canOv) {
-                        // bong bóng 🎮 + thanh công cụ trên + bảng Tăng tốc của GameService
+                        // bong bóng điều khiển + thanh công cụ trên + bảng Tăng tốc của GameService
                         val gp = GameAssist.sp(this@OsActivity)
                         if (!gp.getBoolean("bubble_on", false) && !gp.getBoolean("tb_on", false)) {
                             gp.edit().putBoolean("bubble_on", true).putBoolean("tb_on", true).apply()
@@ -903,6 +969,12 @@ class OsActivity : AppCompatActivity() {
                     if (title.isNotEmpty()) {
                         o.put("title", title); o.put("artist", artist)
                         o.put("playing", c.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING)
+                        // vị trí / thời lượng bài để thanh tiến trình chạy thật
+                        val dur = md.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION)
+                        o.put("dur", if (dur > 0) dur else 0L)
+                        o.put("pos", currentPos(c, dur))
+                        val spd = c.playbackState?.playbackSpeed ?: 1f
+                        o.put("spd", if (spd > 0f) spd.toDouble() else 1.0)
                         val key = title + "|" + artist
                         o.put("key", key)
                         if (key != liveKey) {
@@ -929,6 +1001,43 @@ class OsActivity : AppCompatActivity() {
             } catch (e: Throwable) { }
             o.put("ov", prefs.getBoolean("ov_on", false))
             return o.toString()
+        }
+        /** Vị trí phát hiện tại (ms), đã cộng phần thời gian trôi qua từ lần app nhạc báo gần nhất. */
+        private fun currentPos(c: android.media.session.MediaController, dur: Long): Long {
+            val ps = c.playbackState ?: return 0L
+            var pos = ps.position
+            if (pos < 0) pos = 0L
+            if (ps.state == android.media.session.PlaybackState.STATE_PLAYING && ps.lastPositionUpdateTime > 0) {
+                val spd = if (ps.playbackSpeed > 0f) ps.playbackSpeed else 1f
+                pos += ((android.os.SystemClock.elapsedRealtime() - ps.lastPositionUpdateTime) * spd).toLong()
+            }
+            if (dur > 0 && pos > dur) pos = dur
+            return if (pos < 0) 0L else pos
+        }
+        private fun activeController(): android.media.session.MediaController? {
+            val access = try { androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this@OsActivity).contains(packageName) } catch (e: Throwable) { false }
+            if (!access) return null
+            val msm = getSystemService(Context.MEDIA_SESSION_SERVICE) as android.media.session.MediaSessionManager
+            val list = msm.getActiveSessions(ComponentName(this@OsActivity, SisoMediaListener::class.java))
+            return list.firstOrNull { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING } ?: list.firstOrNull()
+        }
+        /** Kéo thanh tiến trình: tua tới đúng mili-giây (cần app nhạc cho phép tua). */
+        @JavascriptInterface fun mediaSeek(ms: Double) {
+            runOnUiThread {
+                try { activeController()?.transportControls?.seekTo(ms.toLong().coerceAtLeast(0L)) } catch (e: Throwable) { }
+            }
+        }
+        /** Tua tương đối (ví dụ -10000 / +10000 ms) cho nút «« và »». */
+        @JavascriptInterface fun mediaSeekBy(delta: Double) {
+            runOnUiThread {
+                try {
+                    val c = activeController() ?: return@runOnUiThread
+                    val dur = c.metadata?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+                    var t = currentPos(c, dur) + delta.toLong()
+                    if (dur > 0 && t > dur) t = dur
+                    c.transportControls.seekTo(if (t < 0) 0L else t)
+                } catch (e: Throwable) { }
+            }
         }
         /** 85 = phát/tạm dừng, 87 = bài sau, 88 = bài trước (điều khiển bất kỳ trình phát nào). */
         @JavascriptInterface fun mediaKey(code: Int) {

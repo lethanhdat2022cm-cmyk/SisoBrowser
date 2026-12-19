@@ -12,9 +12,13 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.net.Uri
@@ -41,9 +45,46 @@ import kotlin.math.hypot
 
 /**
  * Overlay hỗ trợ chơi game, nổi trên mọi app: thông số (pin, nhiệt, RAM, xung, mạng, ping, FPS, giờ chơi),
- * tâm ảo (không chặn cảm ứng) và bong bóng 🎮 mở bảng điều khiển nhanh (độ sáng, không làm phiền, macro...).
+ * tâm ảo (không chặn cảm ứng) và bong bóng mở bảng điều khiển nhanh (độ sáng, không làm phiền, macro...).
  * Cần quyền "Hiển thị trên ứng dụng khác". Cài đặt chi tiết: GameActivity.
  */
+/**
+ * Nền góc vát (chamfer) kiểu HUD game — thay cho bo tròn mềm mại ở panel/nút/icon trong overlay.
+ * Vẽ bằng Path (không dùng được cornerRadius của GradientDrawable vì nó chỉ bo cung tròn, không cắt chéo góc).
+ */
+internal class ChamferDrawable(
+    fill: Int, private val strokeColor: Int = 0, private val strokeW: Float = 0f, private val cut: Float = 10f
+) : Drawable() {
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = fill }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = strokeColor; strokeWidth = strokeW }
+    private val path = Path()
+
+    override fun onBoundsChange(b: Rect) {
+        super.onBoundsChange(b)
+        val c = cut.coerceAtMost(minOf(b.width(), b.height()) / 2f)
+        path.reset()
+        path.moveTo(b.left + c, b.top.toFloat())
+        path.lineTo(b.right - c, b.top.toFloat())
+        path.lineTo(b.right.toFloat(), b.top + c)
+        path.lineTo(b.right.toFloat(), b.bottom - c)
+        path.lineTo(b.right - c, b.bottom.toFloat())
+        path.lineTo(b.left + c, b.bottom.toFloat())
+        path.lineTo(b.left.toFloat(), b.bottom - c)
+        path.lineTo(b.left.toFloat(), b.top + c)
+        path.close()
+    }
+
+    override fun draw(canvas: Canvas) {
+        canvas.drawPath(path, fillPaint)
+        if (strokeW > 0f) canvas.drawPath(path, strokePaint)
+    }
+
+    fun setFillColor(c: Int) { fillPaint.color = c; invalidateSelf() }
+    override fun setAlpha(a: Int) { fillPaint.alpha = a }
+    override fun setColorFilter(f: ColorFilter?) { fillPaint.colorFilter = f }
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
 class GameService : Service() {
     companion object {
         const val ACTION_SYNC = "com.siso.browser.GAME_SYNC"
@@ -51,11 +92,17 @@ class GameService : Service() {
         const val CHAN = "siso_game"
         const val NOTIF = 4108
         val CH_COLORS = intArrayOf(0xFF00FF66.toInt(), 0xFFFF3B30.toInt(), 0xFFFFFFFF.toInt(), 0xFF00E5FF.toInt(), 0xFFFFD60A.toInt(), 0xFFFF2DFF.toInt())
-        val CH_STYLES = arrayOf("Dấu cộng", "Chấm", "Vòng tròn", "Chữ thập hở")
+        // 4 kiểu đầu giữ nguyên thứ tự để cài đặt cũ vẫn đúng; các kiểu sau là kiểu mới
+        val CH_STYLES = arrayOf(
+            "Dấu cộng", "Chấm", "Vòng tròn", "Chữ thập hở",
+            "Chữ T", "Chữ X", "Vòng + vạch", "Góc ngắm",
+            "Vòng đôi", "Hình thoi", "Mũi tên", "Bắn tỉa"
+        )
 
         fun need(c: Context): Boolean {
             val p = GameAssist.sp(c)
-            return p.getBoolean("hud_on", false) || p.getBoolean("ch_on", false) || p.getBoolean("bubble_on", false) || p.getBoolean("tb_on", false)
+            return p.getBoolean("hud_on", false) || p.getBoolean("ch_on", false) || p.getBoolean("bubble_on", false) ||
+                p.getBoolean("tb_on", false) || p.getBoolean("dock_on", false)
         }
 
         /** Gọi sau khi đổi cài đặt: bật / tắt / cập nhật các overlay theo cấu hình. */
@@ -81,6 +128,7 @@ class GameService : Service() {
     private var panelTitle: TextView? = null
     private var tbar: LinearLayout? = null
     private var tbarTxt: TextView? = null
+    private val dockViews = mutableListOf<View>()
     private var timerEnd = 0L
     private var timerNotified = true
     private var timerMin = 0L
@@ -162,6 +210,7 @@ class GameService : Service() {
         if (p.getBoolean("ch_on", false)) { if (cross == null) addCross(); styleCross() } else removeCross()
         if (p.getBoolean("bubble_on", false)) { if (bubble == null) addBubble() } else { if (!p.getBoolean("tb_on", false)) closePanel(); removeBubble() }
         if (p.getBoolean("tb_on", false)) { if (tbar == null) addTopBar() } else removeTopBar()
+        if (p.getBoolean("dock_on", false)) { if (dockViews.isEmpty()) addDock() } else removeDock()
         h.removeCallbacks(tick)
         h.post(tick)
     }
@@ -171,6 +220,36 @@ class GameService : Service() {
     private fun removeCross() { removeView(cross); cross = null }
     private fun removeBubble() { removeView(bubble); bubble = null; bubbleLp = null }
     private fun removeTopBar() { removeView(tbar); tbar = null; tbarTxt = null }
+
+    /**
+     * Dock icon mở nhanh app, nổi trên game. Mỗi icon là MỘT overlay window riêng (đúng bằng kích thước icon),
+     * không phải 1 view cha gộp chung — nhờ vậy khoảng trống giữa các icon nằm ngoài mọi window và cảm ứng
+     * xuyên thẳng xuống game, trong khi mỗi icon vẫn kéo-thả độc lập được (vị trí lưu riêng theo app).
+     */
+    private fun addDock() {
+        removeDock()
+        val sz = dp(44)
+        var yCursor = dp(90)
+        GameTools.quickApps(this).forEach { a ->
+            val iv = android.widget.ImageView(this)
+            iv.setPadding(dp(7), dp(7), dp(7), dp(7))
+            iv.setImageDrawable(a.icon)
+            iv.background = ChamferDrawable(0xE4101528.toInt(), accent(), dp(2).toFloat(), dp(11).toFloat())
+            val l = lp(sz, sz, true)
+            l.x = p.getInt("dock_${a.pkg}_x", dp(6))
+            l.y = p.getInt("dock_${a.pkg}_y", yCursor)
+            yCursor += sz + dp(10)
+            makeDraggable(iv, l, "dock_${a.pkg}_x", "dock_${a.pkg}_y") {
+                try { packageManager.getLaunchIntentForPackage(a.pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } catch (e: Exception) { }
+            }
+            try { wm.addView(iv, l); dockViews.add(iv) } catch (e: Exception) { }
+        }
+    }
+
+    private fun removeDock() {
+        dockViews.forEach { removeView(it) }
+        dockViews.clear()
+    }
 
     /** Kéo để đổi vị trí; chạm nhẹ (không kéo) thì gọi onTap. */
     private fun makeDraggable(v: View, l: WindowManager.LayoutParams, kx: String, ky: String, onTap: (() -> Unit)?) {
@@ -202,7 +281,7 @@ class GameService : Service() {
         t.typeface = Typeface.MONOSPACE
         t.setTextColor(Color.WHITE)
         t.setPadding(dp(10), dp(8), dp(10), dp(8))
-        t.background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.argb(200, 12, 15, 26)); setStroke(dp(1), 0x33FFFFFF) }
+        t.background = ChamferDrawable(Color.argb(200, 12, 15, 26), 0x33FFFFFF, dp(1).toFloat(), dp(10).toFloat())
         val l = lp(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, true)
         l.x = p.getInt("hud_x", dp(12)); l.y = p.getInt("hud_y", dp(90))
         makeDraggable(t, l, "hud_x", "hud_y", null)
@@ -213,7 +292,7 @@ class GameService : Service() {
         val t = hud ?: return
         val l = hudLp ?: return
         t.textSize = p.getInt("hud_size", 12).coerceIn(9, 20).toFloat()
-        (t.background as? GradientDrawable)?.setColor(Color.argb(p.getInt("hud_alpha", 80).coerceIn(20, 100) * 255 / 100, 12, 15, 26))
+        (t.background as? ChamferDrawable)?.setFillColor(Color.argb(p.getInt("hud_alpha", 80).coerceIn(20, 100) * 255 / 100, 12, 15, 26))
         // khoá vị trí = cho cảm ứng xuyên qua, không vướng khi đang chơi
         val locked = p.getBoolean("hud_lock", false)
         val f = if (locked) (l.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) and WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL.inv()
@@ -334,13 +413,21 @@ class GameService : Service() {
         var style = 0
         var color = Color.GREEN
         var alphaPct = 100
+        var thickPct = 100
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val path = Path()
+
+        private fun dot(cv: Canvas, cx: Float, cy: Float, s: Float, extra: Float) {
+            paint.style = Paint.Style.FILL
+            cv.drawCircle(cx, cy, maxOf(2f, s / 16f) + extra / 2, paint)
+        }
 
         private fun shape(cv: Canvas, cx: Float, cy: Float, s: Float, col: Int, a: Int, extra: Float) {
             paint.color = col
             paint.alpha = a
-            paint.strokeWidth = maxOf(2f, s / 14f) + extra
+            paint.strokeWidth = maxOf(2f, s / 14f) * thickPct / 100f + extra
             paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeJoin = Paint.Join.ROUND
             paint.style = Paint.Style.STROKE
             when (style) {
                 0 -> { cv.drawLine(cx - s * .9f, cy, cx + s * .9f, cy, paint); cv.drawLine(cx, cy - s * .9f, cx, cy + s * .9f, paint) }
@@ -350,19 +437,67 @@ class GameService : Service() {
                     paint.style = Paint.Style.FILL
                     cv.drawCircle(cx, cy, maxOf(2.5f, s / 12f) + extra / 2, paint)
                 }
-                else -> {
+                3 -> {
                     val g = s * .25f
                     cv.drawLine(cx - s * .9f, cy, cx - g, cy, paint); cv.drawLine(cx + g, cy, cx + s * .9f, cy, paint)
                     cv.drawLine(cx, cy - s * .9f, cx, cy - g, paint); cv.drawLine(cx, cy + g, cx, cy + s * .9f, paint)
-                    paint.style = Paint.Style.FILL
-                    cv.drawCircle(cx, cy, maxOf(2f, s / 16f) + extra / 2, paint)
+                    dot(cv, cx, cy, s, extra)
+                }
+                4 -> {   // chữ T: bỏ nhánh trên, hợp với súng kéo giật lên
+                    cv.drawLine(cx - s * .9f, cy, cx + s * .9f, cy, paint)
+                    cv.drawLine(cx, cy, cx, cy + s * .9f, paint)
+                    dot(cv, cx, cy, s, extra)
+                }
+                5 -> {   // chữ X
+                    val d = s * .65f
+                    cv.drawLine(cx - d, cy - d, cx + d, cy + d, paint)
+                    cv.drawLine(cx - d, cy + d, cx + d, cy - d, paint)
+                }
+                6 -> {   // vòng nhỏ + bốn vạch bên ngoài
+                    cv.drawCircle(cx, cy, s * .5f, paint)
+                    cv.drawLine(cx - s * .95f, cy, cx - s * .5f, cy, paint); cv.drawLine(cx + s * .5f, cy, cx + s * .95f, cy, paint)
+                    cv.drawLine(cx, cy - s * .95f, cx, cy - s * .5f, paint); cv.drawLine(cx, cy + s * .5f, cx, cy + s * .95f, paint)
+                    dot(cv, cx, cy, s, extra)
+                }
+                7 -> {   // bốn góc ngắm
+                    val a2 = s * .8f; val l = s * .35f
+                    cv.drawLine(cx - a2, cy - a2, cx - a2 + l, cy - a2, paint); cv.drawLine(cx - a2, cy - a2, cx - a2, cy - a2 + l, paint)
+                    cv.drawLine(cx + a2, cy - a2, cx + a2 - l, cy - a2, paint); cv.drawLine(cx + a2, cy - a2, cx + a2, cy - a2 + l, paint)
+                    cv.drawLine(cx - a2, cy + a2, cx - a2 + l, cy + a2, paint); cv.drawLine(cx - a2, cy + a2, cx - a2, cy + a2 - l, paint)
+                    cv.drawLine(cx + a2, cy + a2, cx + a2 - l, cy + a2, paint); cv.drawLine(cx + a2, cy + a2, cx + a2, cy + a2 - l, paint)
+                    dot(cv, cx, cy, s, extra)
+                }
+                8 -> {   // hai vòng đồng tâm
+                    cv.drawCircle(cx, cy, s * .85f, paint)
+                    cv.drawCircle(cx, cy, s * .45f, paint)
+                    dot(cv, cx, cy, s, extra)
+                }
+                9 -> {   // hình thoi
+                    path.reset()
+                    path.moveTo(cx, cy - s * .85f); path.lineTo(cx + s * .85f, cy)
+                    path.lineTo(cx, cy + s * .85f); path.lineTo(cx - s * .85f, cy)
+                    path.close()
+                    cv.drawPath(path, paint)
+                    dot(cv, cx, cy, s, extra)
+                }
+                10 -> {  // mũi tên chỉ lên
+                    cv.drawLine(cx - s * .6f, cy + s * .45f, cx, cy - s * .45f, paint)
+                    cv.drawLine(cx + s * .6f, cy + s * .45f, cx, cy - s * .45f, paint)
+                    dot(cv, cx, cy + s * .45f, s, extra)
+                }
+                else -> {  // ống ngắm bắn tỉa: vòng lớn, hai trục xuyên qua, hở ở giữa
+                    val g = s * .15f
+                    cv.drawCircle(cx, cy, s * .9f, paint)
+                    cv.drawLine(cx - s * .9f, cy, cx - g, cy, paint); cv.drawLine(cx + g, cy, cx + s * .9f, cy, paint)
+                    cv.drawLine(cx, cy - s * .9f, cx, cy - g, paint); cv.drawLine(cx, cy + g, cx, cy + s * .9f, paint)
+                    dot(cv, cx, cy, s, extra)
                 }
             }
         }
 
         override fun onDraw(canvas: Canvas) {
             val cx = width / 2f; val cy = height / 2f
-            val s = minOf(width, height) / 2f
+            val s = minOf(width, height) / 2f * .92f   // chừa lề cho nét dày khỏi bị cắt
             val a = alphaPct.coerceIn(10, 100) * 255 / 100
             shape(canvas, cx, cy, s, Color.BLACK, a * 6 / 10, 3f)   // viền đen để thấy rõ trên nền sáng
             shape(canvas, cx, cy, s, color, a, 0f)
@@ -382,6 +517,7 @@ class GameService : Service() {
         v.style = p.getInt("ch_style", 0).coerceIn(0, CH_STYLES.size - 1)
         v.color = CH_COLORS[p.getInt("ch_color", 0).coerceIn(0, CH_COLORS.size - 1)]
         v.alphaPct = p.getInt("ch_alpha", 90)
+        v.thickPct = p.getInt("ch_thick", 100).coerceIn(50, 250)
         val sz = dp(p.getInt("ch_size", 40).coerceIn(16, 160))
         val l = (v.layoutParams as? WindowManager.LayoutParams) ?: return
         l.width = sz; l.height = sz
@@ -394,10 +530,12 @@ class GameService : Service() {
 
     private fun addBubble() {
         val t = TextView(this)
-        t.text = "🎮"
-        t.textSize = 20f
+        t.text = "GAME"
+        t.textSize = 11f
+        t.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        t.setTextColor(Color.WHITE)
         t.gravity = Gravity.CENTER
-        t.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xCC151A2A.toInt()); setStroke(dp(2), accent()) }
+        t.background = ChamferDrawable(0xCC151A2A.toInt(), accent(), dp(2).toFloat(), dp(13).toFloat())
         val s = dp(46)
         val l = lp(s, s, true)
         l.x = p.getInt("bub_x", dp(6)); l.y = p.getInt("bub_y", dp(220))
@@ -409,7 +547,9 @@ class GameService : Service() {
 
     private fun closePanel() { removeView(panel); panel = null; panelTitle = null }
 
-    private fun rounded(c: Int, r: Int) = GradientDrawable().apply { cornerRadius = dp(r).toFloat(); setColor(c) }
+    private fun rounded(c: Int, r: Int): Drawable = ChamferDrawable(c, cut = dp(r).toFloat())
+    private fun chamfer(fill: Int, strokeColor: Int = 0, strokeWDp: Int = 0, cutDp: Int = 10): Drawable =
+        ChamferDrawable(fill, strokeColor, if (strokeWDp > 0) dp(strokeWDp).toFloat() else 0f, dp(cutDp).toFloat())
 
     private fun chip(text: String, on: Boolean, click: () -> Unit): TextView {
         val v = TextView(this)
@@ -451,14 +591,15 @@ class GameService : Service() {
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         box.setPadding(dp(10), dp(8), dp(10), dp(10))
-        box.background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(0xF2151A2A.toInt()); setStroke(dp(1), 0x33FFFFFF) }
+        box.background = ChamferDrawable(0xF2151A2A.toInt(), accent(), dp(1).toFloat(), dp(16).toFloat())
 
         val head = LinearLayout(this)
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
         val title = TextView(this)
-        title.setTextColor(Color.WHITE); title.textSize = 13f; title.typeface = Typeface.DEFAULT_BOLD
-        title.text = "Hỗ trợ game"
+        title.setTextColor(accent()); title.textSize = 14f; title.typeface = Typeface.MONOSPACE; title.setTypeface(title.typeface, Typeface.BOLD)
+        title.text = "HỖ TRỢ GAME"
+        title.letterSpacing = 0.06f
         panelTitle = title
         head.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val x = TextView(this)
@@ -474,7 +615,7 @@ class GameService : Service() {
         stat.setTextColor(0xFFB8C2E0.toInt()); stat.textSize = 12f
         stat.text = statLine()
         box.addView(stat, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(4) })
-        box.addView(row(chip("⚡ Tăng tốc (dọn RAM)", true) { boost() }))
+        box.addView(row(chip("Tăng tốc (dọn RAM)", true) { boost() }))
         box.addView(row(
             chip("Giải phóng dung lượng", false) { freeStorage() },
             chip("Chụp màn hình", false) { shot() }
@@ -492,6 +633,7 @@ class GameService : Service() {
             chip("Thông số", p.getBoolean("hud_on", false)) { flip("hud_on", false) },
             chip("Tâm ảo", p.getBoolean("ch_on", false)) { flip("ch_on", false) }
         ))
+        box.addView(row(chip("Dock ứng dụng", p.getBoolean("dock_on", false)) { flip("dock_on", false) }))
         val dnd = GameAssist.dndOn(this)
         box.addView(row(
             chip("Tắt thông báo", dnd) {
@@ -516,7 +658,7 @@ class GameService : Service() {
             val r = LinearLayout(this)
             r.orientation = LinearLayout.HORIZONTAL
             r.gravity = Gravity.CENTER_VERTICAL
-            val ic = TextView(this); ic.text = "☀"; ic.textSize = 16f; ic.setTextColor(Color.WHITE)
+            val ic = TextView(this); ic.text = "Sáng"; ic.textSize = 12f; ic.setTextColor(Color.WHITE)
             r.addView(ic)
             val sb = SeekBar(this)
             sb.max = 254
@@ -542,7 +684,7 @@ class GameService : Service() {
             val running = ClickerService.inst?.game?.runningMacro()
             scripts.chunked(2).forEach { two ->
                 val cs = two.map { s ->
-                    chip((if (running == s.name) "■ " else "▶ ") + s.name, running == s.name) {
+                    chip((if (running == s.name) "■ " else "▶\uFE0E ") + s.name, running == s.name) {
                         val g = ClickerService.inst?.game
                         if (g == null) toast("Cần bật dịch vụ Siso Auto Click trong Trợ năng") else { g.toggleMacro(s.name); h.postDelayed({ if (panel != null) openPanel() }, 200) }
                     }
@@ -582,7 +724,8 @@ class GameService : Service() {
         ))
         box.addView(row(
             chip("Dừng mọi overlay", false) {
-                p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).putBoolean("tb_on", false).apply()
+                p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false)
+                    .putBoolean("tb_on", false).putBoolean("dock_on", false).apply()
                 applyConfig()
             }
         ))
@@ -617,9 +760,9 @@ class GameService : Service() {
     // ---------------------------------------------------------------- quay video
 
     private fun recLabel(): String {
-        if (!RecordService.recording) return "⏺ Quay video"
+        if (!RecordService.recording) return "Quay video"
         val sec = (System.currentTimeMillis() - RecordService.startedAt) / 1000L
-        return "⏹ Dừng " + String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60)
+        return "Dừng " + String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60)
     }
 
     private fun toggleRecord() {
@@ -719,6 +862,7 @@ class GameService : Service() {
         box.addView(dots)
         stepper(box, "Kích thước", "ch_size", 16, 160, 40, 8, " dp")
         stepper(box, "Độ đậm", "ch_alpha", 10, 100, 90, 10, "%")
+        stepper(box, "Độ dày nét", "ch_thick", 50, 250, 100, 25, "%")
         stepper(box, "Lệch ngang", "ch_dx", -150, 150, 0, 10, " dp")
         stepper(box, "Lệch dọc", "ch_dy", -150, 150, 0, 10, " dp")
     }
@@ -745,7 +889,7 @@ class GameService : Service() {
         col.orientation = LinearLayout.VERTICAL
         col.gravity = Gravity.CENTER_HORIZONTAL
         col.setPadding(dp(3), dp(8), dp(3), dp(8))
-        col.background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(0xF2151A2A.toInt()); setStroke(dp(1), 0x33FFFFFF) }
+        col.background = ChamferDrawable(0xF2151A2A.toInt(), accent(), dp(1).toFloat(), dp(16).toFloat())
         apps.forEach { a ->
             val iv = android.widget.ImageView(this)
             iv.setImageDrawable(a.icon)
@@ -823,7 +967,7 @@ class GameService : Service() {
         bar.orientation = LinearLayout.HORIZONTAL
         bar.gravity = Gravity.CENTER_VERTICAL
         bar.setPadding(dp(10), dp(2), dp(6), dp(2))
-        bar.background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(0xCC0B1020.toInt()); setStroke(dp(1), accent()) }
+        bar.background = ChamferDrawable(0xCC0B1020.toInt(), accent(), dp(1).toFloat(), dp(12).toFloat())
         val txt = TextView(this)
         txt.typeface = Typeface.MONOSPACE
         txt.setTextColor(Color.WHITE)
@@ -833,16 +977,16 @@ class GameService : Service() {
         tbarTxt = txt
         fun ib(label: String, go: () -> Unit) {
             val v = TextView(this)
-            v.text = label; v.textSize = 16f; v.setTextColor(Color.WHITE)
+            v.text = label; v.textSize = 11.5f; v.typeface = Typeface.DEFAULT_BOLD; v.setTextColor(Color.WHITE)
             v.setPadding(dp(9), dp(5), dp(9), dp(5))
             v.setOnClickListener { go() }
             bar.addView(v)
         }
-        ib("📷") { shot() }
-        ib("⏺") { toggleRecord() }
-        ib("🧹") { boost() }
-        ib("🌙") { toggleDnd() }
-        ib("⚙") { togglePanel() }
+        ib("CHỤP") { shot() }
+        ib("QUAY") { toggleRecord() }
+        ib("DỌN") { boost() }
+        ib("DND") { toggleDnd() }
+        ib("MENU") { togglePanel() }
         val l = lp(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, true)
         l.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         l.x = 0; l.y = dp(4)
@@ -860,13 +1004,13 @@ class GameService : Service() {
         val left = timerEnd - now
         t.text = "RAM " + GameTools.ramPct(this) + "%  Pin " + (if (bt < 0) "--" else "$bt%") +
             (if (d != null) "  " + Math.round(d.refreshRate) + "Hz" else "") +
-            (if (left > 0) "  ⏳" + ((left + 59999L) / 60000L) + "p" else "") +
-            (if (RecordService.recording) "  ● " + recLabel().removePrefix("⏹ Dừng ") else "")
+            (if (left > 0) "  Hẹn " + ((left + 59999L) / 60000L) + "p" else "") +
+            (if (RecordService.recording) "  ● " + recLabel().removePrefix("Dừng ") else "")
     }
 
     override fun onDestroy() {
         h.removeCallbacks(tick)
-        closePanel(); removeHud(); removeCross(); removeBubble(); removeTopBar()
+        closePanel(); removeHud(); removeCross(); removeBubble(); removeTopBar(); removeDock()
         p.edit().putLong("play_start", 0L).apply()
         super.onDestroy()
     }

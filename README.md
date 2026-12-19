@@ -97,27 +97,54 @@ giữ màn hình sáng, chế độ game (toàn màn hình + khóa xoay), ẩn b
 - Cài đặt → **Hiện thời gian tải trang**: sau mỗi trang báo "Hiện hình" (lúc thấy nội dung đầu tiên) và "Tải xong".
 - Tra DNS trước khi bấm Enter (lúc đang gõ địa chỉ); màn chờ logo tự ẩn sau tối đa 5 giây (trước là 10 giây).
 
+## v1.15.4 — Kéo thả biểu tượng trên màn hình nền
+- **Giữ rồi kéo** biểu tượng trên màn hình nền launcher sang ô khác (cảm ứng: giữ khoảng 0,3 giây rồi kéo; chuột: kéo luôn). Có ô đích hiện nét đứt; thả lên ô đã có biểu tượng thì hai biểu tượng **đổi chỗ**. Vị trí được lưu lại.
+- Giữ biểu tượng app đã ghim rồi **nhả tay không kéo** vẫn hiện menu (Mở, ghim, thông tin, gỡ cài đặt) như trước.
+- Chuột phải vào màn hình nền → **Sắp xếp lại biểu tượng** để đưa về thứ tự mặc định.
+
+## v1.15.3 — Start hiện 10 app gần đây, mở dạng popup
+- Menu Start của launcher PE: mục **Gần đây** hiện 10 app mở gần nhất qua launcher, **Siso Browser luôn đứng đầu**; thiếu thì bù bằng app đã ghim rồi A–Z. Danh sách tự cập nhật sau mỗi lần mở app. App SISO OS (Tệp, Game Center...) vẫn mở được từ **Tất cả ứng dụng**, thanh tác vụ và ⌘.
+- Mở **Siso Browser** từ launcher (Start, thanh tác vụ, màn hình nền, tìm kiếm) không còn chuyển sang trang khác: hiện thành **cửa sổ nổi (popup)** ngay trên launcher, có trình duyệt riêng (lùi, tiến, tải lại, ô địa chỉ/tìm kiếm). Kéo thanh tiêu đề để dời, kéo góc phải dưới để đổi cỡ, ⤢ mở trang đó trong Siso Browser đầy đủ, ✕ đóng. Cần quyền "Hiển thị trên ứng dụng khác" (chỉ xin một lần; chưa cấp thì mở bản đầy đủ như cũ).
+- App khác của máy cũng được yêu cầu mở dạng cửa sổ tự do (freeform) nếu máy hỗ trợ; máy không hỗ trợ thì mở bình thường.
+- Bật/tắt chế độ popup trong cửa sổ **Ứng dụng** của launcher (mặc định bật).
+
+## v1.15.2 — Bớt emoji
+- Giao diện game không còn emoji màu: bong bóng điều khiển hiện chữ **GAME**, thanh công cụ trên cùng dùng nhãn chữ (CHỤP, QUAY, DỌN, DND, MENU), bỏ biểu tượng ở nút Tăng tốc, Quay video, hẹn giờ và nút Lưu. Chỉ còn các ký hiệu hình học đơn sắc.
+
+## v1.15.1 — Giao diện Gaming Mode
+- Màn **Hỗ trợ chơi game** làm lại theo kiểu gaming: luôn nền tối, màu nhấn neon (màu nhấn xám của trình duyệt thì đổi sang xanh ngọc), thẻ và nút vát góc có viền sáng, tiêu đề mục viết hoa kèm vạch màu.
+- Đầu trang là banner **GAMING MODE** có ba đèn trạng thái: Trợ năng, Overlay, Gán phím (ON / OFF).
+- Thanh chỉnh phím trên game cũng đổi sang khung vát góc viền neon.
+
+## v1.15.0 — Thêm dạng tâm ảo, nút ảo dời chỗ
+- **Tâm ảo 12 kiểu** (thêm 8): chữ T, chữ X, vòng + vạch, góc ngắm, vòng đôi, hình thoi, mũi tên, bắn tỉa; thêm chỉnh **độ dày nét** 50–250% (trong Hỗ trợ game và trong bảng điều khiển → Tâm ảo). Bốn kiểu cũ giữ nguyên số thứ tự nên cài đặt cũ vẫn đúng.
+- **Nút ảo dời chỗ**: game không cho đổi chỗ nút nên tạo một nút ảo ở chỗ tiện tay hơn. Chạm nút ảo = giữ ngón tay trên nút gốc của game, nhả = nhấc ngón. Thêm ở Hỗ trợ game → Gán phím → **＋ Nút ảo dời chỗ**, hoặc ngay trên game (Chỉnh phím → **＋ Nút dời** / **＋ Cần dời**). Mỗi nút gồm hai dấu: nút ảo (chỗ bạn bấm) và vòng **GỐC** nét đứt (chỗ chạm thật); kéo từng dấu tới đúng chỗ, ✕ xoá cả cặp.
+- **Cần ảo dời chỗ**: ngón kéo lệch tâm nút ảo bao nhiêu thì điểm chạm lệch tâm cần gốc bấy nhiêu (tối đa bán kính Cần −/+). Dùng để dời cần lái của game sang chỗ khác.
+- **Nút ảo → macro**: nút nổi trên màn hình, chạm để chạy / dừng macro (không cần phím vật lý).
+- Nút ảo chỉ hiện khi Gán phím đang bật và đang ở đúng app (đặt trong "Chỉ áp dụng cho"); ẩn khi đang chỉnh phím hoặc đang ở trong Siso Browser. Thanh chỉnh phím trên game chia hai hàng cho vừa màn hình hẹp.
+- Lưu ý: đừng đặt nút ảo đúng chỗ macro / nút gốc sẽ chạm, vì cú chạm giả lập sẽ trúng chính nút ảo.
+
 ## v1.14.0 — Quay video và mọi công cụ game dạng nổi
-- **Quay video màn hình** (⏺ trên bảng 🎮 hoặc thanh công cụ trên cùng): lần đầu Android hỏi quyền quay màn hình ngay trên game rồi tự đóng, không mở giao diện Siso. Video MP4 tối đa 1080p, 30 khung hình/giây, lưu vào **Phim / SisoRec** (Android 10 trở lên). Có tuỳ chọn **Mic khi quay**. Dừng bằng nút ⏹ trên bảng, thanh công cụ hoặc thông báo. Mã mới: `RecordService`, `RecordActivity`.
-- **Cài đặt nổi trong game**, không còn nhảy sang app Siso: bảng 🎮 có thêm trang **Thông số** (chọn mục, ping, cỡ chữ, độ đậm, khoá vị trí, nhắc nghỉ), **Tâm ảo** (kiểu, màu, cỡ, độ đậm, lệch), **Thiết bị kết nối**, và nút **Chỉnh phím** mở thẳng trình chỉnh phím trên game.
+- **Quay video màn hình** (nút Quay trên bảng điều khiển hoặc thanh công cụ trên cùng): lần đầu Android hỏi quyền quay màn hình ngay trên game rồi tự đóng, không mở giao diện Siso. Video MP4 tối đa 1080p, 30 khung hình/giây, lưu vào **Phim / SisoRec** (Android 10 trở lên). Có tuỳ chọn **Mic khi quay**. Dừng bằng nút Dừng trên bảng, thanh công cụ hoặc thông báo. Mã mới: `RecordService`, `RecordActivity`.
+- **Cài đặt nổi trong game**, không còn nhảy sang app Siso: bảng điều khiển có thêm trang **Thông số** (chọn mục, ping, cỡ chữ, độ đậm, khoá vị trí, nhắc nghỉ), **Tâm ảo** (kiểu, màu, cỡ, độ đậm, lệch), **Thiết bị kết nối**, và nút **Chỉnh phím** mở thẳng trình chỉnh phím trên game.
 - Còn phải rời game một lần khi cấp quyền hệ thống (Không làm phiền, chỉnh độ sáng, hiển thị trên app khác, Trợ năng). Chạm một app ở thanh bên cạnh thì mở app đó (Android không cho hiện app khác dạng cửa sổ nổi).
 
 ## v1.13.1 — Trình chỉnh phím ngay trên game
 Hỗ trợ game → Gán phím → **Chỉnh phím trên game**, rồi mở game. Mọi thao tác làm trực tiếp trên màn hình game, không cần quay lại cài đặt:
 - **＋ Chạm**: nhấn một phím thật, nút hiện giữa màn hình, kéo tới chỗ cần chạm. **＋ Cần lái**: thêm cần W A S D (hoặc phím mũi tên nếu WASD đã dùng), chỉnh to nhỏ bằng Cần − / Cần +.
-- Chạm vào một nút để **đổi phím**, bấm **✕** ở góc nút để xoá, **↺ Khôi phục** về bản đã lưu, **✔ Lưu** để áp dụng.
+- Chạm vào một nút để **đổi phím**, bấm **✕** ở góc nút để xoá, **↺ Khôi phục** về bản đã lưu, **Lưu** để áp dụng.
 - Mở được cả khi chưa gán phím nào; Lưu xong tự bật Gán phím.
 
 ## v1.13.0 — Game Center và bảng Tăng tốc
 - **Game Center** (Siso OS → Game Center): game của bạn thành thẻ lớn vuốt ngang, có RAM và pin ở trên, nút **Bắt đầu chơi**. Cài đặt chế độ chơi nằm ở thanh dưới cùng.
-- **Bảng điều khiển trong game** (bong bóng 🎮): thanh app mở nhanh bên cạnh (Siso, Facebook, Messenger, Zalo, YouTube... nếu đã cài), số liệu RAM / pin / nhiệt,
+- **Bảng điều khiển trong game** (bong bóng điều khiển): thanh app mở nhanh bên cạnh (Siso, Facebook, Messenger, Zalo, YouTube... nếu đã cài), số liệu RAM / pin / nhiệt,
   **Tăng tốc** (tắt tiến trình nền của app cài thêm, game đang chơi không bị đóng), **Giải phóng dung lượng** (xoá bộ nhớ đệm của Siso), **Chụp màn hình**
   (qua dịch vụ Trợ năng Siso Auto Click, Android 9 trở lên), **Hẹn giờ** 15 / 30 / 45 / 60 phút.
 - **Thanh công cụ trên cùng**: RAM, pin, Hz và nút chụp, dọn RAM, không làm phiền, mở bảng. Bật trong Hỗ trợ game.
 - Giới hạn của Android: app thường không quay được video màn hình nền game nếu thiếu quyền ghi màn hình, không đọc được FPS của game khác, không xoá được cache của app khác.
 
 ## v1.12.0 — Hỗ trợ chơi game
-Menu ⋮ → **Hỗ trợ game** (◉), hoặc chạm bong bóng 🎮 nổi ngay trong game. Mã mới: `GameActivity` (cài đặt), `GameService` (overlay nổi),
+Menu ⋮ → **Hỗ trợ game** (◉), hoặc chạm bong bóng điều khiển nổi ngay trong game. Mã mới: `GameActivity` (cài đặt), `GameService` (overlay nổi),
 `GameKeys` (gán phím + macro, chạy trong dịch vụ Trợ năng Siso Auto Click), `GameAssist` (tiện ích, dữ liệu).
 - **Thông số nổi**: pin + sạc, nhiệt độ (pin, thêm CPU nếu máy cho đọc), RAM, xung CPU, tốc độ mạng ↓↑, **ping** (đo thời gian kết nối TCP, chọn Google / Cloudflare / máy chủ game của bạn),
   tần số quét (Hz), giờ, giờ chơi. Chọn từng mục, chỉnh cỡ chữ / độ đậm, kéo đổi vị trí hoặc khoá để cảm ứng xuyên qua.
@@ -132,7 +159,7 @@ Menu ⋮ → **Hỗ trợ game** (◉), hoặc chạm bong bóng 🎮 nổi ngay
   - *Phím → chạm*: giữ phím = giữ ngón tay, nhả = nhấc ngón tay, nhiều phím cùng lúc (cần Android 8+; máy cũ chỉ chạm một lần mỗi lần bấm).
   - *Cần lái*: 4 phím (WASD, mũi tên hoặc tự chọn) kéo một cần ảo, bấm 2 phím đi chéo.
   - *Phím → macro*: bấm để chạy / dừng macro.
-  - "Đặt vị trí nút": các nút hiện ngay trên game để kéo tới đúng chỗ cần chạm (✔ Lưu / ✕ Hủy, Cần −/+ chỉnh bán kính). Vị trí lưu theo tỉ lệ màn hình nên xoay ngang dọc vẫn đúng.
+  - "Đặt vị trí nút": các nút hiện ngay trên game để kéo tới đúng chỗ cần chạm (Lưu / ✕ Hủy, Cần −/+ chỉnh bán kính). Vị trí lưu theo tỉ lệ màn hình nên xoay ngang dọc vẫn đúng.
   - Chỉ nhận phím của thiết bị thật (không nhận bàn phím ảo), có thể giới hạn cho một app; tạm ngừng khi đang ở trong Siso Browser. Cần gạt analog của tay cầm không đọc được (dịch vụ Trợ năng chỉ nhận phím bấm).
 - **Thời gian chơi**: đếm từ lúc bật overlay, hiện trong khung thông số, nhắc nghỉ sau N phút.
 - Cần bật dịch vụ **Siso Auto Click** (Trợ năng) cho macro và gán phím; overlay cần quyền "Hiển thị trên ứng dụng khác" (như Overlay thông số cũ).

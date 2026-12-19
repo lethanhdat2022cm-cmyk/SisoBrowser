@@ -128,7 +128,7 @@ object GameAssist {
                 when {
                     has(InputDevice.SOURCE_GAMEPAD) || has(InputDevice.SOURCE_JOYSTICK) -> out.add(Dev("◉", "Tay cầm", d.name))
                     has(InputDevice.SOURCE_MOUSE) -> out.add(Dev("⌖", "Chuột", d.name))
-                    has(InputDevice.SOURCE_KEYBOARD) && d.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC -> out.add(Dev("⌨", "Bàn phím", d.name))
+                    has(InputDevice.SOURCE_KEYBOARD) && d.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC -> out.add(Dev("▦", "Bàn phím", d.name))
                 }
             }
         } catch (e: Exception) { }
@@ -197,33 +197,48 @@ object GameAssist {
         code == KeyEvent.KEYCODE_UNKNOWN
 }
 
-/** Một phím gán: chạm / cần lái 4 phím / chạy macro. Toạ độ là tỉ lệ 0..1 của màn hình để xoay ngang dọc vẫn đúng. */
+/**
+ * Một phím gán: chạm / cần lái 4 phím / chạy macro, hoặc nút ảo hiện trên màn hình (dời chỗ, chạy macro).
+ * Toạ độ là tỉ lệ 0..1 của màn hình để xoay ngang dọc vẫn đúng.
+ */
 class KeyBind(
     val type: Int,
     val keys: IntArray,
     var x: Float = 0.5f,
     var y: Float = 0.5f,
     var r: Float = 0.12f,
-    val macro: String = ""
+    val macro: String = "",
+    var tx: Float = 0.5f,          // VBTN: chỗ chạm thật trong game (nút gốc)
+    var ty: Float = 0.5f,
+    var follow: Boolean = false    // VBTN: true = kéo ngón theo, điểm chạm thật đi theo (dời cần lái)
 ) {
     companion object {
         const val TAP = 0      // giữ phím = giữ ngón tay, nhả phím = nhấc ngón tay
         const val STICK = 1    // 4 phím (lên, xuống, trái, phải) = kéo cần lái ảo
         const val MACRO = 2    // bấm phím = chạy / dừng macro
+        const val VBTN = 3     // nút ảo ở chỗ khác: chạm nút ảo (x, y) = chạm nút gốc của game (tx, ty)
+        const val VMACRO = 4   // nút ảo trên màn hình: chạm = chạy / dừng macro
 
         fun from(o: JSONObject): KeyBind {
             val a = o.optJSONArray("k") ?: JSONArray()
             return KeyBind(o.optInt("t"), IntArray(a.length()) { a.optInt(it) },
-                o.optDouble("x", 0.5).toFloat(), o.optDouble("y", 0.5).toFloat(), o.optDouble("r", 0.12).toFloat(), o.optString("m"))
+                o.optDouble("x", 0.5).toFloat(), o.optDouble("y", 0.5).toFloat(), o.optDouble("r", 0.12).toFloat(), o.optString("m"),
+                o.optDouble("tx", 0.5).toFloat(), o.optDouble("ty", 0.5).toFloat(), o.optBoolean("f", false))
         }
     }
 
+    /** Nút ảo hiện trên màn hình (không cần phím vật lý). */
+    val isVirtual: Boolean get() = type == VBTN || type == VMACRO
+
     fun toJson(): JSONObject = JSONObject().put("t", type).put("k", JSONArray(keys.toList()))
         .put("x", x.toDouble()).put("y", y.toDouble()).put("r", r.toDouble()).put("m", macro)
+        .put("tx", tx.toDouble()).put("ty", ty.toDouble()).put("f", follow)
 
     fun label(): String = when (type) {
         STICK -> "Cần lái · " + keys.joinToString(" ") { GameAssist.keyName(it) }
         MACRO -> GameAssist.keyName(keys[0]) + " → macro “$macro”"
+        VBTN -> if (follow) "Cần ảo dời chỗ · kéo ngón theo" else "Nút ảo dời chỗ · chạm nút ảo = chạm nút gốc"
+        VMACRO -> "Nút ảo → macro “$macro”"
         else -> GameAssist.keyName(keys[0]) + " → chạm"
     }
 }
@@ -248,7 +263,7 @@ class KeyMapStore(private val ctx: Context) {
             val a = JSONArray(sp.getString("km_list", "[]"))
             for (i in 0 until a.length()) {
                 val b = KeyBind.from(a.getJSONObject(i))
-                if (b.keys.isNotEmpty() && (b.type != KeyBind.STICK || b.keys.size == 4)) out.add(b)
+                if ((b.isVirtual || b.keys.isNotEmpty()) && (b.type != KeyBind.STICK || b.keys.size == 4)) out.add(b)
             }
         } catch (e: Exception) { }
         return out

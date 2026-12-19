@@ -205,6 +205,14 @@
                 android:value="Bong bóng nổi mở nhanh ứng dụng trên các app khác" />
         </service>
         <service
+            android:name=".PopupBrowserService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Siso Browser dạng cửa sổ nổi (popup) hiện trên launcher và app khác" />
+        </service>
+        <service
             android:name=".RecordService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
