@@ -96,6 +96,18 @@ class GameKeys(private val svc: ClickerService) {
 
     /** Trả true nếu phím đã được xử lý (app bên dưới sẽ không nhận phím này). */
     fun onKey(e: KeyEvent): Boolean {
+        // trình chỉnh phím đang chờ một phím để gán cho nút
+        val cap = capture
+        if (cap != null) {
+            val d0 = e.device
+            if (d0 != null && d0.isVirtual) return false
+            if (GameAssist.reserved(e.keyCode)) {
+                if (e.keyCode == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_DOWN) { capture = null; toast("Đã hủy gán phím") }
+                return false
+            }
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) { capture = null; cap(e.keyCode) }
+            return true
+        }
         if (!store.enabled) { if (held.isNotEmpty()) releaseAll(); return false }
         ensure()
         val entry = keyMap[e.keyCode] ?: return false
@@ -330,13 +342,16 @@ class GameKeys(private val svc: ClickerService) {
         }
     }
 
-    // ---------------------------------------------------------------- đặt vị trí nút trên màn hình game
+    // ---------------------------------------------------------------- trình chỉnh phím ngay trên màn hình game
 
-    private class Marker(val bind: KeyBind, val view: TextView, val lp: WindowManager.LayoutParams, var size: Int)
+    private class Marker(val bind: KeyBind, val root: android.widget.FrameLayout, val label: TextView, val lp: WindowManager.LayoutParams, var size: Int)
 
     private val markers = ArrayList<Marker>()
     private var editBar: View? = null
     private var editBinds: MutableList<KeyBind>? = null
+
+    /** Đang chờ người dùng nhấn một phím vật lý để gán (trình chỉnh phím). */
+    @Volatile private var capture: ((Int) -> Unit)? = null
 
     fun editing() = editBar != null
 
@@ -349,7 +364,7 @@ class GameKeys(private val svc: ClickerService) {
     }
 
     private fun sizeFor(b: KeyBind, s: IntArray): Int =
-        if (b.type == KeyBind.STICK) maxOf(dp(84), (2 * b.r * minOf(s[0], s[1])).toInt()) else dp(48)
+        if (b.type == KeyBind.STICK) maxOf(dp(84), (2 * b.r * minOf(s[0], s[1])).toInt()) else dp(52)
 
     private fun place(m: Marker) {
         val s = screen()
@@ -357,81 +372,155 @@ class GameKeys(private val svc: ClickerService) {
         m.lp.width = m.size; m.lp.height = m.size
         m.lp.x = (m.bind.x * s[0] - m.size / 2f).toInt()
         m.lp.y = (m.bind.y * s[1] - m.size / 2f).toInt()
-        try { wm.updateViewLayout(m.view, m.lp) } catch (e: Exception) { }
+        try { wm.updateViewLayout(m.root, m.lp) } catch (e: Exception) { }
     }
 
-    /** Hiện các nút đã gán ngay trên app đang mở (game) để kéo tới đúng chỗ cần chạm. */
-    fun editLayout() {
-        endEdit()
-        val list = store.list()
-        val pos = list.filter { it.type != KeyBind.MACRO }
-        if (pos.isEmpty()) { toast("Chưa có nút nào cần đặt vị trí"); return }
-        editBinds = list
+    private fun markerText(b: KeyBind) =
+        if (b.type == KeyBind.STICK) "CẦN LÁI\n" + b.keys.joinToString(" ") { GameAssist.keyName(it) } else GameAssist.keyName(b.keys[0])
+
+    /** Một nút trên màn hình game: kéo để đổi chỗ, chạm để gán lại phím, ✕ để xoá. */
+    private fun addMarker(b: KeyBind) {
         val acc = SisoTheme.accent(svc)
         val s = screen()
-        pos.forEach { b ->
-            val v = TextView(svc)
-            v.gravity = Gravity.CENTER
-            v.setTextColor(Color.WHITE)
-            v.textSize = if (b.type == KeyBind.STICK) 11f else 13f
-            v.text = if (b.type == KeyBind.STICK) "CẦN LÁI\n" + b.keys.joinToString(" ") { GameAssist.keyName(it) } else GameAssist.keyName(b.keys[0])
-            v.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor((acc and 0x00FFFFFF) or 0x66000000)
-                setStroke(dp(2), acc)
-            }
-            val size = sizeFor(b, s)
-            val lp = overlayLp(size, size)
-            val m = Marker(b, v, lp, size)
-            lp.x = (b.x * s[0] - size / 2f).toInt(); lp.y = (b.y * s[1] - size / 2f).toInt()
-            var ox = 0f; var oy = 0f; var sx = 0; var sy = 0
-            v.setOnTouchListener { _, e ->
-                when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { ox = e.rawX; oy = e.rawY; sx = lp.x; sy = lp.y }
-                    MotionEvent.ACTION_MOVE -> {
+        val root = android.widget.FrameLayout(svc)
+        val v = TextView(svc)
+        v.gravity = Gravity.CENTER
+        v.setTextColor(Color.WHITE)
+        v.textSize = if (b.type == KeyBind.STICK) 11f else 14f
+        v.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        v.text = markerText(b)
+        v.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor((acc and 0x00FFFFFF) or 0x66000000)
+            setStroke(dp(2), acc)
+        }
+        val inset = dp(8)
+        root.addView(v, android.widget.FrameLayout.LayoutParams(-1, -1).apply { setMargins(0, inset, inset, 0) })
+        val x = TextView(svc)
+        x.text = "✕"; x.textSize = 11f; x.gravity = Gravity.CENTER; x.setTextColor(Color.WHITE)
+        x.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFE5484D.toInt()) }
+        root.addView(x, android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.TOP or Gravity.END))
+        val size = sizeFor(b, s)
+        val lp = overlayLp(size, size)
+        val m = Marker(b, root, v, lp, size)
+        lp.x = (b.x * s[0] - size / 2f).toInt(); lp.y = (b.y * s[1] - size / 2f).toInt()
+        x.setOnClickListener {
+            editBinds?.remove(b)
+            markers.remove(m)
+            try { wm.removeView(root) } catch (e: Exception) { }
+        }
+        var ox = 0f; var oy = 0f; var sx = 0; var sy = 0; var moved = false
+        v.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { ox = e.rawX; oy = e.rawY; sx = lp.x; sy = lp.y; moved = false }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!moved && hypot((e.rawX - ox).toDouble(), (e.rawY - oy).toDouble()) > dp(6)) moved = true
+                    if (moved) {
                         lp.x = sx + (e.rawX - ox).toInt(); lp.y = sy + (e.rawY - oy).toInt()
-                        try { wm.updateViewLayout(v, lp) } catch (ex: Exception) { }
+                        try { wm.updateViewLayout(root, lp) } catch (ex: Exception) { }
                         val sc = screen()
                         b.x = ((lp.x + m.size / 2f) / sc[0]).coerceIn(0f, 1f)
                         b.y = ((lp.y + m.size / 2f) / sc[1]).coerceIn(0f, 1f)
                     }
                 }
-                true
+                MotionEvent.ACTION_UP -> if (!moved && b.type == KeyBind.TAP) rebind(m)
             }
-            try { wm.addView(v, lp); markers.add(m) } catch (e: Exception) { }
+            true
         }
-        addEditBar(pos.any { it.type == KeyBind.STICK })
-        toast("Kéo các nút tới chỗ cần chạm trong game, rồi bấm ✔ Lưu")
+        try { wm.addView(root, lp); markers.add(m) } catch (e: Exception) { }
     }
 
-    private fun addEditBar(hasStick: Boolean) {
+    private fun keyTaken(code: Int, except: KeyBind?) = editBinds?.any { it !== except && it.keys.contains(code) } == true
+
+    /** Chạm vào nút đã có: nhấn phím mới để đổi phím cho nút đó. */
+    private fun rebind(m: Marker) {
+        m.label.text = "…"
+        toast("Nhấn phím mới cho nút này (Back để hủy)")
+        capture = { code ->
+            ui.post {
+                if (keyTaken(code, m.bind)) toast("Phím này đã gán cho nút khác")
+                else {
+                    val k = m.bind.keys
+                    k[0] = code
+                }
+                m.label.text = markerText(m.bind)
+            }
+        }
+        ui.postDelayed({ if (capture != null && m.label.text.toString() == "…") { capture = null; m.label.text = markerText(m.bind) } }, 8000)
+    }
+
+    /** Thêm nút chạm mới: nhấn phím rồi nút hiện giữa màn hình, kéo tới chỗ cần chạm. */
+    private fun addTapFlow() {
+        toast("Nhấn phím trên bàn phím / tay cầm để tạo nút (Back để hủy)")
+        capture = { code ->
+            ui.post {
+                if (keyTaken(code, null)) toast("Phím này đã được gán")
+                else {
+                    val n = editBinds?.size ?: 0
+                    val b = KeyBind(KeyBind.TAP, intArrayOf(code), 0.5f + 0.05f * (n % 6), 0.5f + 0.05f * (n % 6))
+                    editBinds?.add(b); addMarker(b)
+                    toast("Kéo nút “${GameAssist.keyName(code)}” tới chỗ cần chạm")
+                }
+            }
+        }
+    }
+
+    private fun addStickFlow() {
+        if (editBinds?.any { it.type == KeyBind.STICK } == true) { toast("Đã có cần lái, xoá cần cũ rồi thêm lại nếu muốn đổi"); return }
+        val sets = listOf(
+            intArrayOf(KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_D),
+            intArrayOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
+        )
+        val keys = sets.firstOrNull { ks -> ks.none { keyTaken(it, null) } }
+        if (keys == null) { toast("W A S D và phím mũi tên đã được gán cho nút khác"); return }
+        val b = KeyBind(KeyBind.STICK, keys, 0.2f, 0.7f, 0.12f)
+        editBinds?.add(b); addMarker(b)
+        toast("Đã thêm cần lái ${keys.joinToString(" ") { GameAssist.keyName(it) }}. Kéo vào đúng cần của game")
+    }
+
+    /** Mở trình chỉnh phím trên app đang mở (game): kéo, thêm, xoá, đổi phím cho từng nút rồi Lưu. */
+    fun editLayout() {
+        endEdit()
+        val list = store.list()
+        editBinds = list
+        list.filter { it.type != KeyBind.MACRO }.forEach { addMarker(it) }
+        addEditBar()
+        toast(if (list.isEmpty()) "Bấm ＋ Chạm rồi nhấn một phím để tạo nút đầu tiên" else "Kéo nút tới chỗ cần chạm. Chạm nút để đổi phím, ✕ để xoá. Xong bấm ✔ Lưu")
+    }
+
+    private fun addEditBar() {
         val acc = SisoTheme.accent(svc)
         val bar = LinearLayout(svc)
         bar.orientation = LinearLayout.HORIZONTAL
         bar.gravity = Gravity.CENTER_VERTICAL
-        bar.setPadding(dp(8), dp(4), dp(8), dp(4))
+        bar.setPadding(dp(6), dp(4), dp(6), dp(4))
         bar.background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0xF0151A2A.toInt()) }
         fun btn(t: String, col: Int, act: () -> Unit) {
             val v = TextView(svc)
-            v.text = t; v.textSize = 14f; v.setTextColor(col); v.gravity = Gravity.CENTER
-            v.setPadding(dp(12), dp(8), dp(12), dp(8))
+            v.text = t; v.textSize = 13f; v.setTextColor(col); v.gravity = Gravity.CENTER
+            v.setPadding(dp(10), dp(8), dp(10), dp(8))
             v.setOnClickListener { act() }
             bar.addView(v)
         }
+        btn("＋ Chạm", Color.WHITE) { addTapFlow() }
+        btn("＋ Cần lái", Color.WHITE) { addStickFlow() }
+        btn("Cần −", Color.WHITE) { resizeSticks(-0.02f) }
+        btn("Cần +", Color.WHITE) { resizeSticks(0.02f) }
+        btn("↺ Khôi phục", 0xFFFFD60A.toInt()) { editLayout(); toast("Đã khôi phục bản đã lưu") }
         btn("✔ Lưu", acc) {
-            editBinds?.let { store.save(it) }
+            val l = editBinds
+            if (l != null) {
+                store.save(l)
+                if (l.isNotEmpty() && !store.enabled) store.enabled = true
+            }
             endEdit()
-            toast("Đã lưu vị trí các nút")
+            toast("Đã lưu các nút")
         }
-        if (hasStick) {
-            btn("Cần −", Color.WHITE) { resizeSticks(-0.02f) }
-            btn("Cần +", Color.WHITE) { resizeSticks(0.02f) }
-        }
-        btn("✕ Hủy", 0xFFFF6B6B.toInt()) { endEdit(); toast("Đã hủy, giữ nguyên vị trí cũ") }
+        btn("✕", 0xFFFF6B6B.toInt()) { endEdit(); toast("Đã hủy, giữ nguyên bản đã lưu") }
         val lp = overlayLp(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
         lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        lp.y = dp(24)
-        try { wm.addView(bar, lp); editBar = bar } catch (e: Exception) { toast("Không hiện được thanh chỉnh vị trí"); endEdit() }
+        lp.y = dp(16)
+        try { wm.addView(bar, lp); editBar = bar } catch (e: Exception) { toast("Không hiện được thanh chỉnh phím"); endEdit() }
     }
 
     private fun resizeSticks(d: Float) {
@@ -439,7 +528,8 @@ class GameKeys(private val svc: ClickerService) {
     }
 
     fun endEdit() {
-        markers.forEach { try { wm.removeView(it.view) } catch (e: Exception) { } }
+        capture = null
+        markers.forEach { try { wm.removeView(it.root) } catch (e: Exception) { } }
         markers.clear()
         editBar?.let { try { wm.removeView(it) } catch (e: Exception) { } }
         editBar = null

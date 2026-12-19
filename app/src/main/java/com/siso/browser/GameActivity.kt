@@ -272,8 +272,12 @@ class GameActivity : AppCompatActivity() {
             p.getBoolean("bubble_on", false)) { v ->
             if (v && !ensureOverlay()) false else { p.edit().putBoolean("bubble_on", v).apply(); GameService.sync(this); true }
         }
+        swc(top, "Thanh công cụ trên cùng", "RAM, pin, Hz cùng nút chụp màn hình, dọn RAM, không làm phiền, mở bảng Tăng tốc",
+            p.getBoolean("tb_on", false)) { v ->
+            if (v && !ensureOverlay()) false else { p.edit().putBoolean("tb_on", v).apply(); GameService.sync(this); true }
+        }
         buttons(top, button("Tắt mọi overlay", false) {
-            p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).apply()
+            p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).putBoolean("tb_on", false).apply()
             GameService.sync(this); rebuild()
         })
 
@@ -581,16 +585,13 @@ class GameActivity : AppCompatActivity() {
             button("＋ Cần lái", false) { addStick() }, top = 14)
         buttons(b,
             button("＋ Phím → macro", false) { addMacroBind() },
-            button("Đặt vị trí nút", true) {
+            button("Chỉnh phím trên game", true) {
                 val s = needService()
-                if (s != null) {
-                    if (ks.list().none { it.type != KeyBind.MACRO }) toast("Hãy gán ít nhất một phím chạm hoặc cần lái trước")
-                    else { s.game.editLayout(); moveTaskToBack(true) }
-                }
+                if (s != null) { s.game.editLayout(); moveTaskToBack(true) }
             }, top = 6)
         note(b, "• Phím chạm: giữ phím = giữ ngón tay, nhả phím = nhấc ngón tay (bắn, nhảy, kỹ năng…).\n" +
             "• Cần lái: 4 phím điều khiển một cần ảo, bấm 2 phím được đi chéo.\n" +
-            "• Bấm “Đặt vị trí nút” rồi mở game: kéo từng nút tới đúng chỗ cần chạm, bấm ✔ Lưu. Vị trí lưu theo tỉ lệ màn hình.\n" +
+            "• Bấm “Chỉnh phím trên game” rồi mở game: ＋ Chạm / ＋ Cần lái để thêm nút, kéo tới đúng chỗ cần chạm, chạm vào nút để đổi phím, ✕ để xoá, ✔ Lưu. Vị trí lưu theo tỉ lệ màn hình.\n" +
             "• Chỉ nhận phím của thiết bị thật, không nhận bàn phím ảo. Cần gạt analog của tay cầm không đọc được, dùng nút bấm hoặc D-pad.\n" +
             "• Đang ở trong Siso Browser thì tạm ngừng để bạn còn chọn phím.")
     }
@@ -643,7 +644,7 @@ class GameActivity : AppCompatActivity() {
     private fun addTap() {
         captureKey("Phím → chạm", "Nhấn phím trên bàn phím / tay cầm để gán…") { code ->
             if (addBind(KeyBind(KeyBind.TAP, intArrayOf(code)))) {
-                toast("Đã gán ${GameAssist.keyName(code)}. Bấm “Đặt vị trí nút” để chọn chỗ chạm")
+                toast("Đã gán ${GameAssist.keyName(code)}. Bấm “Chỉnh phím trên game” để chọn chỗ chạm")
                 rebuild()
             }
         }
@@ -653,7 +654,7 @@ class GameActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setTitle("Cần lái").setItems(arrayOf("W A S D", "Phím mũi tên", "Tự chọn 4 phím")) { _, i ->
             fun finish(keys: IntArray) {
                 if (addBind(KeyBind(KeyBind.STICK, keys, 0.2f, 0.7f, 0.12f))) {
-                    toast("Đã thêm cần lái. Bấm “Đặt vị trí nút” để đặt vào đúng cần của game")
+                    toast("Đã thêm cần lái. Bấm “Chỉnh phím trên game” để đặt vào đúng cần của game")
                     rebuild()
                 }
             }

@@ -271,15 +271,38 @@ class OsActivity : AppCompatActivity() {
     }
 
     /** Kết thúc chế độ chơi game: trả lại Không làm phiền như trước, tắt thứ chế độ này đã tự bật. */
+    /** Ghi lại thời lượng phiên chơi vừa rồi (cộng dồn vào thống kê của game, bỏ qua phiên dưới 10 giây). */
+    private fun gameLog() {
+        try {
+            val pkg = prefs.getString("gm_pkg", "") ?: ""
+            val t0 = prefs.getLong("gm_t", 0L)
+            if (pkg.isEmpty() || t0 <= 0L) return
+            val d = System.currentTimeMillis() - t0
+            prefs.edit().putString("gm_pkg", "").apply()
+            if (d < 10_000L) return
+            val st = JSONObject(prefs.getString("gm_stats", "{}") ?: "{}")
+            val en = st.optJSONObject(pkg) ?: JSONObject()
+            en.put("ms", en.optLong("ms", 0L) + d).put("last", d)
+            st.put(pkg, en)
+            prefs.edit().putString("gm_stats", st.toString()).apply()
+        } catch (e: Throwable) { }
+    }
+
     private fun gameRestore() {
         if (!prefs.getBoolean("gm_on", false)) return
+        gameLog()
         try {
             val nm = getSystemService(android.app.NotificationManager::class.java)
             val prev = prefs.getInt("gm_prev", -1)
             if (prev > 0 && nm.isNotificationPolicyAccessGranted) nm.setInterruptionFilter(prev)
         } catch (e: Throwable) { }
         try { if (prefs.getBoolean("gm_ovs", false)) stopService(Intent(this, StatsOverlayService::class.java)) } catch (e: Throwable) { }
-        try { if (prefs.getBoolean("gm_bubs", false)) stopService(Intent(this, FloatingBubbleService::class.java)) } catch (e: Throwable) { }
+        try {
+            if (prefs.getBoolean("gm_bubs", false)) {
+                GameAssist.sp(this).edit().putBoolean("bubble_on", false).putBoolean("tb_on", false).apply()
+                GameService.sync(this)
+            }
+        } catch (e: Throwable) { }
         prefs.edit().putBoolean("gm_on", false).putBoolean("gm_ovs", false).putBoolean("gm_bubs", false).apply()
     }
 
@@ -752,6 +775,9 @@ class OsActivity : AppCompatActivity() {
             val c = gmCfg()
             return JSONObject().put("dnd", c.optInt("dnd", 1)).put("ov", c.optInt("ov", 1)).put("bub", c.optInt("bub", 0))
                 .put("on", prefs.getBoolean("gm_on", false))
+                .put("boost", c.optInt("boost", 1))
+                .put("pkg", prefs.getString("gm_pkg", "") ?: "")
+                .put("start", prefs.getLong("gm_t", 0L))
                 .put("dndOk", try { getSystemService(android.app.NotificationManager::class.java).isNotificationPolicyAccessGranted } catch (e: Throwable) { false })
                 .put("ovOk", Settings.canDrawOverlays(this@OsActivity)).toString()
         }
@@ -762,12 +788,24 @@ class OsActivity : AppCompatActivity() {
             runOnUiThread { try { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { } }
         }
         @JavascriptInterface fun gameStats(): String = prefs.getString("gm_stats", "{}") ?: "{}"
+        /** Số liệu máy cho Game Center: RAM đã dùng (%), pin (%), nhiệt độ pin (°C). */
+        @JavascriptInterface fun gameSys(): String {
+            val o = JSONObject().put("ram", GameTools.ramPct(this@OsActivity)).put("bat", GameTools.batPct(this@OsActivity))
+            GameTools.batTemp(this@OsActivity)?.let { o.put("temp", it) }
+            return o.toString()
+        }
+        /** RAM còn trống hiện tại (MB), dùng để so sánh trước và sau khi dọn. */
+        @JavascriptInterface fun gameFree(): Long = GameTools.freeMb(this@OsActivity)
+        @JavascriptInterface fun gameBoost(): Int = GameTools.cleanRam(this@OsActivity)
+        @JavascriptInterface fun gameClean(): String = GameTools.fmtBytes(GameTools.cleanStorage(this@OsActivity))
         /** Mở game và bật chế độ chơi: Không làm phiền (chỉ báo thức), overlay thông số, bong bóng nổi. Về lại Launcher thì tự trả lại như cũ. */
         @JavascriptInterface fun gameStart(pkg: String): Boolean {
             val li = packageManager.getLaunchIntentForPackage(pkg) ?: return false
             val c = gmCfg()
             runOnUiThread {
                 try {
+                    if (prefs.getBoolean("gm_on", false)) gameLog()
+                    if (c.optInt("boost", 1) != 0) { try { GameTools.cleanRam(this@OsActivity) } catch (e: Throwable) { } }
                     val canOv = Settings.canDrawOverlays(this@OsActivity)
                     if (c.optInt("dnd", 1) != 0) {
                         val nm = getSystemService(android.app.NotificationManager::class.java)
@@ -780,11 +818,16 @@ class OsActivity : AppCompatActivity() {
                         androidx.core.content.ContextCompat.startForegroundService(this@OsActivity, Intent(this@OsActivity, StatsOverlayService::class.java))
                         prefs.edit().putBoolean("gm_ovs", true).apply()
                     }
-                    if (c.optInt("bub", 0) != 0 && canOv && !prefs.getBoolean("bub_on", false)) {
-                        androidx.core.content.ContextCompat.startForegroundService(this@OsActivity, Intent(this@OsActivity, FloatingBubbleService::class.java))
-                        prefs.edit().putBoolean("gm_bubs", true).apply()
+                    if (c.optInt("bub", 0) != 0 && canOv) {
+                        // bong bóng 🎮 + thanh công cụ trên + bảng Tăng tốc của GameService
+                        val gp = GameAssist.sp(this@OsActivity)
+                        if (!gp.getBoolean("bubble_on", false) && !gp.getBoolean("tb_on", false)) {
+                            gp.edit().putBoolean("bubble_on", true).putBoolean("tb_on", true).apply()
+                            prefs.edit().putBoolean("gm_bubs", true).apply()
+                            GameService.sync(this@OsActivity)
+                        }
                     }
-                    prefs.edit().putBoolean("gm_on", true).putLong("gm_t", System.currentTimeMillis()).apply()
+                    prefs.edit().putBoolean("gm_on", true).putLong("gm_t", System.currentTimeMillis()).putString("gm_pkg", pkg).apply()
                     try {
                         val st = JSONObject(prefs.getString("gm_stats", "{}") ?: "{}")
                         val en = st.optJSONObject(pkg) ?: JSONObject()
@@ -894,6 +937,35 @@ class OsActivity : AppCompatActivity() {
                     val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
                     am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
                     am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+                } catch (e: Throwable) { }
+            }
+        }
+        /** Tắt nhạc thật sự: tạm dừng mọi phiên đang phát; nếu app không có phiên nhạc thì gửi phím PAUSE và giành audio focus để buộc nó dừng. */
+        @JavascriptInterface fun mediaStop() {
+            runOnUiThread {
+                val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                try {
+                    val access = androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this@OsActivity).contains(packageName)
+                    if (access) {
+                        val msm = getSystemService(Context.MEDIA_SESSION_SERVICE) as android.media.session.MediaSessionManager
+                        for (c in msm.getActiveSessions(ComponentName(this@OsActivity, SisoMediaListener::class.java))) {
+                            try {
+                                if (c.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING) c.transportControls.pause()
+                            } catch (e: Throwable) { }
+                        }
+                    }
+                } catch (e: Throwable) { }
+                try {
+                    am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE))
+                    am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE))
+                } catch (e: Throwable) { }
+                try {
+                    val l = android.media.AudioManager.OnAudioFocusChangeListener { }
+                    @Suppress("DEPRECATION")
+                    am.requestAudioFocus(l, android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.AUDIOFOCUS_GAIN)
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        try { @Suppress("DEPRECATION") am.abandonAudioFocus(l) } catch (e: Throwable) { }
+                    }, 1200)
                 } catch (e: Throwable) { }
             }
         }

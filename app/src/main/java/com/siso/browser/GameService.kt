@@ -55,7 +55,7 @@ class GameService : Service() {
 
         fun need(c: Context): Boolean {
             val p = GameAssist.sp(c)
-            return p.getBoolean("hud_on", false) || p.getBoolean("ch_on", false) || p.getBoolean("bubble_on", false)
+            return p.getBoolean("hud_on", false) || p.getBoolean("ch_on", false) || p.getBoolean("bubble_on", false) || p.getBoolean("tb_on", false)
         }
 
         /** Gọi sau khi đổi cài đặt: bật / tắt / cập nhật các overlay theo cấu hình. */
@@ -79,6 +79,12 @@ class GameService : Service() {
     private var bubbleLp: WindowManager.LayoutParams? = null
     private var panel: LinearLayout? = null
     private var panelTitle: TextView? = null
+    private var tbar: LinearLayout? = null
+    private var tbarTxt: TextView? = null
+    private var timerEnd = 0L
+    private var timerNotified = true
+    private var timerMin = 0L
+    private var page = 0   // 0 chính, 1 thông số, 2 tâm ảo, 3 thiết bị
 
     private var lastRx = 0L
     private var lastTx = 0L
@@ -110,7 +116,7 @@ class GameService : Service() {
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
         startFg()
         if (i?.action == ACTION_STOP) {
-            p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).apply()
+            p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).putBoolean("tb_on", false).apply()
             stopSelf(); return START_NOT_STICKY
         }
         if (!Settings.canDrawOverlays(this) || !need(this)) { stopSelf(); return START_NOT_STICKY }
@@ -154,7 +160,8 @@ class GameService : Service() {
         if (!need(this)) { stopSelf(); return }
         if (p.getBoolean("hud_on", false)) { if (hud == null) addHud(); styleHud() } else removeHud()
         if (p.getBoolean("ch_on", false)) { if (cross == null) addCross(); styleCross() } else removeCross()
-        if (p.getBoolean("bubble_on", false)) { if (bubble == null) addBubble() } else { closePanel(); removeBubble() }
+        if (p.getBoolean("bubble_on", false)) { if (bubble == null) addBubble() } else { if (!p.getBoolean("tb_on", false)) closePanel(); removeBubble() }
+        if (p.getBoolean("tb_on", false)) { if (tbar == null) addTopBar() } else removeTopBar()
         h.removeCallbacks(tick)
         h.post(tick)
     }
@@ -163,6 +170,7 @@ class GameService : Service() {
     private fun removeHud() { removeView(hud); hud = null; hudLp = null }
     private fun removeCross() { removeView(cross); cross = null }
     private fun removeBubble() { removeView(bubble); bubble = null; bubbleLp = null }
+    private fun removeTopBar() { removeView(tbar); tbar = null; tbarTxt = null }
 
     /** Kéo để đổi vị trí; chạm nhẹ (không kéo) thì gọi onTap. */
     private fun makeDraggable(v: View, l: WindowManager.LayoutParams, kx: String, ky: String, onTap: (() -> Unit)?) {
@@ -256,7 +264,7 @@ class GameService : Service() {
         tickN++
         val now = System.currentTimeMillis()
         val elapsed = now - p.getLong("play_start", now)
-        panelTitle?.text = "Hỗ trợ game · " + fmtDur(elapsed)
+        if (page == 0) panelTitle?.text = "Hỗ trợ game · " + fmtDur(elapsed)
 
         // nhắc nghỉ
         val rest = p.getInt("rest_min", 0)
@@ -268,6 +276,7 @@ class GameService : Service() {
             }
         }
 
+        updateBar(now)
         val t = hud ?: return
         fun on(k: String, d: Boolean = true) = p.getBoolean(k, d)
         val gb = 1024.0 * 1024 * 1024
@@ -396,7 +405,7 @@ class GameService : Service() {
         try { wm.addView(t, l); bubble = t; bubbleLp = l } catch (e: Exception) { }
     }
 
-    private fun togglePanel() { if (panel != null) closePanel() else openPanel() }
+    private fun togglePanel() { if (panel != null) { closePanel(); page = 0 } else { page = 0; openPanel() } }
 
     private fun closePanel() { removeView(panel); panel = null; panelTitle = null }
 
@@ -437,7 +446,8 @@ class GameService : Service() {
 
     private fun openPanel() {
         closePanel()
-        val bl = bubbleLp ?: return
+        val bx = bubbleLp?.x ?: dp(56)
+        val by = bubbleLp?.y ?: dp(40)
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         box.setPadding(dp(10), dp(8), dp(10), dp(10))
@@ -453,9 +463,30 @@ class GameService : Service() {
         head.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val x = TextView(this)
         x.text = "✕"; x.textSize = 16f; x.setTextColor(0xFFE8ECF5.toInt()); x.setPadding(dp(10), dp(4), dp(4), dp(4))
-        x.setOnClickListener { closePanel() }
+        x.setOnClickListener { closePanel(); page = 0 }
         head.addView(x)
         box.addView(head)
+
+        if (page != 0) { buildPage(box); showPanel(box, bx, by); return }
+
+        // ---- Tăng tốc (kiểu GameTurbo): số liệu máy, dọn RAM, dọn cache, chụp màn hình, hẹn giờ
+        val stat = TextView(this)
+        stat.setTextColor(0xFFB8C2E0.toInt()); stat.textSize = 12f
+        stat.text = statLine()
+        box.addView(stat, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(4) })
+        box.addView(row(chip("⚡ Tăng tốc (dọn RAM)", true) { boost() }))
+        box.addView(row(
+            chip("Giải phóng dung lượng", false) { freeStorage() },
+            chip("Chụp màn hình", false) { shot() }
+        ))
+        box.addView(row(
+            chip(recLabel(), RecordService.recording) { toggleRecord() },
+            chip("Mic khi quay", p.getBoolean("rec_mic", false)) { flip("rec_mic", false) }
+        ))
+        box.addView(row(
+            chip(timerLabel(), timerEnd > System.currentTimeMillis()) { cycleTimer() },
+            chip("Thanh công cụ trên", p.getBoolean("tb_on", false)) { flip("tb_on", false) }
+        ))
 
         box.addView(row(
             chip("Thông số", p.getBoolean("hud_on", false)) { flip("hud_on", false) },
@@ -523,6 +554,16 @@ class GameService : Service() {
         }
 
         box.addView(row(
+            chip("Cài đặt thông số ›", false) { page = 1; openPanel() },
+            chip("Cài đặt tâm ảo ›", false) { page = 2; openPanel() }
+        ))
+        box.addView(row(
+            chip("Thiết bị kết nối ›", false) { page = 3; openPanel() },
+            chip("Đặt lại giờ chơi", false) {
+                p.edit().putLong("play_start", System.currentTimeMillis()).apply(); restDone = 0; toast("Đã đặt lại giờ chơi")
+            }
+        ))
+        box.addView(row(
             chip("Auto Click", false) {
                 val svc = ClickerService.inst
                 if (svc == null) toast("Cần bật dịch vụ Siso Auto Click trong Trợ năng")
@@ -533,32 +574,299 @@ class GameService : Service() {
                     svc.begin(name); closePanel()
                 }
             },
-            chip("Đặt lại giờ", false) {
-                p.edit().putLong("play_start", System.currentTimeMillis()).apply(); restDone = 0; toast("Đã đặt lại giờ chơi")
+            chip("Chỉnh phím", false) {
+                val s = ClickerService.inst
+                if (s == null) toast("Cần bật dịch vụ Siso Auto Click trong Trợ năng")
+                else { closePanel(); s.game.editLayout() }
             }
         ))
         box.addView(row(
-            chip("Mở menu game", false) {
-                try { startActivity(Intent(this, GameActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
-                closePanel()
-            },
-            chip("Tắt hết", false) {
-                p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).apply()
+            chip("Dừng mọi overlay", false) {
+                p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).putBoolean("tb_on", false).apply()
                 applyConfig()
             }
         ))
 
+        showPanel(box, bx, by)
+    }
+
+    /** Đặt bảng lên màn hình: thanh app bên cạnh + nội dung cuộn được. */
+    private fun showPanel(box: LinearLayout, bx: Int, by: Int) {
         val dm = resources.displayMetrics
-        val w = minOf(dm.widthPixels - dp(16), dp(290))
+        val apps = GameTools.quickApps(this)
+        val sideW = if (apps.isEmpty()) 0 else dp(48)
+        val w = minOf(dm.widthPixels - dp(16), dp(300) + sideW)
+        val outer = LinearLayout(this)
+        outer.orientation = LinearLayout.HORIZONTAL
+        if (apps.isNotEmpty()) outer.addView(sidebar(apps), LinearLayout.LayoutParams(sideW - dp(6), LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+        val sc = android.widget.ScrollView(this)
+        sc.isVerticalScrollBarEnabled = false
+        sc.addView(box)
+        outer.addView(sc, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val l = lp(w, WindowManager.LayoutParams.WRAP_CONTENT, true)
-        l.x = (bl.x + dp(52)).coerceIn(dp(8), (dm.widthPixels - w - dp(8)).coerceAtLeast(dp(8)))
-        l.y = bl.y.coerceIn(dp(8), (dm.heightPixels - dp(330)).coerceAtLeast(dp(8)))
-        try { wm.addView(box, l); panel = box } catch (e: Exception) { }
+        l.x = (bx + dp(52)).coerceIn(dp(8), (dm.widthPixels - w - dp(8)).coerceAtLeast(dp(8)))
+        if (dm.widthPixels > dm.heightPixels) {
+            // màn ngang (đang chơi game): bảng cao hơn màn hình thì cuộn trong khung
+            l.y = dp(8); l.height = (dm.heightPixels - dp(16)).coerceAtLeast(dp(200))
+        } else {
+            l.y = by.coerceIn(dp(8), (dm.heightPixels - dp(330)).coerceAtLeast(dp(8)))
+        }
+        try { wm.addView(outer, l); panel = outer } catch (e: Exception) { }
+    }
+
+    // ---------------------------------------------------------------- quay video
+
+    private fun recLabel(): String {
+        if (!RecordService.recording) return "⏺ Quay video"
+        val sec = (System.currentTimeMillis() - RecordService.startedAt) / 1000L
+        return "⏹ Dừng " + String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60)
+    }
+
+    private fun toggleRecord() {
+        if (RecordService.recording) {
+            RecordService.stop(this)
+        } else {
+            closePanel()
+            try { startActivity(Intent(this, RecordActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            catch (e: Exception) { toast("Không mở được hộp thoại quay màn hình") }
+        }
+        h.postDelayed({ if (panel != null) openPanel() }, 1500)
+    }
+
+    // ---------------------------------------------------------------- các trang cài đặt nổi (không rời game)
+
+    private fun back(): LinearLayout = row(chip("‹ Quay lại", false) { page = 0; openPanel() })
+
+    private fun stepper(box: LinearLayout, label: String, key: String, min: Int, max: Int, def: Int, step: Int, unit: String = "") {
+        val r = LinearLayout(this)
+        r.orientation = LinearLayout.HORIZONTAL
+        r.gravity = Gravity.CENTER_VERTICAL
+        val t = TextView(this)
+        t.text = label + ": " + p.getInt(key, def) + unit
+        t.setTextColor(0xFFE8ECF5.toInt()); t.textSize = 12.5f
+        r.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        fun chg(d: Int) {
+            p.edit().putInt(key, (p.getInt(key, def) + d).coerceIn(min, max)).apply()
+            applyConfig(); openPanel()
+        }
+        fun lpb() = LinearLayout.LayoutParams(dp(46), LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+        r.addView(chip("−", false) { chg(-step) }, lpb())
+        r.addView(chip("+", false) { chg(step) }, lpb())
+        box.addView(r)
+    }
+
+    private fun buildPage(box: LinearLayout) {
+        box.addView(back())
+        when (page) {
+            1 -> buildHudPage(box)
+            2 -> buildCrossPage(box)
+            3 -> buildDevicesPage(box)
+        }
+    }
+
+    private fun buildHudPage(box: LinearLayout) {
+        panelTitle?.text = "Thông số"
+        box.addView(row(
+            chip("Hiện thông số", p.getBoolean("hud_on", false)) { flip("hud_on", false) },
+            chip("Khoá vị trí", p.getBoolean("hud_lock", false)) { flip("hud_lock", false) }
+        ))
+        val items = listOf(
+            Triple("Pin", "hud_bat", true), Triple("Nhiệt độ", "hud_temp", true), Triple("RAM", "hud_ram", true),
+            Triple("Xung CPU", "hud_cpu", true), Triple("Mạng", "hud_net", true), Triple("Ping", "hud_ping", true),
+            Triple("FPS / Hz", "hud_fps", true), Triple("Giờ", "hud_clock", false), Triple("Giờ chơi", "hud_play", true)
+        )
+        items.chunked(3).forEach { c ->
+            val cs = c.map { t -> chip(t.first, p.getBoolean(t.second, t.third)) { flip(t.second, t.third) } }
+            box.addView(row(*cs.toTypedArray()))
+        }
+        val host = p.getString("ping_host", "8.8.8.8:53") ?: "8.8.8.8:53"
+        box.addView(row(
+            chip("Ping Google", host == "8.8.8.8:53") { p.edit().putString("ping_host", "8.8.8.8:53").apply(); openPanel() },
+            chip("Ping Cloudflare", host == "1.1.1.1:443") { p.edit().putString("ping_host", "1.1.1.1:443").apply(); openPanel() }
+        ))
+        stepper(box, "Cỡ chữ", "hud_size", 9, 20, 12, 1)
+        stepper(box, "Độ đậm nền", "hud_alpha", 20, 100, 80, 10, "%")
+        val rest = p.getInt("rest_min", 0)
+        val opts = listOf(0, 30, 45, 60)
+        box.addView(row(*opts.map { m ->
+            chip(if (m == 0) "Không nhắc nghỉ" else "Nghỉ ${m}p", rest == m) { p.edit().putInt("rest_min", m).apply(); restDone = 0; openPanel() }
+        }.toTypedArray()))
+    }
+
+    private fun buildCrossPage(box: LinearLayout) {
+        panelTitle?.text = "Tâm ảo"
+        box.addView(row(chip("Hiện tâm ảo", p.getBoolean("ch_on", false)) { flip("ch_on", false) }))
+        val st = p.getInt("ch_style", 0).coerceIn(0, CH_STYLES.size - 1)
+        CH_STYLES.toList().chunked(2).forEachIndexed { r, two ->
+            box.addView(row(*two.mapIndexed { j, n ->
+                val idx = r * 2 + j
+                chip(n, st == idx) { p.edit().putInt("ch_style", idx).apply(); applyConfig(); openPanel() }
+            }.toTypedArray()))
+        }
+        val dots = LinearLayout(this)
+        dots.orientation = LinearLayout.HORIZONTAL
+        dots.gravity = Gravity.CENTER
+        val sel = p.getInt("ch_color", 0)
+        CH_COLORS.forEachIndexed { i, col ->
+            val d = View(this)
+            d.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(col)
+                setStroke(dp(if (i == sel) 3 else 1), if (i == sel) Color.WHITE else 0x55888888)
+            }
+            d.setOnClickListener { p.edit().putInt("ch_color", i).apply(); applyConfig(); openPanel() }
+            dots.addView(d, LinearLayout.LayoutParams(dp(30), dp(30)).apply { setMargins(dp(5), dp(6), dp(5), dp(6)) })
+        }
+        box.addView(dots)
+        stepper(box, "Kích thước", "ch_size", 16, 160, 40, 8, " dp")
+        stepper(box, "Độ đậm", "ch_alpha", 10, 100, 90, 10, "%")
+        stepper(box, "Lệch ngang", "ch_dx", -150, 150, 0, 10, " dp")
+        stepper(box, "Lệch dọc", "ch_dy", -150, 150, 0, 10, " dp")
+    }
+
+    private fun buildDevicesPage(box: LinearLayout) {
+        panelTitle?.text = "Thiết bị kết nối"
+        val ds = GameAssist.devices(this)
+        if (ds.isEmpty()) {
+            val t = TextView(this); t.text = "Không thấy thiết bị nào."; t.setTextColor(0xFFB8C2E0.toInt()); t.textSize = 13f
+            t.setPadding(dp(6), dp(10), dp(6), dp(10)); box.addView(t)
+        }
+        ds.forEach { d ->
+            val t = TextView(this)
+            t.text = d.glyph + "  " + d.name + "\n" + d.kind
+            t.setTextColor(0xFFE8ECF5.toInt()); t.textSize = 13f
+            t.setPadding(dp(6), dp(6), dp(6), dp(6))
+            box.addView(t)
+        }
+    }
+
+    /** Thanh app mở nhanh bên cạnh bảng điều khiển. */
+    private fun sidebar(apps: List<GameTools.QuickApp>): LinearLayout {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.gravity = Gravity.CENTER_HORIZONTAL
+        col.setPadding(dp(3), dp(8), dp(3), dp(8))
+        col.background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(0xF2151A2A.toInt()); setStroke(dp(1), 0x33FFFFFF) }
+        apps.forEach { a ->
+            val iv = android.widget.ImageView(this)
+            iv.setImageDrawable(a.icon)
+            iv.setOnClickListener {
+                closePanel()
+                try { packageManager.getLaunchIntentForPackage(a.pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } catch (e: Exception) { }
+            }
+            col.addView(iv, LinearLayout.LayoutParams(dp(34), dp(34)).apply { setMargins(0, dp(4), 0, dp(4)) })
+        }
+        return col
+    }
+
+    // ---------------------------------------------------------------- công cụ Tăng tốc
+
+    private fun statLine(): String {
+        val bt = GameTools.batPct(this)
+        val tp = GameTools.batTemp(this)
+        return "RAM " + GameTools.ramPct(this) + "%  ·  Pin " + (if (bt < 0) "--" else "$bt%") +
+            (if (tp != null) "  ·  " + String.format(Locale.US, "%.1f°C", tp) else "")
+    }
+
+    private fun boost() {
+        val before = GameTools.freeMb(this)
+        val n = GameTools.cleanRam(this)
+        toast("Đang dọn $n app chạy nền…")
+        h.postDelayed({
+            val gain = GameTools.freeMb(this) - before
+            toast(if (gain > 0) "Đã giải phóng khoảng $gain MB RAM" else "RAM đã gọn, không dọn thêm được")
+            if (panel != null) openPanel()
+        }, 1200)
+    }
+
+    private fun freeStorage() {
+        val b = GameTools.cleanStorage(this)
+        toast("Đã xóa " + GameTools.fmtBytes(b) + " bộ nhớ đệm của Siso")
+    }
+
+    private fun shot() {
+        closePanel()
+        tbar?.visibility = View.INVISIBLE
+        h.postDelayed({
+            if (!GameTools.screenshot()) toast("Cần bật dịch vụ Siso Auto Click trong Trợ năng (Android 9 trở lên)")
+            h.postDelayed({ tbar?.visibility = View.VISIBLE }, 1200)
+        }, 350)
+    }
+
+    private fun toggleDnd() {
+        if (!GameAssist.hasDndAccess(this)) {
+            toast("Cấp quyền “Không làm phiền” cho Siso Browser")
+            try { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
+        } else {
+            GameAssist.setDnd(this, !GameAssist.dndOn(this))
+            toast(if (GameAssist.dndOn(this)) "Đã bật Không làm phiền" else "Đã tắt Không làm phiền")
+        }
+    }
+
+    private fun timerLabel(): String {
+        val left = timerEnd - System.currentTimeMillis()
+        return if (left > 0) "Hẹn giờ " + ((left + 59999L) / 60000L) + "p" else "Hẹn giờ"
+    }
+
+    /** Bấm lần lượt: 15, 30, 45, 60 phút rồi tắt. Hết giờ sẽ nhắc trên màn hình. */
+    private fun cycleTimer() {
+        val next = longArrayOf(15, 30, 45, 60).firstOrNull { it > timerMin } ?: 0L
+        timerMin = next
+        if (next == 0L) { timerEnd = 0L; toast("Đã tắt hẹn giờ") }
+        else { timerEnd = System.currentTimeMillis() + next * 60000L; timerNotified = false; toast("Hẹn giờ $next phút") }
+        if (panel != null) openPanel()
+    }
+
+    // ---------------------------------------------------------------- thanh công cụ trên cùng
+
+    private fun addTopBar() {
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = Gravity.CENTER_VERTICAL
+        bar.setPadding(dp(10), dp(2), dp(6), dp(2))
+        bar.background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(0xCC0B1020.toInt()); setStroke(dp(1), accent()) }
+        val txt = TextView(this)
+        txt.typeface = Typeface.MONOSPACE
+        txt.setTextColor(Color.WHITE)
+        txt.textSize = 11f
+        txt.text = "…"
+        bar.addView(txt)
+        tbarTxt = txt
+        fun ib(label: String, go: () -> Unit) {
+            val v = TextView(this)
+            v.text = label; v.textSize = 16f; v.setTextColor(Color.WHITE)
+            v.setPadding(dp(9), dp(5), dp(9), dp(5))
+            v.setOnClickListener { go() }
+            bar.addView(v)
+        }
+        ib("📷") { shot() }
+        ib("⏺") { toggleRecord() }
+        ib("🧹") { boost() }
+        ib("🌙") { toggleDnd() }
+        ib("⚙") { togglePanel() }
+        val l = lp(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, true)
+        l.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        l.x = 0; l.y = dp(4)
+        try { wm.addView(bar, l); tbar = bar } catch (e: Exception) { }
+    }
+
+    private fun updateBar(now: Long) {
+        if (timerEnd > 0L && now >= timerEnd && !timerNotified) {
+            timerNotified = true; timerEnd = 0L; timerMin = 0L
+            Toast.makeText(this, "Hết giờ hẹn. Nghỉ tay một chút nhé", Toast.LENGTH_LONG).show()
+        }
+        val t = tbarTxt ?: return
+        val bt = GameTools.batPct(this)
+        val d = (getSystemService(DISPLAY_SERVICE) as DisplayManager).getDisplay(0)
+        val left = timerEnd - now
+        t.text = "RAM " + GameTools.ramPct(this) + "%  Pin " + (if (bt < 0) "--" else "$bt%") +
+            (if (d != null) "  " + Math.round(d.refreshRate) + "Hz" else "") +
+            (if (left > 0) "  ⏳" + ((left + 59999L) / 60000L) + "p" else "") +
+            (if (RecordService.recording) "  ● " + recLabel().removePrefix("⏹ Dừng ") else "")
     }
 
     override fun onDestroy() {
         h.removeCallbacks(tick)
-        closePanel(); removeHud(); removeCross(); removeBubble()
+        closePanel(); removeHud(); removeCross(); removeBubble(); removeTopBar()
         p.edit().putLong("play_start", 0L).apply()
         super.onDestroy()
     }

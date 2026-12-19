@@ -276,7 +276,8 @@ kbd{font:600 11px ui-monospace,Menlo,Consolas,monospace;padding:2px 7px;border-r
 #live .eq.on i:nth-child(2){animation-delay:.2s}#live .eq.on i:nth-child(3){animation-delay:.4s}#live .eq.on i:nth-child(4){animation-delay:.1s}
 #live .lc{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
 #live .lc span{padding:5px 11px;border-radius:999px;font-size:12px;color:var(--fg);box-shadow:0 4px 14px rgba(0,0,0,.16);animation:livein .45s var(--e)}
-#live .lx{all:unset;cursor:pointer;font-size:11px;color:var(--mut);padding:0 8px}
+#live .lx{all:unset;cursor:pointer;font-size:12px;color:var(--fg);padding:6px 14px;border-radius:999px;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px)}
+#live .lb .cl{font-size:14px;color:var(--mut)}
 @keyframes livein{from{opacity:0;transform:translateY(-10px) scale(.94)}to{opacity:1;transform:none}}
 @keyframes leq{0%,100%{height:4px}50%{height:16px}}
 </style>
@@ -661,7 +662,29 @@ function realFiles(b){const N=window.SisoNative;let path='',data=null,quick=[];
  try{if(N.fsAccess())load('');else draw()}catch(e){draw()}}
 
 /* ===== Hỗ trợ chơi game: game trên máy, chế độ chơi (Không làm phiền, overlay, bong bóng) ===== */
-function realGames(b){const N=window.SisoNative;let pick=false,q='',apps=[];
+function realGames(b){const N=window.SisoNative;let pick=false,q='',apps=[],cfgOpen=false,sortM=0;const SORTS=['Gần đây','Chơi nhiều','Tên A-Z'];
+ const dur=ms=>{const m=Math.round(ms/60000);return m<1?'dưới 1 phút':m<60?m+' phút':Math.floor(m/60)+' giờ'+(m%60?' '+(m%60)+' phút':'')},clk=ms=>{const t=Math.max(0,Math.floor(ms/1000)),h=Math.floor(t/3600),m=Math.floor(t%3600/60),sc=t%60,z=n=>(n<10?'0':'')+n;return (h?h+':':'')+z(m)+':'+z(sc)};
+ const stat=s=>s?'Đã chơi '+s.n+' lần'+(s.ms?' · '+dur(s.ms):'')+' · '+nAgo(s.t):'Chưa chơi qua Launcher';
+ if(!document.getElementById('gcss')){const s=document.createElement('style');s.id='gcss';s.textContent=`
+.gc{border-radius:16px;padding:12px;color:#e8f4ff;background:radial-gradient(120% 90% at 50% 110%,#0c6e8f 0%,#08243a 55%,#050d18 100%);min-height:300px;display:flex;flex-direction:column;gap:10px}
+.gc-top{display:flex;align-items:center;gap:8px}
+.gc-pill{padding:5px 12px;border-radius:99px;font-size:12px;background:rgba(0,230,255,.12);border:1px solid rgba(0,230,255,.35)}
+.gc-pill b{color:#5ff3ff;font-weight:600}
+.gc-ic{width:34px;height:34px;border-radius:50%;border:1px solid rgba(0,230,255,.45);background:rgba(0,230,255,.1);color:#5ff3ff;font-size:16px;cursor:pointer}
+.gc-row{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 10px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.gc-row::-webkit-scrollbar{display:none}
+.gc-card{flex:none;width:min(78%,250px);scroll-snap-align:center;border-radius:14px;overflow:hidden;cursor:pointer;background:rgba(5,13,24,.6);border:1px solid rgba(0,230,255,.35);box-shadow:0 0 18px rgba(0,200,255,.15)}
+.gc-art{height:130px;display:flex;align-items:center;justify-content:center;background:linear-gradient(140deg,hsl(var(--h),70%,38%),hsl(calc(var(--h) + 50),70%,14%))}
+.gc-art img{width:76px;height:76px;border-radius:18px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+.gc-art span{font-size:26px;font-weight:700;opacity:.8}
+.gc-meta{padding:8px 12px 2px}.gc-meta b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gc-meta small{color:#9fc4d6}
+.gc-go{display:block;margin:8px 12px 12px;width:calc(100% - 24px);padding:9px;border:0;border-radius:99px;font-weight:600;color:#04202b;background:linear-gradient(90deg,#3cf0ff,#7be9ff);cursor:pointer}
+.gc-empty{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;color:#9fc4d6;line-height:1.6}
+.gc-card{position:relative}.gc-x{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(0,0,0,.4);color:#cfefff;font-size:12px;cursor:pointer}
+.gc-now{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-radius:12px;background:rgba(60,240,150,.12);border:1px solid rgba(60,240,150,.4);font-size:13px}.gc-now b{color:#7dffc0;font-weight:600}.gc-end{border:0;border-radius:99px;padding:6px 12px;font-weight:600;color:#04202b;background:#7dffc0;cursor:pointer}
+.gc-sub{font-size:11px;color:#9fc4d6;margin:0 2px -4px}
+.gc-bar{margin-top:auto;display:flex;justify-content:space-between;padding:11px 16px;border-radius:12px;cursor:pointer;background:rgba(0,230,255,.1);border:1px solid rgba(0,230,255,.3);color:#cfefff}
+`;document.head.appendChild(s)}
  try{apps=JSON.parse(N.apps())}catch(e){}
  const seen={};apps=apps.filter(a=>seen[a.p]?0:(seen[a.p]=1));
  const J=(f,d)=>{try{return JSON.parse(N[f]())}catch(e){return d}};
@@ -670,26 +693,42 @@ function realGames(b){const N=window.SisoNative;let pick=false,q='',apps=[];
  const list=()=>{const set=new Set(J('gameList',[])),S=J('gameStats',{});
   if(pick){const n=q.trim().toLowerCase();return apps.filter(a=>!n||a.n.toLowerCase().includes(n)).map(a=>'<label class="row" style="cursor:pointer"><span style="flex:none">'+ico(a)+'</span><span class="grow">'+nEsc(a.n)+'</span><input type="checkbox" data-gc="'+nEsc(a.p)+'" '+(set.has(a.p)?'checked':'')+'></label>').join('')||'<small style="color:var(--mut)">Không có ứng dụng phù hợp</small>'}
   const mine=apps.filter(a=>set.has(a.p));
-  return mine.length?mine.map(a=>{const s=S[a.p];return'<div class="row"><span style="flex:none">'+ico(a)+'</span><div class="grow"><b>'+nEsc(a.n)+'</b><small>'+(s?'Đã chơi '+s.n+' lần · '+nAgo(s.t):'Chưa chơi qua Launcher')+'</small></div><button class="btn sel" data-gp="'+nEsc(a.p)+'">Chơi</button></div>'}).join(''):'<div class="card" style="color:var(--mut)">Chưa có game nào. Bấm "Thêm game" để chọn game trên máy.</div>'};
+  return mine.length?mine.map(a=>{const s=S[a.p];return'<div class="row"><span style="flex:none">'+ico(a)+'</span><div class="grow"><b>'+nEsc(a.n)+'</b><small>'+stat(s)+'</small></div><button class="btn" data-grm="'+nEsc(a.p)+'" title="Gỡ khỏi Game Center" aria-label="Gỡ khỏi Game Center">✕</button><button class="btn sel" data-gp="'+nEsc(a.p)+'">Chơi</button></div>'}).join(''):'<div class="card" style="color:var(--mut)">Chưa có game nào. Bấm "Thêm game" để chọn game trên máy.</div>'};
+ const gcView=c=>{const set=new Set(J('gameList',[])),S=J('gameStats',{}),sy=J('gameSys',{});
+  const mine=apps.filter(a=>set.has(a.p)).sort((x,y)=>sortM==1?((S[y.p]||{}).ms||0)-((S[x.p]||{}).ms||0):sortM==2?x.n.localeCompare(y.n,'vi'):((S[y.p]||{}).t||0)-((S[x.p]||{}).t||0));
+   const cur=c.on&&c.pkg?apps.find(a=>a.p==c.pkg):null,tot=Object.values(S).reduce((t,v)=>t+(v.ms||0),0);
+  const hue=p=>{let h=0;for(const ch of p)h=(h*31+ch.charCodeAt(0))%360;return h};
+  const cards=mine.map(a=>{const s=S[a.p];return'<div class="gc-card" data-gp="'+nEsc(a.p)+'" style="--h:'+hue(a.p)+'"><div class="gc-art">'+(a.i?'<img src="data:image/png;base64,'+a.i+'">':'<span>GM</span>')+'</div><button class="gc-x" data-grm="'+nEsc(a.p)+'" title="Gỡ khỏi Game Center" aria-label="Gỡ khỏi Game Center">✕</button><div class="gc-meta"><b>'+nEsc(a.n)+'</b><small>'+stat(s)+'</small></div><button class="gc-go" data-gp="'+nEsc(a.p)+'">Bắt đầu chơi</button></div>'}).join('');
+  b.innerHTML='<div class="gc"><div class="gc-top"><span class="gc-pill">RAM <b id="gr">'+(sy.ram==null?'--':sy.ram)+'%</b></span><span class="gc-pill">Pin <b id="gbt">'+(sy.bat==null||sy.bat<0?'--':sy.bat+'%')+'</b></span><span style="flex:1"></span><button class="gc-ic" data-gsort="1" title="Sắp xếp: '+SORTS[sortM]+'" aria-label="Đổi cách sắp xếp">↕</button><button class="gc-ic" data-gclean="1" title="Dọn bộ nhớ đệm" aria-label="Dọn bộ nhớ đệm">🧹</button><button class="gc-ic" data-gboost="1" title="Tăng tốc: dọn RAM" aria-label="Tăng tốc">⚡</button><button class="gc-ic" data-gpick="1" title="Thêm game" aria-label="Thêm game">＋</button></div>'+(cur?'<div class="gc-now"><span>Đang chơi <b>'+nEsc(cur.n)+'</b> · <b id="gel">'+clk(Date.now()-c.start)+'</b></span><button class="gc-end" data-ge="1">Kết thúc</button></div>':'')+(mine.length?'<div class="gc-sub">Sắp xếp: '+SORTS[sortM]+(tot?' · Tổng '+dur(tot):'')+'</div><div class="gc-row">'+cards+'</div>':'<div class="gc-empty">Chưa có game nào.<br>Bấm ＋ để chọn game trên máy.</div>')+'<div class="gc-bar" data-gcfg="1"><span>'+(c.on?'Đang trong chế độ chơi game':'Cài đặt chế độ chơi game')+'</span><span>›</span></div></div>'};
  const draw=()=>{const c=J('gameCfg',{});
   if(pick){b.innerHTML='<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><button class="btn" data-gb="1">‹ Xong</button><input id="gq" class="btn" placeholder="Tìm ứng dụng..." value="'+nEsc(q)+'" style="flex:1"></div><div id="gl">'+list()+'</div>';return}
-  b.innerHTML='<div class="card" style="margin-bottom:10px"><b style="font-size:15px">'+(c.on?'Đang trong chế độ chơi game':'Chế độ chơi game')+'</b><small style="display:block;color:var(--mut);margin-top:4px">Khi bấm Chơi, Launcher bật các mục dưới đây rồi mở game. Quay về Launcher là tự trả lại như cũ.</small>'+(c.on?'<button class="btn sel" data-ge="1" style="margin-top:8px">Kết thúc chế độ chơi</button>':'')+'</div>'+
+  if(!cfgOpen){gcView(c);return}
+  b.innerHTML='<div style="margin-bottom:8px"><button class="btn" data-gcb="1">‹ Game Center</button></div><div class="card" style="margin-bottom:10px"><b style="font-size:15px">'+(c.on?'Đang trong chế độ chơi game':'Chế độ chơi game')+'</b><small style="display:block;color:var(--mut);margin-top:4px">Khi bấm Chơi, Launcher bật các mục dưới đây rồi mở game. Quay về Launcher là tự trả lại như cũ.</small>'+(c.on?'<button class="btn sel" data-ge="1" style="margin-top:8px">Kết thúc chế độ chơi</button>':'')+'</div>'+
    sw('dnd','Không làm phiền','Chỉ cho báo thức, chặn thông báo làm phiền khi đang chơi',c.dnd)+(c.dnd&&!c.dndOk?'<div class="row"><div class="grow"><b>Cần cấp quyền</b><small>Cho phép Siso Browser đổi chế độ Không làm phiền</small></div><button class="btn sel" data-gperm="dnd">Cấp quyền</button></div>':'')+
    sw('ov','Overlay thông số','Pin, nhiệt độ, RAM, mạng, Hz nổi trên game',c.ov)+
-   sw('bub','Bong bóng nổi','Mở nhanh Siso Browser, Terminal, Auto Click ngay trong game',c.bub)+((c.ov||c.bub)&&!c.ovOk?'<div class="row"><div class="grow"><b>Cần cấp quyền</b><small>Bật "Hiển thị trên ứng dụng khác" cho Siso Browser</small></div><button class="btn sel" data-gperm="ov">Cấp quyền</button></div>':'')+
+   sw('boost','Tự dọn RAM trước khi vào game','Đóng app chạy nền để game có thêm bộ nhớ',c.boost)+
+   sw('bub','Bảng điều khiển trong game','Bong bóng 🎮 và thanh công cụ trên cùng: tăng tốc, chụp màn hình, không làm phiền, hẹn giờ, mở nhanh app',c.bub)+((c.ov||c.bub)&&!c.ovOk?'<div class="row"><div class="grow"><b>Cần cấp quyền</b><small>Bật "Hiển thị trên ứng dụng khác" cho Siso Browser</small></div><button class="btn sel" data-gperm="ov">Cấp quyền</button></div>':'')+
    '<div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0 6px"><b>Game của bạn</b><button class="btn" data-gpick="1">+ Thêm game</button></div><div id="gl">'+list()+'</div>'};
  b.onclick=e=>{const t=e.target;let x;
+  if(t.closest('[data-gcfg]')){cfgOpen=true;draw();return}
+  if(t.closest('[data-gcb]')){cfgOpen=false;draw();return}
+  if(x=t.closest('[data-grm]')){const g=apps.find(a=>a.p==x.dataset.grm);N.gameSet(x.dataset.grm,false);toast('Đã gỡ '+(g?g.n:'game')+' khỏi Game Center.');draw();return}
+   if(t.closest('[data-gsort]')){sortM=(sortM+1)%3;draw();return}
+   if(t.closest('[data-gclean]')){toast('Đã dọn bộ nhớ đệm: '+N.gameClean());return}
+   if(t.closest('[data-gboost]')){const f0=N.gameFree(),n=N.gameBoost();toast('Đang dọn '+n+' app chạy nền...');setTimeout(()=>{const g=N.gameFree()-f0;toast(g>0?'Đã giải phóng khoảng '+g+' MB RAM':'RAM đã gọn, không dọn thêm được');if(!cfgOpen&&!pick)draw()},1200);return}
   if(x=t.closest('[data-gp]')){if(!N.gameStart(x.dataset.gp))toast('Không mở được game này.',1);setTimeout(draw,600);return}
   if(t.closest('[data-ge]')){N.gameEnd();toast('Đã kết thúc chế độ chơi game.');setTimeout(draw,300);return}
   if(t.closest('[data-gpick]')){pick=true;q='';draw();return}
   if(t.closest('[data-gb]')){pick=false;draw();return}
   if(x=t.closest('[data-gperm]')){if(x.dataset.gperm=='dnd')N.gameDndRequest();else N.overlayRequest()}};
  b.onchange=e=>{const t=e.target;
-  if(t.dataset.gk){const c=J('gameCfg',{});const o={dnd:c.dnd,ov:c.ov,bub:c.bub};o[t.dataset.gk]=t.checked?1:0;N.gameCfgSave(JSON.stringify(o));if(t.checked&&t.dataset.gk=='dnd'&&!c.dndOk)N.gameDndRequest();draw()}
+  if(t.dataset.gk){const c=J('gameCfg',{});const o={dnd:c.dnd,ov:c.ov,bub:c.bub,boost:c.boost};o[t.dataset.gk]=t.checked?1:0;N.gameCfgSave(JSON.stringify(o));if(t.checked&&t.dataset.gk=='dnd'&&!c.dndOk)N.gameDndRequest();draw()}
   else if(t.dataset.gc){N.gameSet(t.dataset.gc,t.checked)}};
  b.oninput=e=>{if(e.target.id=='gq'){q=e.target.value;const g=b.querySelector('#gl');if(g)g.innerHTML=list()}};
  const vis=()=>{if(!b.isConnected){document.removeEventListener('visibilitychange',vis);return}if(!document.hidden&&!pick)draw()};
  document.addEventListener('visibilitychange',vis);
+ const iv=setInterval(()=>{if(!b.isConnected){clearInterval(iv);return}if(document.hidden||pick||cfgOpen)return;const sy=J('gameSys',{}),r=b.querySelector('#gr'),t2=b.querySelector('#gbt');if(r&&sy.ram!=null)r.textContent=sy.ram+'%';if(t2&&sy.bat!=null)t2.textContent=sy.bat<0?'--':sy.bat+'%'},4000);
+ const iv2=setInterval(()=>{if(!b.isConnected){clearInterval(iv2);return}const e=b.querySelector('#gel');if(e&&!document.hidden){const c=J('gameCfg',{});if(c.on&&c.start)e.textContent=clk(Date.now()-c.start)}},1000);
  draw()}
 
 /* ===== Tự phát hiện lỗi Launcher: lỗi dồn dập -> đóng cửa sổ, về màn hình chính ===== */
@@ -1072,7 +1111,7 @@ setWp(0);load();st.compact=SISO_MODE=='pe';applyLay();drawIcons();renderBar();bo
 (function(){
  const N=window.SisoNative;if(!N||!N.live)return;
  const box=document.getElementById('live');if(!box)return;
- let hid=false,art='',lastKey='',asked=false,sig='';
+ let hid=false,hidKey='',art='',lastKey='',asked=false,sig='';
  function tick(){
   if(document.hidden)return;
   const lk=document.getElementById('lock');
@@ -1083,6 +1122,7 @@ setWp(0);load();st.compact=SISO_MODE=='pe';applyLay();drawIcons();renderBar();bo
   if(d.ov)chips.push('Overlay thông số đang bật');
   if(dnd)chips.push('Không làm phiền');
   const hasMusic=!!d.title||d.music;
+  if(hid&&(!hasMusic||(d.key&&d.key!==hidKey)))hid=false;
   if(d.key&&d.key!==lastKey){lastKey=d.key;art=d.art||''}
   const playing=d.title?d.playing:d.music;
   const s=JSON.stringify([hasMusic,d.title,d.artist,playing,art,chips,d.mediaAccess,hid,lk&&lk.style.display==='flex']);
@@ -1098,7 +1138,11 @@ setWp(0);load();st.compact=SISO_MODE=='pe';applyLay();drawIcons();renderBar();bo
    else if(!d.mediaAccess&&!asked){const l=document.createElement('a');l.textContent='Cấp quyền để hiện tên bài';l.onclick=()=>{asked=true;N.mediaAccessRequest()};t.appendChild(l)}
    const eq=document.createElement('div');eq.className='eq'+(playing?' on':'');eq.innerHTML='<i></i><i></i><i></i><i></i>';
    const bt=document.createElement('div');bt.className='lb';
-   [['«',88,''],[playing?'❙❙':'▸',85,'pp'],['»',87,'']].forEach(x=>{const e=document.createElement('button');e.textContent=x[0];if(x[2])e.className=x[2];e.setAttribute('aria-label',x[1]==85?'Phát/tạm dừng':x[1]==87?'Bài sau':'Bài trước');e.onclick=()=>{N.mediaKey(x[1]);setTimeout(tick,500)};bt.appendChild(e)});
+   [['«',88,''],[playing?'❙❙':'▸',85,'pp'],['»',87,''],['✕',0,'cl']].forEach(x=>{const e=document.createElement('button');e.textContent=x[0];if(x[2])e.className=x[2];e.setAttribute('aria-label',x[1]==0?'Ẩn thanh nhạc':x[1]==85?'Phát/tạm dừng':x[1]==87?'Bài sau':'Bài trước');
+    e.onclick=()=>{
+     if(x[1]==0){hid=true;hidKey=d.key||'';sig='';tick();return}
+     if(x[1]==85&&playing&&N.mediaStop){N.mediaStop()}else N.mediaKey(x[1]);
+     setTimeout(tick,500);setTimeout(tick,1500)};bt.appendChild(e)});
    m.append(a,t,eq,bt);box.appendChild(m);
   }
   if(chips.length){const c=document.createElement('div');c.className='lc';chips.forEach(x=>{const e=document.createElement('span');e.className='glass';e.textContent=x;c.appendChild(e)});box.appendChild(c)}

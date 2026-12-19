@@ -97,6 +97,25 @@ giữ màn hình sáng, chế độ game (toàn màn hình + khóa xoay), ẩn b
 - Cài đặt → **Hiện thời gian tải trang**: sau mỗi trang báo "Hiện hình" (lúc thấy nội dung đầu tiên) và "Tải xong".
 - Tra DNS trước khi bấm Enter (lúc đang gõ địa chỉ); màn chờ logo tự ẩn sau tối đa 5 giây (trước là 10 giây).
 
+## v1.14.0 — Quay video và mọi công cụ game dạng nổi
+- **Quay video màn hình** (⏺ trên bảng 🎮 hoặc thanh công cụ trên cùng): lần đầu Android hỏi quyền quay màn hình ngay trên game rồi tự đóng, không mở giao diện Siso. Video MP4 tối đa 1080p, 30 khung hình/giây, lưu vào **Phim / SisoRec** (Android 10 trở lên). Có tuỳ chọn **Mic khi quay**. Dừng bằng nút ⏹ trên bảng, thanh công cụ hoặc thông báo. Mã mới: `RecordService`, `RecordActivity`.
+- **Cài đặt nổi trong game**, không còn nhảy sang app Siso: bảng 🎮 có thêm trang **Thông số** (chọn mục, ping, cỡ chữ, độ đậm, khoá vị trí, nhắc nghỉ), **Tâm ảo** (kiểu, màu, cỡ, độ đậm, lệch), **Thiết bị kết nối**, và nút **Chỉnh phím** mở thẳng trình chỉnh phím trên game.
+- Còn phải rời game một lần khi cấp quyền hệ thống (Không làm phiền, chỉnh độ sáng, hiển thị trên app khác, Trợ năng). Chạm một app ở thanh bên cạnh thì mở app đó (Android không cho hiện app khác dạng cửa sổ nổi).
+
+## v1.13.1 — Trình chỉnh phím ngay trên game
+Hỗ trợ game → Gán phím → **Chỉnh phím trên game**, rồi mở game. Mọi thao tác làm trực tiếp trên màn hình game, không cần quay lại cài đặt:
+- **＋ Chạm**: nhấn một phím thật, nút hiện giữa màn hình, kéo tới chỗ cần chạm. **＋ Cần lái**: thêm cần W A S D (hoặc phím mũi tên nếu WASD đã dùng), chỉnh to nhỏ bằng Cần − / Cần +.
+- Chạm vào một nút để **đổi phím**, bấm **✕** ở góc nút để xoá, **↺ Khôi phục** về bản đã lưu, **✔ Lưu** để áp dụng.
+- Mở được cả khi chưa gán phím nào; Lưu xong tự bật Gán phím.
+
+## v1.13.0 — Game Center và bảng Tăng tốc
+- **Game Center** (Siso OS → Game Center): game của bạn thành thẻ lớn vuốt ngang, có RAM và pin ở trên, nút **Bắt đầu chơi**. Cài đặt chế độ chơi nằm ở thanh dưới cùng.
+- **Bảng điều khiển trong game** (bong bóng 🎮): thanh app mở nhanh bên cạnh (Siso, Facebook, Messenger, Zalo, YouTube... nếu đã cài), số liệu RAM / pin / nhiệt,
+  **Tăng tốc** (tắt tiến trình nền của app cài thêm, game đang chơi không bị đóng), **Giải phóng dung lượng** (xoá bộ nhớ đệm của Siso), **Chụp màn hình**
+  (qua dịch vụ Trợ năng Siso Auto Click, Android 9 trở lên), **Hẹn giờ** 15 / 30 / 45 / 60 phút.
+- **Thanh công cụ trên cùng**: RAM, pin, Hz và nút chụp, dọn RAM, không làm phiền, mở bảng. Bật trong Hỗ trợ game.
+- Giới hạn của Android: app thường không quay được video màn hình nền game nếu thiếu quyền ghi màn hình, không đọc được FPS của game khác, không xoá được cache của app khác.
+
 ## v1.12.0 — Hỗ trợ chơi game
 Menu ⋮ → **Hỗ trợ game** (◉), hoặc chạm bong bóng 🎮 nổi ngay trong game. Mã mới: `GameActivity` (cài đặt), `GameService` (overlay nổi),
 `GameKeys` (gán phím + macro, chạy trong dịch vụ Trợ năng Siso Auto Click), `GameAssist` (tiện ích, dữ liệu).
