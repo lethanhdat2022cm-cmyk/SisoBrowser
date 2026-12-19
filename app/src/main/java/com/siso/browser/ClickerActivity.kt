@@ -53,13 +53,15 @@ class ClickerActivity : AppCompatActivity() {
     private lateinit var body: LinearLayout
     private lateinit var bottom: LinearLayout
 
-    private val bg = 0xFF14291B.toInt()
-    private val card = 0xFF24402F.toInt()
-    private val sel = 0xFF2F5A40.toInt()
-    private val fg = 0xFFEAF5EE.toInt()
-    private val sub = 0xFFA3BBAA.toInt()
-    private val accent = 0xFF66C380.toInt()
-    private val ink = 0xFF0E2416.toInt()
+    // Bảng màu theo chủ đề sáng/tối và màu nhấn của trình duyệt (SisoTheme); lazy vì cần context.
+    private val dk by lazy { SisoTheme.dark(this) }
+    private val accent by lazy { SisoTheme.accent(this) }
+    private val bg by lazy { SisoTheme.bg(dk) }
+    private val card by lazy { if (dk) 0xFF1D2130.toInt() else 0xFFFFFFFF.toInt() }
+    private val sel by lazy { androidx.core.graphics.ColorUtils.blendARGB(card, accent, if (dk) 0.30f else 0.16f) }
+    private val fg by lazy { if (dk) 0xFFE8ECF5.toInt() else 0xFF1B2030.toInt() }
+    private val sub by lazy { if (dk) 0xFF9099B0.toInt() else 0xFF5C6378.toInt() }
+    private val ink by lazy { if (androidx.core.graphics.ColorUtils.calculateLuminance(accent) > 0.5) 0xFF0F1117.toInt() else Color.WHITE }
 
     private var page = 0
     private var prevPage = 0
@@ -73,6 +75,10 @@ class ClickerActivity : AppCompatActivity() {
         st = ClickerStore(this)
         window.statusBarColor = bg
         window.navigationBarColor = bg
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dk
+            isAppearanceLightNavigationBars = !dk
+        }
         val outer = LinearLayout(this)
         outer.orientation = LinearLayout.VERTICAL
         outer.setBackgroundColor(bg)

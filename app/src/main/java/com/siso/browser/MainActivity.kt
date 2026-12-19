@@ -73,6 +73,8 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val HOME = "https://siso.home/"
+        /** Launcher (SISO OS) gửi kèm để mở thẳng một tính năng của trình duyệt. */
+        const val EXTRA_ACTION = "siso_action"
         const val PROFILE_DEFAULT = "Sói Trắng [Studio]"
         val TAB_POS = arrayOf("Trên cùng", "Dưới cùng", "Bên trái", "Bên phải")
         val ACCENTS = intArrayOf(0, 0xFF6E5BFF.toInt(), 0xFFE8710A.toInt(), 0xFFB744B8.toInt(), 0xFF3D9DB8.toInt(),
@@ -352,6 +354,12 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         applyNightFilter()
         applyProxy()
         applyKeepOn(prefs.getBoolean("keepon", false))
+        // tự kiểm tra cập nhật âm thầm, tối đa 1 lần/ngày (không làm phiền nếu đang là bản mới nhất)
+        val lastCheck = prefs.getLong("updateCheckedAt", 0)
+        if (System.currentTimeMillis() - lastCheck > 24L * 60 * 60 * 1000) {
+            prefs.edit().putLong("updateCheckedAt", System.currentTimeMillis()).apply()
+            Updater.check(this, ::toast, true)
+        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { onBack() }
         })
@@ -361,11 +369,31 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         val fromIntent = intent?.data?.toString()
         val restored = restoreSession()
         if (fromIntent != null) newTab(fromIntent, false) else if (!restored) newTab(HOME, false)
+        if (savedInstanceState == null) runAction(intent?.getStringExtra(EXTRA_ACTION))
+    }
+
+    /** Mở thẳng một tính năng theo yêu cầu từ launcher SISO OS. */
+    private fun runAction(a: String?) {
+        when (a) {
+            "newtab" -> newTab(HOME, false)
+            "incognito" -> newTab(HOME, true)
+            "bookmarks" -> showList(bookmarks, "Dấu trang (giữ để xóa)")
+            "history" -> showList(history, "Lịch sử")
+            "reading" -> showList(readingList, "Danh sách đọc (giữ để xóa)")
+            "downloads" -> openDownloads()
+            "offline" -> showOffline()
+            "store" -> newTab(STORE_URL, false)
+            "code" -> openCode(false)
+            "html" -> openCode(true)
+            "settings" -> showSettings()
+            "appearance" -> showAppearance()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.data?.let { newTab(it.toString(), false) }
+        runAction(intent.getStringExtra(EXTRA_ACTION))
     }
 
     override fun onPause() {
@@ -2076,7 +2104,18 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         return v
     }
 
-    private class MenuTile(val glyph: String, val label: String, val on: Boolean, val act: () -> Unit)
+    private class MenuTile(val glyph: String, val label: String, val on: Boolean, val stay: Boolean = false, val act: () -> Unit)
+
+    /** Hỏi AI về trang đang xem (lấy chữ của trang làm ngữ cảnh). */
+    private fun askAi(first: String?) {
+        val chips = listOf("Tóm tắt trang này", "Giải thích đơn giản", "Dịch sang tiếng Việt", "Trang này có đáng tin không?")
+        val w = cur?.web
+        if (w == null) { Ai.showChat(this, "Hỏi AI", null, chips, first); return }
+        w.evaluateJavascript("(function(){try{return (document.title||'')+'\\n'+location.href+'\\n\\n'+document.body.innerText}catch(e){return ''}})()") { r ->
+            val text = try { (org.json.JSONTokener(r).nextValue() as? String) ?: "" } catch (e: Exception) { "" }
+            Ai.showChat(this, "Hỏi AI về trang này", text, chips, first)
+        }
+    }
 
     private fun showMenu(animate: Boolean = true) {
         val t = cur ?: return
@@ -2123,12 +2162,13 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         }
         fun go(act: () -> Unit) { dlg.dismiss(); act() }
 
-        // ---- hồ sơ
+        // ---- hồ sơ (gọn: ảnh, tên, trạng thái Google)
+        val signed = googleSignedIn()
         val head = LinearLayout(this)
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
-        head.setPadding(dp(14), dp(12), dp(8), dp(12))
-        head.background = rounded(cardBg, 20)
+        head.setPadding(dp(12), dp(10), dp(4), dp(10))
+        head.background = rounded(cardBg, 18)
         val av = ImageView(this)
         av.setImageDrawable(DefaultAvatar(d))
         av.scaleType = ImageView.ScaleType.FIT_XY
@@ -2136,44 +2176,26 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         av.outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(v: View, o: android.graphics.Outline) { o.setOval(0, 0, v.width, v.height) }
         }
-        head.addView(av, LinearLayout.LayoutParams(dp(52), dp(52)))
+        av.setOnClickListener { go { googleAccount() } }
+        head.addView(av, LinearLayout.LayoutParams(dp(40), dp(40)))
         val who = LinearLayout(this)
         who.orientation = LinearLayout.VERTICAL
-        who.setPadding(dp(12), 0, dp(8), 0)
+        who.setPadding(dp(12), 0, dp(6), 0)
         val nm = TextView(this)
         nm.text = prefs.getString("profile", PROFILE_DEFAULT) ?: PROFILE_DEFAULT
-        nm.textSize = 17f
+        nm.textSize = 16f
         nm.typeface = android.graphics.Typeface.DEFAULT_BOLD
         nm.setTextColor(fg)
-        nm.maxLines = 2
+        nm.maxLines = 1
         nm.ellipsize = TextUtils.TruncateAt.END
         nm.setOnClickListener { go { renameProfile() } }
         who.addView(nm)
-        val chip = TextView(this)
-        chip.text = "Sao lưu dữ liệu"
-        chip.textSize = 12f
-        chip.setTextColor(accent)
-        chip.setPadding(dp(10), dp(4), dp(10), dp(4))
-        chip.background = rounded((accent and 0x00FFFFFF) or 0x22000000, 14)
-        chip.setOnClickListener { go { showBackup() } }
-        val signed = googleSignedIn()
-        val gchip = TextView(this)
-        gchip.text = if (signed) "Đã đăng nhập Google" else "Đăng nhập Google"
-        gchip.textSize = 12f
-        gchip.setTextColor(if (signed) Color.WHITE else accent)
-        gchip.setPadding(dp(10), dp(4), dp(10), dp(4))
-        gchip.background = rounded(if (signed) accent else (accent and 0x00FFFFFF) or 0x22000000, 14)
-        gchip.setOnClickListener { go { googleAccount() } }
-        av.setOnClickListener { go { googleAccount() } }
-        val chips = LinearLayout(this)
-        chips.orientation = LinearLayout.VERTICAL
-        chips.addView(chip)
-        val glp = LinearLayout.LayoutParams(WRAP, WRAP)
-        glp.topMargin = dp(6)
-        chips.addView(gchip, glp)
-        val clp = LinearLayout.LayoutParams(WRAP, WRAP)
-        clp.topMargin = dp(6)
-        who.addView(chips, clp)
+        val gs = TextView(this)
+        gs.text = if (signed) "Đã đăng nhập Google" else "Đăng nhập Google"
+        gs.textSize = 12f
+        gs.setTextColor(if (signed) sub else accent)
+        gs.setOnClickListener { go { googleAccount() } }
+        who.addView(gs)
         head.addView(who, LinearLayout.LayoutParams(0, WRAP, 1f))
         val gear = TextView(this)
         gear.text = "⋮"
@@ -2184,231 +2206,204 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         head.addView(gear, LinearLayout.LayoutParams(dp(44), dp(44)))
         body.addView(head, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        // ---- nút bật/tắt nhanh
-        val quick = LinearLayout(this)
-        quick.orientation = LinearLayout.VERTICAL
-        var qRow: LinearLayout? = null
-        var qN = 0
-        fun q(glyph: String, name: String, on: Boolean, state: String, reopen: Boolean, act: () -> Unit) {
-            val c = LinearLayout(this)
-            c.orientation = LinearLayout.VERTICAL
-            c.gravity = Gravity.CENTER_HORIZONTAL
-            c.setPadding(0, dp(12), 0, dp(4))
-            val g = TextView(this)
-            g.text = glyph
-            g.textSize = if (glyph.length > 2) 12f else 19f
-            g.gravity = Gravity.CENTER
-            g.setTextColor(if (on) Color.WHITE else fg)
-            val gb = GradientDrawable()
-            gb.shape = GradientDrawable.OVAL
-            gb.setColor(if (on) accent else cardBg)
-            g.background = gb
-            c.addView(g, LinearLayout.LayoutParams(dp(46), dp(46)))
-            val l = TextView(this)
-            l.text = name
-            l.textSize = 11f
-            l.gravity = Gravity.CENTER
-            l.maxLines = 1
-            l.setTextColor(fg)
-            val llp = LinearLayout.LayoutParams(WRAP, WRAP)
-            llp.topMargin = dp(4)
-            c.addView(l, llp)
-            val s = TextView(this)
-            s.text = state
-            s.textSize = 10f
-            s.gravity = Gravity.CENTER
-            s.setTextColor(sub)
-            c.addView(s)
-            c.setOnClickListener { if (reopen) { dlg.dismissNow(); act(); showMenu(false) } else { dlg.dismiss(); act() } }
-            if (qN % 3 == 0) {
-                qRow = LinearLayout(this)
-                qRow!!.orientation = LinearLayout.HORIZONTAL
-                quick.addView(qRow, LinearLayout.LayoutParams(MATCH, WRAP))
-            }
-            qRow!!.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f))
-            qN++
+        // ---- bộ dựng chung: nhãn nhóm, lưới 4 cột đều nhau, hàng danh sách
+        fun label(p: LinearLayout, text: String) {
+            val tl = TextView(this)
+            tl.text = text
+            tl.textSize = 12f
+            tl.setTextColor(sub)
+            tl.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            tl.setPadding(dp(6), dp(16), 0, dp(2))
+            p.addView(tl)
         }
-        fun onOff(b: Boolean) = if (b) "Bật" else "Tắt"
-        val proxyOn = prefs.getBoolean("proxyOn", false)
-        val saver = prefs.getBoolean("noimg", false)
-        val ads = prefs.getBoolean("adblock", true)
-        val track = prefs.getBoolean("trackblock", true)
-        val autoTr = prefs.getBoolean("autotr", false)
-        q("VPN", "VPN", proxyOn, onOff(proxyOn), false) { showProxy() }
-        q("◈", "Tiết kiệm", saver, onOff(saver), true) {
-            val v = toggle("noimg", false)
-            tabs.forEach { it.web.settings.blockNetworkImage = v }
-            cur?.web?.reload()
-        }
-        q("⊘", "Chặn QC", ads, onOff(ads), true) { toggle("adblock", true); cur?.web?.reload() }
-        q("⊗", "Theo dõi", track, onOff(track), true) { toggle("trackblock", true); cur?.web?.reload() }
-        q("◐", "Chế độ tối", d, if (d) "Tối" else "Sáng", false) { setNight(if (d) 1 else 2) }
-        q("⇄", "Tự chuyển", autoTr, onOff(autoTr), true) {
-            val v = toggle("autotr", false)
-            toast(if (v) "Đã bật tự động chuyển trang" else "Đã tắt tự động chuyển trang")
-        }
-        body.addView(quick, LinearLayout.LayoutParams(MATCH, WRAP))
-
-        // ---- thẻ lối tắt (2 cột)
-        fun cards(items: List<MenuTile>) {
-            items.chunked(2).forEach { pair ->
-                val rowL = LinearLayout(this)
-                rowL.orientation = LinearLayout.HORIZONTAL
-                pair.forEach { tile ->
-                    val c = LinearLayout(this)
-                    c.orientation = LinearLayout.HORIZONTAL
-                    c.gravity = Gravity.CENTER_VERTICAL
-                    c.setPadding(dp(10), dp(12), dp(8), dp(12))
-                    c.background = rounded(cardBg, 16)
+        fun grid(p: LinearLayout, items: List<MenuTile>) {
+            items.chunked(4).forEach { rowTiles ->
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                rowTiles.forEach { tile ->
+                    val cell = LinearLayout(this)
+                    cell.orientation = LinearLayout.VERTICAL
+                    cell.gravity = Gravity.CENTER_HORIZONTAL
+                    cell.setPadding(dp(1), dp(6), dp(1), dp(6))
                     val g = TextView(this)
                     g.text = tile.glyph
-                    g.textSize = 17f
-                    g.setTextColor(accent)
+                    g.textSize = if (tile.glyph.length > 2) 12f else 19f
                     g.gravity = Gravity.CENTER
-                    c.addView(g, LinearLayout.LayoutParams(dp(22), WRAP))
+                    g.setTextColor(if (tile.on) Color.WHITE else fg)
+                    val gb = GradientDrawable()
+                    gb.shape = GradientDrawable.OVAL
+                    gb.setColor(if (tile.on) accent else cardBg)
+                    g.background = gb
+                    cell.addView(g, LinearLayout.LayoutParams(dp(44), dp(44)))
                     val l = TextView(this)
                     l.text = tile.label
-                    l.maxLines = 2
-                    l.textSize = 13f
-                    l.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    l.textSize = 11f
+                    l.gravity = Gravity.CENTER
+                    l.maxLines = 1
+                    l.ellipsize = TextUtils.TruncateAt.END
                     l.setTextColor(fg)
-                    val llp = LinearLayout.LayoutParams(0, WRAP, 1f)
-                    llp.leftMargin = dp(6)
-                    c.addView(l, llp)
-                    c.setOnClickListener { go { tile.act() } }
-                    val lp = LinearLayout.LayoutParams(0, WRAP, 1f)
-                    lp.setMargins(dp(4), dp(4), dp(4), dp(4))
-                    rowL.addView(c, lp)
+                    val llp = LinearLayout.LayoutParams(MATCH, WRAP)
+                    llp.topMargin = dp(4)
+                    cell.addView(l, llp)
+                    cell.setOnClickListener {
+                        if (tile.stay) { dlg.dismissNow(); tile.act(); showMenu(false) } else go { tile.act() }
+                    }
+                    row.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
                 }
-                if (pair.size == 1) rowL.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-                body.addView(rowL, LinearLayout.LayoutParams(MATCH, WRAP))
+                repeat(4 - rowTiles.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
+                p.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
             }
         }
-        val gap = LinearLayout.LayoutParams(MATCH, dp(6))
-        body.addView(View(this), gap)
-        cards(listOf(
-            MenuTile("☆", "Dấu trang", false) { showList(bookmarks, "Dấu trang (giữ để xóa)") },
-            MenuTile("↓", "Tải xuống", false) { openDownloads() },
-            MenuTile("↺", "Lịch sử", false) { showList(history, "Lịch sử") },
-            MenuTile("☰", "Danh sách đọc", false) { showList(readingList, "Danh sách đọc (giữ để xóa)") },
-            MenuTile("◆", "SISO Store", false) { newTab(STORE_URL, false) },
-            MenuTile("⇩", "Trang ngoại tuyến", false) { showOffline() },
-            MenuTile("✐", "Xem/sửa HTML trang", false) { openCode(true) },
-            MenuTile("$", "Terminal", false) { startActivity(Intent(this, TerminalActivity::class.java)) },
-            MenuTile("</>", "Trình code", false) { openCode(false) },
-            MenuTile("◈", "Siso Studio", false) { startActivity(Intent(this, StudioActivity::class.java)) }
-        ))
-
-        // ---- hàng cài đặt nhanh
-        fun listRow(glyph: String, title: String, subtitle: String, act: () -> Unit) {
+        fun listRow(p: LinearLayout, glyph: String, title: String, subtitle: String?, act: () -> Unit) {
             val rw = LinearLayout(this)
             rw.orientation = LinearLayout.HORIZONTAL
             rw.gravity = Gravity.CENTER_VERTICAL
-            rw.setPadding(dp(8), dp(10), dp(8), dp(10))
+            rw.setPadding(dp(4), dp(8), dp(4), dp(8))
             val g = TextView(this)
             g.text = glyph
-            g.textSize = 17f
+            g.textSize = 16f
             g.gravity = Gravity.CENTER
             g.setTextColor(accent)
             g.background = rounded(cardBg, 12)
-            rw.addView(g, LinearLayout.LayoutParams(dp(40), dp(40)))
+            rw.addView(g, LinearLayout.LayoutParams(dp(36), dp(36)))
             val tx = LinearLayout(this)
             tx.orientation = LinearLayout.VERTICAL
-            tx.setPadding(dp(14), 0, 0, 0)
+            tx.setPadding(dp(12), 0, 0, 0)
             val a = TextView(this)
             a.text = title
-            a.textSize = 16f
+            a.textSize = 15f
             a.setTextColor(fg)
             tx.addView(a)
-            val b = TextView(this)
-            b.text = subtitle
-            b.textSize = 13f
-            b.maxLines = 1
-            b.ellipsize = TextUtils.TruncateAt.END
-            b.setTextColor(sub)
-            tx.addView(b)
+            if (subtitle != null) {
+                val b = TextView(this)
+                b.text = subtitle
+                b.textSize = 12f
+                b.maxLines = 1
+                b.ellipsize = TextUtils.TruncateAt.END
+                b.setTextColor(sub)
+                tx.addView(b)
+            }
             rw.addView(tx, LinearLayout.LayoutParams(0, WRAP, 1f))
             rw.setOnClickListener { go { act() } }
-            body.addView(rw, LinearLayout.LayoutParams(MATCH, WRAP))
+            p.addView(rw, LinearLayout.LayoutParams(MATCH, WRAP))
         }
-        body.addView(View(this), gap)
-        listRow("✎", "Hình thức", "Chủ đề, hình nền, cỡ chữ") { showAppearance() }
-        listRow("⟳", "Đồng bộ và sao lưu", "Sao lưu / khôi phục dấu trang, lịch sử") { showBackup() }
-        listRow("⚿", "Mật khẩu", "Mở trình quản lý mật khẩu của Google") { newTab("https://passwords.google.com", false) }
-        listRow("▤", "Thẻ", "Phương thức thanh toán đã lưu (Google Pay)") { newTab("https://pay.google.com/gp/w/home/paymentmethods", false) }
-        listRow("⌖", "Địa chỉ", "Thông tin cá nhân và địa chỉ (Tài khoản Google)") { newTab("https://myaccount.google.com/personal-info", false) }
 
-        // ---- công cụ
+        // ---- 1) việc hay làm nhất
         val marked = bookmarks.has(t.url)
-        val tools = listOf(
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.VERTICAL
+        body.addView(top, LinearLayout.LayoutParams(MATCH, WRAP))
+        grid(top, listOf(
             MenuTile("＋", "Tab mới", false) { newTab(HOME, false) },
-            MenuTile("◐", "Tab ẩn danh", false) { newTab(HOME, true) },
-            MenuTile(if (marked) "★" else "☆", if (marked) "Bỏ dấu trang" else "Thêm dấu trang", marked) { toggleBookmark(t) },
-            MenuTile("↓", "Tải video/ảnh", false) { showMedia() },
+            MenuTile("◐", "Ẩn danh", false) { newTab(HOME, true) },
+            MenuTile(if (marked) "★" else "☆", if (marked) "Bỏ dấu trang" else "Dấu trang", marked) { toggleBookmark(t) },
             MenuTile("↗", "Chia sẻ", false) {
                 val i = Intent(Intent.ACTION_SEND)
                 i.type = "text/plain"
                 i.putExtra(Intent.EXTRA_TEXT, t.url)
                 startActivity(Intent.createChooser(i, null))
-            },
-            MenuTile("Aa", "Tìm trong trang", false) { findInPage() },
+            }
+        ))
+
+        // ---- 2) trang đang xem
+        label(body, "Trang này")
+        grid(body, listOf(
+            MenuTile("✦", "Hỏi AI", true) { askAi(null) },
+            MenuTile("≡", "Tóm tắt", false) { askAi("Tóm tắt trang này thành các ý chính ngắn gọn.") },
             MenuTile("文", "Dịch trang", false) { translatePage() },
+            MenuTile("Aa", "Tìm chữ", false) { findInPage() }
+        ))
+
+        // ---- 3) bật / tắt nhanh (màu đậm = đang bật)
+        val proxyOn = prefs.getBoolean("proxyOn", false)
+        val saver = prefs.getBoolean("noimg", false)
+        val ads = prefs.getBoolean("adblock", true)
+        val track = prefs.getBoolean("trackblock", true)
+        val autoTr = prefs.getBoolean("autotr", false)
+        label(body, "Bật / tắt nhanh")
+        grid(body, listOf(
+            MenuTile("VPN", "VPN", proxyOn) { showProxy() },
+            MenuTile("◈", "Tiết kiệm", saver, true) {
+                val v = toggle("noimg", false)
+                tabs.forEach { it.web.settings.blockNetworkImage = v }
+                cur?.web?.reload()
+            },
+            MenuTile("⊘", "Chặn QC", ads, true) { toggle("adblock", true); cur?.web?.reload() },
+            MenuTile("⊗", "Theo dõi", track, true) { toggle("trackblock", true); cur?.web?.reload() },
+            MenuTile("◐", "Chế độ tối", d) { setNight(if (d) 1 else 2) },
+            MenuTile("⇄", "Tự chuyển", autoTr, true) {
+                val v = toggle("autotr", false)
+                toast(if (v) "Đã bật tự động chuyển trang" else "Đã tắt tự động chuyển trang")
+            },
+            MenuTile("▭", "Bản PC", t.desktop) { toggleDesktop(t) },
+            MenuTile("▣", "Game", gameMode) { toggleGameMode() }
+        ))
+
+        // ---- 4) thư viện
+        label(body, "Thư viện")
+        grid(body, listOf(
+            MenuTile("☆", "Dấu trang", false) { showList(bookmarks, "Dấu trang (giữ để xóa)") },
+            MenuTile("↺", "Lịch sử", false) { showList(history, "Lịch sử") },
+            MenuTile("↓", "Tải xuống", false) { openDownloads() },
+            MenuTile("☰", "Đọc sau", false) { showList(readingList, "Danh sách đọc (giữ để xóa)") }
+        ))
+
+        // ---- 5) xem thêm (gập lại mặc định)
+        val more = LinearLayout(this)
+        more.orientation = LinearLayout.VERTICAL
+        more.visibility = if (prefs.getBoolean("menumore", false)) View.VISIBLE else View.GONE
+        val moreBtn = TextView(this)
+        moreBtn.textSize = 14f
+        moreBtn.gravity = Gravity.CENTER
+        moreBtn.setTextColor(accent)
+        moreBtn.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        moreBtn.setPadding(0, dp(14), 0, dp(10))
+        fun moreText() { moreBtn.text = if (more.visibility == View.VISIBLE) "Thu gọn ▴" else "Xem thêm ▾" }
+        moreText()
+        moreBtn.setOnClickListener {
+            val open = more.visibility != View.VISIBLE
+            more.visibility = if (open) View.VISIBLE else View.GONE
+            prefs.edit().putBoolean("menumore", open).apply()
+            moreText()
+            if (open) scroll.post { scroll.smoothScrollBy(0, dp(180)) }
+        }
+        body.addView(moreBtn, LinearLayout.LayoutParams(MATCH, WRAP))
+        body.addView(more, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        label(more, "Thêm cho trang này")
+        grid(more, listOf(
             MenuTile("¶", "Chế độ đọc", false) { t.web.evaluateJavascript(READER_JS, null) },
-            MenuTile("◎", "Auto Click", false) { startActivity(Intent(this, ClickerActivity::class.java)) },
             MenuTile("♪", "Đọc to", false) { toggleSpeak(t) },
-            MenuTile("▭", "Bản máy tính", t.desktop) { toggleDesktop(t) },
-            MenuTile("PDF", "Lưu PDF", false) { savePdf(t) },
-            MenuTile("⇩", "Lưu ngoại tuyến", false) { savePageOffline(t) },
-            MenuTile("↩", "Mở lại tab", false) { reopenTab() },
-            MenuTile("▣", "Chế độ game", gameMode) { toggleGameMode() },
-            MenuTile("▦", "Phím ảo", padOn) { togglePad() },
-            MenuTile("▷", "Video nổi", false) { floatVideo() },
-            MenuTile("⊠", "Ẩn QC thủ công", false) { startAdPicker() },
-            MenuTile("⊕", "Đọc sau", false) {
+            MenuTile("⊕", "Lưu đọc sau", false) {
                 if (!t.url.startsWith("http") || t.url.startsWith(HOME)) toast("Không thêm được trang này")
                 else { readingList.add(Store.Item(t.title.ifBlank { t.url }, t.url)); toast("Đã thêm vào danh sách đọc") }
-            }
-        )
-        val tl = TextView(this)
-        tl.text = "Công cụ"
-        tl.textSize = 13f
-        tl.setTextColor(accent)
-        tl.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        tl.setPadding(dp(8), dp(14), 0, dp(2))
-        body.addView(tl)
-        tools.chunked(3).forEach { rowTiles ->
-            val row = LinearLayout(this)
-            row.orientation = LinearLayout.HORIZONTAL
-            rowTiles.forEach { tile ->
-                val cell = LinearLayout(this)
-                cell.orientation = LinearLayout.VERTICAL
-                cell.gravity = Gravity.CENTER_HORIZONTAL
-                cell.setPadding(dp(2), dp(8), dp(2), dp(8))
-                val g = TextView(this)
-                g.text = tile.glyph
-                g.textSize = if (tile.glyph.length > 2) 13f else 20f
-                g.gravity = Gravity.CENTER
-                g.setTextColor(if (tile.on) Color.WHITE else fg)
-                val gb = GradientDrawable()
-                gb.shape = GradientDrawable.OVAL
-                gb.setColor(if (tile.on) accent else cardBg)
-                g.background = gb
-                cell.addView(g, LinearLayout.LayoutParams(dp(48), dp(48)))
-                val l = TextView(this)
-                l.text = tile.label
-                l.textSize = 11f
-                l.gravity = Gravity.CENTER
-                l.maxLines = 2
-                l.setTextColor(fg)
-                val llp = LinearLayout.LayoutParams(WRAP, WRAP)
-                llp.topMargin = dp(4)
-                cell.addView(l, llp)
-                cell.setOnClickListener { go { tile.act() } }
-                row.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
-            }
-            repeat(3 - rowTiles.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
-            body.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
-        }
+            },
+            MenuTile("PDF", "Lưu PDF", false) { savePdf(t) },
+            MenuTile("⇩", "Lưu offline", false) { savePageOffline(t) },
+            MenuTile("↓", "Tải video", false) { showMedia() },
+            MenuTile("▷", "Video nổi", false) { floatVideo() },
+            MenuTile("⊠", "Ẩn QC tay", false) { startAdPicker() },
+            MenuTile("↩", "Mở lại tab", false) { reopenTab() },
+            MenuTile("⇩", "Ngoại tuyến", false) { showOffline() }
+        ))
+        label(more, "Công cụ")
+        grid(more, listOf(
+            MenuTile("◆", "SISO Store", false) { newTab(STORE_URL, false) },
+            MenuTile("✐", "Sửa HTML", false) { openCode(true) },
+            MenuTile("$", "Terminal", false) { startActivity(Intent(this, TerminalActivity::class.java)) },
+            MenuTile("</>", "Trình code", false) { openCode(false) },
+            MenuTile("◈", "Siso Studio", false) { startActivity(Intent(this, StudioActivity::class.java)) },
+            MenuTile("◇", "SISO OS", false) { OsDefault.open(this, false) },
+            MenuTile("◎", "Auto Click", false) { startActivity(Intent(this, ClickerActivity::class.java)) },
+            MenuTile("▦", "Phím ảo", padOn, true) { togglePad() }
+        ))
+        label(more, "Tài khoản và dữ liệu")
+        listRow(more, "✎", "Hình thức", "Chủ đề, hình nền, cỡ chữ") { showAppearance() }
+        listRow(more, "⟳", "Đồng bộ và sao lưu", "Sao lưu và khôi phục dữ liệu") { showBackup() }
+        listRow(more, "⚿", "Mật khẩu", null) { newTab("https://passwords.google.com", false) }
+        listRow(more, "▤", "Thẻ thanh toán", null) { newTab("https://pay.google.com/gp/w/home/paymentmethods", false) }
+        listRow(more, "⌖", "Địa chỉ", null) { newTab("https://myaccount.google.com/personal-info", false) }
+        listRow(more, "◇", "Giao diện SISO OS mặc định", OsDefault.label(OsDefault.get(this))) { OsDefault.pickDefault(this) }
 
         // ---- chân menu
         val note = TextView(this)
@@ -3103,6 +3098,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         row("SISO Store", "Mở kho ứng dụng của Siso", null) { dismissSettings(); newTab(STORE_URL, false) }
         row("Công cụ tìm kiếm", null, value(ENGINES[prefs.getInt("engine", 0)].first)) { pickEngine() }
         switchRow("Gợi ý khi tìm kiếm", "Gửi chữ đang gõ tới công cụ tìm kiếm để lấy gợi ý. Tab ẩn danh không gửi", "suggest", true) { hideSuggest() }
+        row("Trợ lý AI (Claude)", if (Ai.hasKey(this@MainActivity)) "Đã có khóa API · bấm để đổi" else "Chưa nhập khóa API", null) { Ai.keyDialog(this@MainActivity) }
         row("Đặt làm trình duyệt mặc định", "Mở liên kết từ ứng dụng khác bằng Siso Browser", null) {
             try { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } catch (e: Exception) { toast("Không mở được cài đặt") }
         }
@@ -3139,6 +3135,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         row("Chế độ game", "Toàn màn hình và khóa xoay", null) { dismissSettings(); toggleGameMode() }
         section("Giới thiệu")
         row("Siso Browser", "Phiên bản $version", null) { }
+        row("Kiểm tra cập nhật", "Tự tải và cài bản mới từ GitHub Releases nếu có", null) { Updater.check(this@MainActivity, ::toast, false) }
         }
 
         f.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))

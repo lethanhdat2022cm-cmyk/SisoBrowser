@@ -97,6 +97,46 @@ giữ màn hình sáng, chế độ game (toàn màn hình + khóa xoay), ẩn b
 - Cài đặt → **Hiện thời gian tải trang**: sau mỗi trang báo "Hiện hình" (lúc thấy nội dung đầu tiên) và "Tải xong".
 - Tra DNS trước khi bấm Enter (lúc đang gõ địa chỉ); màn chờ logo tự ẩn sau tối đa 5 giây (trước là 10 giây).
 
+## v1.10.10 — Hình nền tùy chọn, overlay nổi, độ rộng, sáng/tối, hiệu ứng
+- **Hình nền:** SISO Design → Hình nền → "+ Tải ảnh, GIF hoặc video" (mở hộp chọn tệp của máy). Ảnh được thu nhỏ và nhớ lại ở lần mở sau. Mục **Hình nền máy** dùng thẳng hình nền hệ thống làm nền launcher. Tự đổi hình nền vẫn hoạt động.
+- **Overlay thông số nổi trên app khác** (Siso Hub → Overlay thông số): pin + sạc, nhiệt độ pin, RAM, tốc độ mạng, xung CPU (nếu máy cho đọc), tần số quét, giờ. Cần cấp quyền "Hiển thị trên ứng dụng khác"; kéo khung để đổi vị trí; tắt từ launcher hoặc từ thông báo. Android không cho đọc tải CPU/GPU và FPS của app khác nên không có hai số đó.
+- **Độ rộng Launcher:** SISO Design → thanh trượt 40–100%, nút nhanh 100/90/75/60/50%, chọn canh trái / giữa / phải.
+- **Sáng / Tối / Theo máy:** có hình nền Siso bản sáng, nhãn biểu tượng đổi màu theo giao diện; nút Chế độ tối ở bảng nhanh vẫn dùng được.
+- **Hiệu ứng:** nút nhấn, di chuột, mở / đóng / thu nhỏ / phóng to cửa sổ, Start, bảng nhanh, menu chuột phải, thông báo, đổi hình nền và đổi sáng/tối đều có chuyển động nhẹ. Bật / tắt trong SISO Design (tự tắt nếu máy bật "giảm chuyển động").
+
+## v1.10.9 — Giao diện Siso cho SISO OS + mở tính năng trình duyệt từ launcher
+- Hình nền mặc định mới: nền xanh đêm của Siso với dải ruy-băng ánh tím phỏng theo logo; màu nhấn mặc định đổi sang tím Siso (#6E5BFF); giao diện mặc định tối.
+- Font Siso Sans (Inter, đủ dấu tiếng Việt) nhúng thẳng trong app, không cần mạng.
+- Ô **Siso Hub** (màn hình nền, Start, thanh tác vụ PE): mở thẳng Tab mới, Tab ẩn danh, Dấu trang, Lịch sử, Tải xuống, Danh sách đọc, Trang ngoại tuyến, SISO Store, Siso Studio, Trình code, Sửa HTML trang, Terminal, Auto Click, Hình thức, Cài đặt.
+- Thêm biểu tượng riêng trên màn hình nền (PC và PE): Trình duyệt, Siso Studio, Trình code, Auto Click; cũng có trong Start và ô tìm kiếm.
+- Người dùng bản cũ: màu nhấn và hình nền được đặt lại về mặc định mới một lần; bố cục và ghim giữ nguyên.
+
+## v1.10.8 — Sửa thông số launcher lệch máy
+- Mỗi thông số đọc riêng: một mục lỗi không còn làm cả bảng rơi về số mẫu.
+- Độ phân giải lấy kích thước màn hình thật; tần số quét lấy mức tối đa máy hỗ trợ (trước hay hiện 60 Hz).
+- Hiện đúng số máy báo (RAM, bộ nhớ, tên máy), không làm tròn; chip có thêm hãng, bỏ qua giá trị "unknown".
+
+## v1.10.7 — Thông số launcher đúng với máy
+- SISO OS (PC và PE) đọc thông số thật của điện thoại: tên máy, chip, số nhân, ABI, GPU (WebGL), RAM đang dùng / tổng, bộ nhớ trong, độ phân giải + tần số quét + dpi, pin + sạc + nhiệt độ pin, bản Android, thời gian bật máy.
+- Hiện ở Thông tin hệ thống, Hiệu năng, Ổ đĩa (chỉ còn ổ bộ nhớ trong thật), lệnh `neofetch`, overlay game và tiện ích (thay thời tiết mẫu bằng pin).
+- Android không cho app đọc tải CPU / GPU nên hai số này vẫn là ước tính theo chế độ, có ghi chú "(ước tính)". Mở bằng trình duyệt thường (không có app) thì vẫn hiện số mẫu như cũ.
+
+## v1.10.6 — Màu Auto Click
+- Màn Auto Click bỏ bảng màu xanh lá riêng, dùng đúng chủ đề sáng / tối và màu nhấn của trình duyệt (kể cả thanh trạng thái). Màu trạng thái dịch vụ (bật / chưa bật) và các điểm nhấp nổi trên màn hình giữ nguyên.
+
+## v1.10.5 — Đồng bộ màu
+- Siso Studio và Trình code theo đúng chủ đề sáng / tối và màu nhấn đang chọn ở Cài đặt → Hình thức (kể cả thanh trạng thái và thanh điều hướng), không còn luôn tối.
+- Trình code vẫn có nút đổi sáng / tối nhưng lần mở sau sẽ theo trình duyệt.
+
+## v1.10.4 — Chọn giao diện SISO OS mặc định
+- Menu ⋮ có ô **SISO OS** (◇): mở thẳng giao diện mặc định; nếu để "Hỏi mỗi lần" thì hiện bảng chọn PC / PE.
+- Menu ⋮ → **Giao diện SISO OS mặc định**: chọn Hỏi mỗi lần / PC / PE. Trong bảng chọn của lệnh `os` (Terminal) cũng có mục "Đặt giao diện mặc định...".
+- Terminal: `os pc` hoặc `os pe` mở thẳng; `os` một mình luôn hiện bảng chọn (giao diện mặc định có ghi chú).
+
+## v1.10.3 — Launcher PE chạy Siso Browser
+- Chạm Siso Browser trong danh sách app của PE mở thẳng trình duyệt (không qua launcher của hệ thống), tab đang mở vẫn giữ nguyên.
+- Lần đầu dùng PE (chưa ghim gì), Siso Browser tự được ghim vào Start, thanh tác vụ và màn hình nền. Đã có ghim từ trước thì nhấn giữ Siso Browser rồi chọn ghim.
+
 ## v1.10.2 — Trình code nhận tệp để chỉnh sửa
 - **Mở từ app khác**: trong trình quản lý tệp / app khác chọn "Mở bằng" hoặc "Chia sẻ" một tệp văn bản, mã, JSON, XML, SVG → chọn **Sửa bằng Siso Code**.
 - **Nút Mở tệp** trong trình code: chọn tệp bất kỳ trong máy (văn bản, tối đa 2 MB). Ngôn ngữ tự nhận theo đuôi tệp; đuôi lạ (.txt, .json, .svg, .obj…) mở như HTML.

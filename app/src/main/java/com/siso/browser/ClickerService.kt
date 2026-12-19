@@ -15,6 +15,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -78,6 +79,36 @@ class ClickerService : AccessibilityService() {
         inst = this
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         store = ClickerStore(this)
+    }
+
+    // ---------------------------------------------------------------- bấm đồng thời Tăng + Giảm âm lượng -> mở Launcher
+    private var volUpAt = 0L
+    private var volDownAt = 0L
+    private var lastCombo = 0L
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return false
+        val now = SystemClock.uptimeMillis()
+        if (event.action == KeyEvent.ACTION_UP) {
+            if (code == KeyEvent.KEYCODE_VOLUME_UP) volUpAt = 0L else volDownAt = 0L
+            return false
+        }
+        if (event.repeatCount > 0) return false
+        if (code == KeyEvent.KEYCODE_VOLUME_UP) volUpAt = now else volDownAt = now
+        if (volUpAt != 0L && volDownAt != 0L && Math.abs(volUpAt - volDownAt) < 400 && now - lastCombo > 1200) {
+            lastCombo = now
+            volUpAt = 0L; volDownAt = 0L
+            val mode = OsActivity.liveMode ?: (if (OsDefault.get(this) == "pe") "pe" else "pc")
+            try {
+                startActivity(Intent(this, OsActivity::class.java)
+                    .putExtra(OsActivity.EXTRA_MODE, mode)
+                    .putExtra("show_tb", true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            } catch (e: Exception) { }
+            return true   // nuốt phím thứ hai để máy không đổi âm lượng
+        }
+        return false
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) { }

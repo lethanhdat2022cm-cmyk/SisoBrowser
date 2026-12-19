@@ -2,4 +2,11 @@
 <resources>
     <color name="siso_bg">#0E1220</color>
     <color name="ic_bg">#FFFFFF</color>
+
+    <!-- Dialog chrome (AlertDialog) - light variant, dark overridden in values-night -->
+    <color name="siso_dialog_bg">#FFFFFFFF</color>
+    <color name="siso_dialog_stroke">#1A2A3350</color>
+    <color name="siso_dialog_text_primary">#FF1C2030</color>
+    <color name="siso_dialog_text_secondary">#FF5A647A</color>
+    <color name="siso_dialog_accent">#FF2A3350</color>
 </resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dialog chrome (AlertDialog) - dark variant, matches siso_bg / dark accent used elsewhere -->
+    <color name="siso_dialog_bg">#FF171C2C</color>
+    <color name="siso_dialog_stroke">#332A3350</color>
+    <color name="siso_dialog_text_primary">#FFF2F4FA</color>
+    <color name="siso_dialog_text_secondary">#FFAEB7CC</color>
+    <color name="siso_dialog_accent">#FF8FA3C7</color>
+</resources>

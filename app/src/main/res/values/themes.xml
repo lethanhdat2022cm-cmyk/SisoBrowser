@@ -2,10 +2,29 @@
 <resources>
     <style name="Theme.Siso" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:windowBackground">@drawable/splash_window</item>
+        <item name="alertDialogTheme">@style/Theme.Siso.Dialog</item>
+        <item name="android:alertDialogTheme">@style/Theme.Siso.Dialog</item>
+    </style>
+
+    <!-- Hộp thoại (VPN/Proxy, cài đặt...) theo đúng giao diện trình duyệt: bo góc, tông màu tối/sáng và màu nhấn
+         của Siso thay vì hộp thoại Material trắng mặc định của Android. Tự đổi theo dark/light qua values-night. -->
+    <style name="Theme.Siso.Dialog" parent="Theme.AppCompat.DayNight.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="android:textColorPrimary">@color/siso_dialog_text_primary</item>
+        <item name="android:textColorSecondary">@color/siso_dialog_text_secondary</item>
+        <item name="android:editTextColor">@color/siso_dialog_text_primary</item>
+        <item name="android:textColorHint">@color/siso_dialog_text_secondary</item>
+        <item name="colorAccent">@color/siso_dialog_accent</item>
+        <item name="colorControlNormal">@color/siso_dialog_text_secondary</item>
+        <item name="colorControlActivated">@color/siso_dialog_accent</item>
     </style>
     <style name="Theme.Siso.Translucent" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">false</item>
+    </style>
+    <!-- Launcher: cho phép hiện hình nền hệ thống phía sau khi cửa sổ trong suốt -->
+    <style name="Theme.Siso.Os" parent="Theme.Siso">
+        <item name="android:windowShowWallpaper">true</item>
     </style>
 </resources>

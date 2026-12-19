@@ -140,6 +140,64 @@ footer{display:none;}
 </style>
 </head>
 <body>
+<script>window.SISO_AI_OPT={bottom:96,chips:['Giải thích code này','Tìm lỗi trong code','Viết lại gọn hơn'],sys:'Bạn là trợ lý lập trình trong Siso Code. Giải thích, tìm lỗi, viết và sửa code. Trả lời bằng tiếng Việt, code đặt trong khối ```.',ctx:function(){var e=document.getElementById('editor');if(!e)return '';var f='';try{f=window.Android&&Android.fileName?Android.fileName():''}catch(x){}return 'Tệp: '+(f||'chưa đặt tên')+'\nMã đang mở trong trình soạn:\n'+e.value},insert:function(t){var e=document.getElementById('editor');if(!e)return;var s=e.selectionStart,n=e.selectionEnd;e.value=e.value.slice(0,s)+t+e.value.slice(n);e.selectionStart=e.selectionEnd=s+t.length;e.dispatchEvent(new Event('input',{bubbles:true}))}}</script>
+<script>
+(function(){
+'use strict';
+var B=window.SisoNative||window.Android;
+if(!B||!B.aiChat)return;
+var O=window.SISO_AI_OPT||{},hist=[],busy=false,cbs={},nid=1,panel,list,inp,fab,pending='';
+window.__aiDone=function(id,ok,text){var f=cbs[id];delete cbs[id];f&&f(ok,text)};
+function isDark(){try{if(B.dark)return !!B.dark()}catch(e){}var t=document.documentElement.dataset.theme;if(t)return t==='dark';return matchMedia('(prefers-color-scheme:dark)').matches}
+function hasKey(){try{return B.aiHasKey?!!B.aiHasKey():true}catch(e){return true}}
+function copy(t){try{if(B.copy&&B.copy(t))return}catch(e){}try{navigator.clipboard.writeText(t)}catch(e){}}
+function firstCode(t){var m=/```[\w+#.-]*\n([\s\S]*?)```/.exec(t);return m?m[1].replace(/\n$/,''):t}
+function css(){var s=document.createElement('style');s.textContent=
+'#sai-fab{position:fixed;right:12px;bottom:'+(O.bottom||76)+'px;width:46px;height:46px;border-radius:50%;border:0;z-index:99990;background:linear-gradient(135deg,#6e5bff,#38bdf8);color:#fff;font-size:21px;box-shadow:0 6px 18px rgba(0,0,0,.3);cursor:pointer}'+
+'#sai-p{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:640px;height:min(80vh,640px);z-index:99991;display:none;flex-direction:column;border-radius:18px 18px 0 0;background:var(--sb);color:var(--sf);box-shadow:0 -8px 32px rgba(0,0,0,.35);font:15px/1.45 system-ui,sans-serif}'+
+'#sai-p.on{display:flex}#sai-p *{box-sizing:border-box}'+
+'#sai-h{display:flex;align-items:center;padding:10px 8px 6px 16px;font-weight:700}#sai-h b{flex:1}#sai-h button{all:unset;cursor:pointer;padding:4px 12px;font-size:18px}'+
+'#sai-l{flex:1;overflow-y:auto;padding:4px 12px 8px}'+
+'.sai-m{max-width:88%;margin:8px 0;padding:10px 14px;border-radius:16px;background:var(--sc);word-break:break-word}.sai-m.me{margin-left:auto;background:var(--sa);color:#fff}'+
+'.sai-m pre{margin:6px 0;padding:8px;border-radius:8px;background:rgba(0,0,0,.22);color:inherit;overflow-x:auto;font:12.5px/1.4 monospace;white-space:pre}.sai-m div{white-space:pre-wrap}'+
+'.sai-a{display:flex;gap:6px;margin-top:6px}.sai-a button{all:unset;cursor:pointer;font-size:12px;padding:3px 10px;border-radius:99px;background:rgba(127,127,127,.2)}'+
+'#sai-c{display:flex;gap:6px;overflow-x:auto;padding:4px 10px}#sai-c button{all:unset;cursor:pointer;flex:none;font-size:13px;padding:6px 12px;border-radius:99px;background:var(--sc)}'+
+'#sai-f{display:flex;gap:8px;padding:6px 10px 12px}#sai-i{flex:1;border:0;outline:0;border-radius:20px;padding:10px 14px;background:var(--sc);color:var(--sf);font:inherit;resize:none;max-height:90px}'+
+'#sai-s{all:unset;cursor:pointer;width:42px;height:42px;border-radius:50%;background:var(--sa);color:#fff;text-align:center;line-height:42px;font-size:18px}';
+document.head.appendChild(s)}
+function build(){
+ panel=document.createElement('div');panel.id='sai-p';
+ panel.innerHTML='<div id="sai-h"><b>✦ Trợ lý AI</b><button id="sai-k" aria-label="Khóa API">⚙</button><button id="sai-x" aria-label="Đóng">✕</button></div><div id="sai-l"></div><div id="sai-c"></div><div id="sai-f"><textarea id="sai-i" rows="1" placeholder="Hỏi AI…"></textarea><button id="sai-s" aria-label="Gửi">➤</button></div>';
+ document.body.appendChild(panel);list=panel.querySelector('#sai-l');inp=panel.querySelector('#sai-i');
+ var c=panel.querySelector('#sai-c');(O.chips||[]).forEach(function(q){var b=document.createElement('button');b.textContent=q;b.onclick=function(){send(q)};c.appendChild(b)});if(!(O.chips||[]).length)c.style.display='none';
+ panel.querySelector('#sai-x').onclick=close;
+ panel.querySelector('#sai-k').onclick=function(){B.aiKeyDialog&&B.aiKeyDialog()};
+ panel.querySelector('#sai-s').onclick=function(){var q=inp.value;inp.value='';send(q)};
+ inp.onkeydown=function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();var q=inp.value;inp.value='';send(q)}};
+}
+function theme(){var d=isDark(),s=panel.style;s.setProperty('--sb',d?'#141a2b':'#fff');s.setProperty('--sf',d?'#e8ecf5':'#1b2030');s.setProperty('--sc',d?'#232c47':'#f0eefb');s.setProperty('--sa','#6e5bff')}
+function open(){if(!panel)build();theme();panel.classList.add('on');if(fab)fab.style.display='none'}
+function close(){panel&&panel.classList.remove('on');if(fab)fab.style.display=''}
+function render(el,text){el.textContent='';text.split('```').forEach(function(p,i){if(i%2){var nl=p.indexOf('\n');var code=(nl>=0&&/^[\w+#.-]*$/.test(p.slice(0,nl).trim()))?p.slice(nl+1):p;var pre=document.createElement('pre');pre.textContent=code.replace(/\n$/,'');el.appendChild(pre)}else if(p.trim()){var d=document.createElement('div');d.textContent=p.trim();el.appendChild(d)}})}
+function add(text,me,plain){var m=document.createElement('div');m.className='sai-m'+(me?' me':'');if(plain||me)m.textContent=text;else render(m,text);list.appendChild(m);list.scrollTop=list.scrollHeight;return m}
+function actions(m,t){var a=document.createElement('div');a.className='sai-a';var b=document.createElement('button');b.textContent='Chép';b.onclick=function(){copy(firstCode(t));b.textContent='Đã chép'};a.appendChild(b);
+ if(O.insert){var c=document.createElement('button');c.textContent='Chèn code';c.onclick=function(){O.insert(firstCode(t));c.textContent='Đã chèn'};a.appendChild(c)}
+ m.appendChild(a);list.scrollTop=list.scrollHeight}
+function send(q){q=(q||'').trim();if(!q||busy)return;open();
+ if(!hasKey()){add('Chưa có khóa API. Nhập khóa Anthropic ở hộp vừa hiện, câu hỏi sẽ tự gửi lại.',false,true);pending=q;B.aiKeyDialog&&B.aiKeyDialog();return}
+ busy=true;add(q,true);hist.push({role:'user',content:q});if(hist.length>20)hist=hist.slice(-20);while(hist.length&&hist[0].role!=='user')hist.shift();
+ var w=add('…',false,true),id=nid++,ctx='';try{ctx=O.ctx?O.ctx():''}catch(e){}
+ var sys=(O.sys||'Bạn là trợ lý AI tích hợp trong Siso Browser. Trả lời bằng tiếng Việt, ngắn gọn, rõ ràng.')+(ctx?'\n\nNgữ cảnh hiện tại:\n'+String(ctx).slice(0,14000):'');
+ cbs[id]=function(ok,t){busy=false;w.remove();var m=add(t,false);if(ok){hist.push({role:'assistant',content:t});actions(m,t)}else hist.pop()};
+ try{B.aiChat(id,sys,JSON.stringify(hist))}catch(e){cbs[id](false,'Không gọi được AI: '+e)}}
+function retry(){if(pending&&hasKey()&&!busy){var q=pending;pending='';send(q)}}
+function init(){css();fab=document.createElement('button');fab.id='sai-fab';fab.textContent='✦';fab.setAttribute('aria-label','Trợ lý AI');fab.onclick=open;document.body.appendChild(fab);
+ addEventListener('focus',retry);document.addEventListener('visibilitychange',function(){if(!document.hidden)retry()})}
+window.SISO_AI_ASK=send;window.SISO_AI_OPEN=open;
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+})();
+</script>
+
 <div class="app-shell">
   <div class="titlebar">
     <div class="dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
@@ -769,6 +827,7 @@ try{ savedTheme = localStorage.getItem('codequest_theme'); }catch(e){}
 if(savedTheme !== 'dark' && savedTheme !== 'light'){
   savedTheme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 }
+if(window.Android&&Android.dark){ try{ savedTheme = Android.dark() ? 'dark' : 'light'; document.documentElement.style.setProperty('--accent', Android.accent()); }catch(e){} }
 applyTheme(savedTheme);
 
 // ===== Mẫu có sẵn: khung hoàn chỉnh, copy sang máy là chạy =====

@@ -4,9 +4,15 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- overlay thông số nổi trên app khác -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- cho launcher gỡ cài đặt app (hệ thống vẫn hỏi xác nhận) -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- để tự cài bản cập nhật tải về từ GitHub Releases (Updater.kt) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- cần để PE liệt kê ứng dụng cài trong máy (Android 11+) -->
     <queries>
@@ -78,6 +84,7 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|layoutDirection" />
         <activity
             android:name=".OsActivity"
+            android:theme="@style/Theme.Siso.Os"
             android:exported="false"
             android:launchMode="singleTask"
             android:taskAffinity="com.siso.browser.os"
@@ -108,6 +115,23 @@
             android:excludeFromRecents="true"
             android:theme="@style/Theme.Siso.Translucent" />
         <service
+            android:name=".SisoMediaListener"
+            android:exported="true"
+            android:label="Siso Launcher - nhạc đang phát"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".StatsOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Hiển thị thông số hệ thống nổi trên màn hình" />
+        </service>
+        <service
             android:name=".ClickerService"
             android:exported="false"
             android:label="Siso Auto Click"
@@ -119,5 +143,15 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/clicker_service" />
         </service>
+        <!-- để Updater.kt đưa APK mới tải về cho trình cài đặt hệ thống (không cần quyền lưu trữ) -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

@@ -44,6 +44,7 @@ class OsActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_MODE = "mode"          // "pc" | "pe"
+        @Volatile var liveMode: String? = null   // chế độ đang mở, để mở lại đúng khi bấm tổ hợp phím âm lượng
         const val HOME_ALIAS = "com.siso.browser.OsHome"
     }
 
@@ -60,11 +61,30 @@ class OsActivity : AppCompatActivity() {
 
     private val homeResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
 
+    // Chọn ảnh / video làm hình nền: <input type="file"> trong trang cần hộp chọn tệp của hệ thống
+    private var fileCb: android.webkit.ValueCallback<Array<android.net.Uri>>? = null
+    private val fileResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val data = r.data
+        val uris: Array<android.net.Uri>? = if (r.resultCode == RESULT_OK && data != null) {
+            val clip = data.clipData
+            if (clip != null) Array(clip.itemCount) { clip.getItemAt(it).uri }
+            else data.data?.let { arrayOf(it) }
+        } else null
+        fileCb?.onReceiveValue(uris); fileCb = null
+    }
+
+    /** Bật/tắt dùng hình nền hệ thống làm nền launcher (cửa sổ trong suốt, hình nền máy hiện phía sau). */
+    private fun applySysWallpaper(on: Boolean) {
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(if (on) android.graphics.Color.TRANSPARENT else 0xFF0C0F14.toInt()))
+        web.setBackgroundColor(if (on) android.graphics.Color.TRANSPARENT else 0xFF0C0F14.toInt())
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         asHome = intent.hasCategory(Intent.CATEGORY_HOME)
         pe = asHome || intent.getStringExtra(EXTRA_MODE) == "pe"
+        liveMode = if (pe) "pe" else "pc"
         if (!pe) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
 
         window.statusBarColor = 0xFF0C0F14.toInt()
@@ -87,6 +107,11 @@ class OsActivity : AppCompatActivity() {
             }
         }
         web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(v: WebView, cb: android.webkit.ValueCallback<Array<android.net.Uri>>, p: WebChromeClient.FileChooserParams): Boolean {
+                fileCb?.onReceiveValue(null)
+                fileCb = cb
+                return try { fileResult.launch(p.createIntent()); true } catch (e: Exception) { fileCb = null; cb.onReceiveValue(null); false }
+            }
             // window.open(...) trong trang: mở bằng trình duyệt của máy
             override fun onCreateWindow(v: WebView, d: Boolean, g: Boolean, m: Message): Boolean {
                 val tmp = WebView(this@OsActivity)
@@ -116,6 +141,7 @@ class OsActivity : AppCompatActivity() {
             }
         })
 
+        if (prefs.getBoolean("syswp", false)) applySysWallpaper(true)
         web.loadUrl("file:///android_asset/siso-os.html")
     }
 
@@ -126,6 +152,10 @@ class OsActivity : AppCompatActivity() {
         val newPe = newHome || intent.getStringExtra(EXTRA_MODE) == "pe"
         if (newPe != pe) { recreate(); return }   // đổi PC <-> PE: dựng lại để đúng hướng màn hình và giao diện
         asHome = newHome || (asHome && !intent.hasExtra(EXTRA_MODE))   // bấm Home: cập nhật cờ launcher, giữ nguyên màn hình
+        if (intent.getBooleanExtra("show_tb", false)) {
+            // bấm Tăng + Giảm âm lượng: đảm bảo thanh tác vụ hiện rõ và trượt lên
+            web.evaluateJavascript("(function(){var t=document.getElementById('tb');if(!t)return;t.style.display='';t.style.visibility='visible';t.style.animation='none';void t.offsetWidth;t.style.animation='tbup .7s cubic-bezier(.2,.8,.2,1)'})()", null)
+        }
     }
 
     override fun onStart() {
@@ -162,6 +192,11 @@ class OsActivity : AppCompatActivity() {
         try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) {}
     }
 
+    /** Mở Siso Browser (tab cũ vẫn giữ nguyên vì MainActivity là singleTask). */
+    private fun openBrowser() {
+        try { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) {}
+    }
+
     private fun isHome(): Boolean {
         val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val r = packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY)
@@ -193,6 +228,66 @@ class OsActivity : AppCompatActivity() {
 
     private inner class Bridge {
         @JavascriptInterface fun mode(): String = if (pe) "pe" else "pc"
+
+        /** Thông số THẬT của máy (RAM, bộ nhớ, pin, màn hình, CPU...) để giao diện không hiện số mẫu. */
+        /** Thông số THẬT của máy. Mỗi mục đọc riêng: một mục lỗi không làm mất cả bảng (trước đây lỗi là rơi về số mẫu). */
+        @JavascriptInterface fun device(): String {
+            val o = JSONObject()
+            val gb = 1024.0 * 1024 * 1024
+            try {
+                val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+                val mi = android.app.ActivityManager.MemoryInfo(); am.getMemoryInfo(mi)
+                o.put("ramTotal", Math.round(mi.totalMem / gb * 10) / 10.0)
+                o.put("ramUsed", Math.round((mi.totalMem - mi.availMem) / gb * 10) / 10.0)
+            } catch (e: Throwable) { }
+            try {
+                val sf = android.os.StatFs(android.os.Environment.getDataDirectory().path)
+                val tot = sf.blockCountLong * sf.blockSizeLong / gb
+                val free = sf.availableBlocksLong * sf.blockSizeLong / gb
+                o.put("sTotal", Math.round(tot * 10) / 10.0)
+                o.put("sUsed", Math.round((tot - free) * 10) / 10.0)
+            } catch (e: Throwable) { }
+            try {
+                val b = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                if (b != null) {
+                    val lv = b.getIntExtra("level", -1); val sc = b.getIntExtra("scale", 100)
+                    o.put("bat", if (lv >= 0 && sc > 0) lv * 100 / sc else -1)
+                    o.put("chg", b.getIntExtra("plugged", 0) != 0)
+                    o.put("temp", b.getIntExtra("temperature", 0) / 10.0)
+                }
+            } catch (e: Throwable) { }
+            try {
+                // kích thước màn hình THẬT (gồm cả vùng thanh trạng thái / điều hướng), không phải vùng cửa sổ
+                val dm = android.util.DisplayMetrics()
+                @Suppress("DEPRECATION")
+                val disp = this@OsActivity.windowManager.defaultDisplay
+                @Suppress("DEPRECATION")
+                disp.getRealMetrics(dm)
+                o.put("w", dm.widthPixels); o.put("h", dm.heightPixels)
+                o.put("dpi", dm.densityDpi)
+                // tần số quét tối đa mà màn hình hỗ trợ (refreshRate chỉ là mức đang chạy, hay là 60)
+                var hz = disp.refreshRate.toDouble()
+                try { for (m in disp.supportedModes) if (m.refreshRate > hz) hz = m.refreshRate.toDouble() } catch (e: Throwable) { }
+                o.put("hz", Math.round(hz))
+            } catch (e: Throwable) { }
+            try {
+                val man = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
+                val model = Build.MODEL
+                o.put("model", if (model.startsWith(man, true)) model else "$man $model")
+            } catch (e: Throwable) { o.put("model", "Android") }
+            try {
+                o.put("android", Build.VERSION.RELEASE); o.put("sdk", Build.VERSION.SDK_INT)
+                o.put("cores", Runtime.getRuntime().availableProcessors())
+                o.put("abi", Build.SUPPORTED_ABIS.firstOrNull() ?: "")
+                var soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else ""
+                if (soc.isNullOrBlank() || soc.equals("unknown", true)) soc = Build.HARDWARE
+                if (Build.VERSION.SDK_INT >= 31 && !Build.SOC_MANUFACTURER.isNullOrBlank() && !Build.SOC_MANUFACTURER.equals("unknown", true))
+                    soc = Build.SOC_MANUFACTURER + " " + soc
+                o.put("soc", soc)
+                o.put("up", android.os.SystemClock.elapsedRealtime() / 1000)
+            } catch (e: Throwable) { }
+            return o.toString()
+        }
 
         @JavascriptInterface fun apps(): String {
             if (!pe) return "[]"
@@ -238,6 +333,9 @@ class OsActivity : AppCompatActivity() {
         @JavascriptInterface fun launchApp(pkg: String, cls: String, serial: Long): Boolean {
             if (!pe) return false
             runOnUiThread {
+                if (pkg == this@OsActivity.packageName && cls.endsWith("MainActivity")) {
+                    openBrowser(); return@runOnUiThread
+                }
                 try {
                     val u = um.getUserForSerialNumber(serial) ?: android.os.Process.myUserHandle()
                     la.startMainActivity(ComponentName(pkg, cls), u, null, null)
@@ -306,10 +404,129 @@ class OsActivity : AppCompatActivity() {
 
         @JavascriptInterface fun launch(pkg: String): Boolean {
             if (!pe) return false
+            if (pkg == this@OsActivity.packageName) { runOnUiThread { openBrowser() }; return true }
             val i = packageManager.getLaunchIntentForPackage(pkg) ?: return false
             runOnUiThread { try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) {} }
             return true
         }
+
+        /** Mở thẳng một tính năng của Siso Browser từ launcher (PC và PE). */
+        @JavascriptInterface fun feature(key: String): Boolean {
+            val fi = when (key) {
+                "studio" -> Intent(this@OsActivity, StudioActivity::class.java)
+                "term" -> Intent(this@OsActivity, TerminalActivity::class.java)
+                "clicker" -> Intent(this@OsActivity, ClickerActivity::class.java)
+                "browser" -> Intent(this@OsActivity, MainActivity::class.java)
+                "newtab", "incognito", "bookmarks", "history", "reading", "downloads", "offline",
+                "store", "code", "html", "settings", "appearance" ->
+                    Intent(this@OsActivity, MainActivity::class.java).putExtra(MainActivity.EXTRA_ACTION, key)
+                else -> return false
+            }
+            runOnUiThread { try { startActivity(fi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) {} }
+            return true
+        }
+
+        // ---- hình nền hệ thống ----
+        @JavascriptInterface fun sysWallpaper(on: Boolean) {
+            prefs.edit().putBoolean("syswp", on).apply()
+            runOnUiThread { applySysWallpaper(on) }
+        }
+        @JavascriptInterface fun sysWallpaperOn(): Boolean = prefs.getBoolean("syswp", false)
+
+        // ---- overlay thông số nổi trên app khác ----
+        @JavascriptInterface fun overlayPerm(): Boolean = Settings.canDrawOverlays(this@OsActivity)
+        @JavascriptInterface fun overlayRequest() {
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Exception) { }
+            }
+        }
+        @JavascriptInterface fun overlayOn(): Boolean = prefs.getBoolean("ov_on", false)
+        @JavascriptInterface fun overlayCfg(): String = prefs.getString("ov_cfg", "{}") ?: "{}"
+        @JavascriptInterface fun overlaySave(json: String) {
+            try { JSONObject(json); prefs.edit().putString("ov_cfg", json).apply() } catch (e: Exception) { }
+        }
+        @JavascriptInterface fun overlayStart(): Boolean {
+            if (!Settings.canDrawOverlays(this@OsActivity)) return false
+            runOnUiThread {
+                try { androidx.core.content.ContextCompat.startForegroundService(this@OsActivity, Intent(this@OsActivity, StatsOverlayService::class.java)) } catch (e: Exception) { }
+            }
+            prefs.edit().putBoolean("ov_on", true).apply()
+            return true
+        }
+        @JavascriptInterface fun overlayStop() {
+            runOnUiThread { try { startService(Intent(this@OsActivity, StatsOverlayService::class.java).setAction(StatsOverlayService.ACTION_STOP)) } catch (e: Exception) { } }
+            prefs.edit().putBoolean("ov_on", false).apply()
+        }
+
+        // ---- khu "hoạt động trực tiếp" của Launcher: nhạc, sạc pin, overlay ----
+        private var liveKey = ""
+        @JavascriptInterface fun live(): String {
+            val o = JSONObject()
+            try {
+                val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                o.put("music", am.isMusicActive)
+            } catch (e: Throwable) { }
+            val access = try { androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this@OsActivity).contains(packageName) } catch (e: Throwable) { false }
+            o.put("mediaAccess", access)
+            if (access) try {
+                val msm = getSystemService(Context.MEDIA_SESSION_SERVICE) as android.media.session.MediaSessionManager
+                val list = msm.getActiveSessions(ComponentName(this@OsActivity, SisoMediaListener::class.java))
+                val c = list.firstOrNull { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING } ?: list.firstOrNull()
+                val md = c?.metadata
+                if (c != null && md != null) {
+                    val title = md.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) ?: ""
+                    val artist = md.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST)
+                        ?: md.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: ""
+                    if (title.isNotEmpty()) {
+                        o.put("title", title); o.put("artist", artist)
+                        o.put("playing", c.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING)
+                        val key = title + "|" + artist
+                        o.put("key", key)
+                        if (key != liveKey) {
+                            liveKey = key
+                            val bm = md.getBitmap(android.media.MediaMetadata.METADATA_KEY_ART)
+                                ?: md.getBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART)
+                            if (bm != null) {
+                                val s = Bitmap.createScaledBitmap(bm, 96, 96, true)
+                                val bo = ByteArrayOutputStream()
+                                s.compress(Bitmap.CompressFormat.JPEG, 80, bo)
+                                o.put("art", Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP))
+                            }
+                        }
+                    }
+                }
+            } catch (e: Throwable) { }
+            try {
+                val b = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                if (b != null) {
+                    val lv = b.getIntExtra("level", -1); val sc = b.getIntExtra("scale", 100)
+                    o.put("bat", if (lv >= 0 && sc > 0) lv * 100 / sc else -1)
+                    o.put("chg", b.getIntExtra("plugged", 0) != 0)
+                }
+            } catch (e: Throwable) { }
+            o.put("ov", prefs.getBoolean("ov_on", false))
+            return o.toString()
+        }
+        /** 85 = phát/tạm dừng, 87 = bài sau, 88 = bài trước (điều khiển bất kỳ trình phát nào). */
+        @JavascriptInterface fun mediaKey(code: Int) {
+            runOnUiThread {
+                try {
+                    val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                    am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
+                    am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+                } catch (e: Throwable) { }
+            }
+        }
+        @JavascriptInterface fun mediaAccessRequest() {
+            runOnUiThread { try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { } }
+        }
+
+        // ---- Trợ lý AI ----
+        @JavascriptInterface fun aiHasKey(): Boolean = Ai.hasKey(this@OsActivity)
+        @JavascriptInterface fun aiKeyDialog() { runOnUiThread { Ai.keyDialog(this@OsActivity) } }
+        @JavascriptInterface fun aiChat(id: Int, system: String, msgs: String) { runOnUiThread { Ai.bridgeChat(this@OsActivity, web, id, system, msgs) } }
 
         @JavascriptInterface fun isHome(): Boolean = pe && this@OsActivity.isHome()
 

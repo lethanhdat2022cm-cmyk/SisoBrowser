@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="clicker_desc">Gửi các thao tác nhấp, vuốt, nhấn giữ theo kịch bản do bạn đặt trong Auto Click của Siso Browser. Dịch vụ không đọc nội dung màn hình.</string>
+    <string name="clicker_desc">Gửi các thao tác nhấp, vuốt, nhấn giữ theo kịch bản do bạn đặt trong Auto Click của Siso Browser. Dịch vụ không đọc nội dung màn hình; chỉ theo dõi phím âm lượng để mở Launcher khi bấm cùng lúc Tăng + Giảm.</string>
 </resources>

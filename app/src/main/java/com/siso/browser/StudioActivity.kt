@@ -35,14 +35,10 @@ class StudioActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = 0xFF1D2130.toInt()
-        window.navigationBarColor = 0xFF0F1117.toInt()
-        val ctl = WindowInsetsControllerCompat(window, window.decorView)
-        ctl.isAppearanceLightStatusBars = false
-        ctl.isAppearanceLightNavigationBars = false
+        SisoTheme.applyBars(this, SisoTheme.dark(this))
 
         web = WebView(this)
-        web.setBackgroundColor(0xFF0F1117.toInt())
+        web.setBackgroundColor(SisoTheme.bg(SisoTheme.dark(this)))
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.webChromeClient = object : WebChromeClient() {
@@ -54,6 +50,14 @@ class StudioActivity : AppCompatActivity() {
             }
         }
         web.addJavascriptInterface(object {
+            // ---- Trợ lý AI ----
+            @JavascriptInterface fun aiHasKey(): Boolean = Ai.hasKey(this@StudioActivity)
+            @JavascriptInterface fun aiKeyDialog() { runOnUiThread { Ai.keyDialog(this@StudioActivity) } }
+            @JavascriptInterface fun aiChat(id: Int, system: String, msgs: String) { runOnUiThread { Ai.bridgeChat(this@StudioActivity, web, id, system, msgs) } }
+
+            @JavascriptInterface fun dark(): Boolean = SisoTheme.dark(this@StudioActivity)
+            @JavascriptInterface fun accent(): String = SisoTheme.accentHex(this@StudioActivity)
+
             /** Lưu tệp (data URL) vào Tải xuống/SisoBrowser (Android 10+); máy cũ hơn lưu vào thư mục riêng của app. */
             @JavascriptInterface fun save(name: String, dataUrl: String): Boolean = try {
                 val bytes = Base64.decode(dataUrl.substringAfter(","), Base64.DEFAULT)

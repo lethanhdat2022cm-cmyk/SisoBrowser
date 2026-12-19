@@ -67,7 +67,7 @@ class CodeActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setBars(true)
+        setBars(SisoTheme.dark(this))
 
         val srcFile = intent.getStringExtra(EXTRA_FILE)
         val srcUrl = intent.getStringExtra(EXTRA_URL) ?: ""
@@ -87,7 +87,7 @@ class CodeActivity : AppCompatActivity() {
         }
 
         web = WebView(this)
-        web.setBackgroundColor(0xFF0F1117.toInt())
+        web.setBackgroundColor(SisoTheme.bg(SisoTheme.dark(this)))
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.webChromeClient = WebChromeClient()
@@ -112,6 +112,9 @@ class CodeActivity : AppCompatActivity() {
             } catch (e: Exception) { "" }
 
             @JavascriptInterface fun theme(dark: Boolean) { runOnUiThread { setBars(dark) } }
+
+            @JavascriptInterface fun dark(): Boolean = SisoTheme.dark(this@CodeActivity)
+            @JavascriptInterface fun accent(): String = SisoTheme.accentHex(this@CodeActivity)
 
             @JavascriptInterface fun fileName(): String = fileName
 
@@ -146,6 +149,11 @@ class CodeActivity : AppCompatActivity() {
                     "Đã lưu: Tải xuống/SisoBrowser"
                 } catch (e: Exception) { "Không lưu được" }
             }
+
+            // ---- Trợ lý AI ----
+            @JavascriptInterface fun aiHasKey(): Boolean = Ai.hasKey(this@CodeActivity)
+            @JavascriptInterface fun aiKeyDialog() { runOnUiThread { Ai.keyDialog(this@CodeActivity) } }
+            @JavascriptInterface fun aiChat(id: Int, system: String, msgs: String) { runOnUiThread { Ai.bridgeChat(this@CodeActivity, web, id, system, msgs) } }
 
             @JavascriptInterface fun close() { runOnUiThread { finish() } }
 

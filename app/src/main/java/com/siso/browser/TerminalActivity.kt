@@ -114,6 +114,13 @@ export LANG=C.UTF-8
         return t
     }
 
+    /** Hỏi AI về phần đầu ra gần nhất của terminal (giải thích lỗi, gợi ý lệnh). */
+    private fun askAi() {
+        val tail = out.text.toString().takeLast(6000)
+        Ai.showChat(this, "Hỏi AI về terminal", "Đầu ra gần nhất của terminal (Linux/Android shell):\n" + tail,
+            listOf("Giải thích lỗi vừa rồi", "Gợi ý lệnh tiếp theo", "Tóm tắt kết quả"), null)
+    }
+
     private fun buildUi() {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
@@ -133,6 +140,7 @@ export LANG=C.UTF-8
         modeBtn = btn("Android") { toggleMode() }
         top.addView(modeBtn)
         top.addView(btn("Tùy biến") { editFile(File(home, ".sisorc")) })
+        top.addView(btn("✦ AI") { askAi() })
         top.addView(btn("Khôi phục") { restoreDialog() })
         top.addView(btn("✕") { proc?.destroy(); finish() })
         root.addView(top, LinearLayout.LayoutParams(-1, -2))
@@ -308,13 +316,13 @@ export LANG=C.UTF-8
                 "  config          sửa ~/.sisorc (lời nhắc, màu, alias)\n" +
                 "  reset           khôi phục (cấu hình hoặc toàn bộ)\n" +
                 "  history         xem lệnh đã gõ\n" +
-                "  os              mở SISO OS: chọn bản PC (máy tính) hoặc PE (điện thoại, launcher thật)\n" +
+                "  os [pc|pe]      mở SISO OS: chọn bản PC (máy tính) hoặc PE (điện thoại, launcher thật); đặt giao diện mặc định trong bảng chọn\n" +
                 "  studio          mở Siso Studio: vẽ 2D, vector, giao diện, đa phương tiện, 3D\n" +
                 "Nút Android/Linux trên thanh trên đổi giữa shell Android và Alpine Linux (apk add python3 git nano ...).\n" +
                 "  clear, exit\n" +
                 "Các lệnh khác (ls, cat, cp, mv, rm, mkdir, grep, ping, ...) chạy bằng shell của Android.\n" +
                 "Giới hạn: không có root, không có apt/vim; các chương trình cần nhập liệu tương tác sẽ không chạy.\n")
-            "os" -> osMenu()
+            "os" -> when (arg.lowercase()) { "pc", "pe" -> OsDefault.start(this, arg.lowercase()); else -> OsDefault.open(this, true) }
             "studio" -> startActivity(android.content.Intent(this, StudioActivity::class.java))
             "history" -> append(hist.mapIndexed { i, s -> "  ${i + 1}  $s" }.joinToString("\n") + "\n")
             "config" -> editFile(File(home, ".sisorc"))
