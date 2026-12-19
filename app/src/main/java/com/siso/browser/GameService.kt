@@ -108,7 +108,7 @@ class GameService : Service() {
         fun need(c: Context): Boolean {
             val p = GameAssist.sp(c)
             return p.getBoolean("auto_menu", false) || p.getBoolean("hud_on", false) || p.getBoolean("ch_on", false) || p.getBoolean("bubble_on", false) ||
-                p.getBoolean("tb_on", false) || p.getBoolean("dock_on", false)
+                p.getBoolean("tb_on", false) || p.getBoolean("dock_on", false) || p.getBoolean("diag_on", false)
         }
 
         /** Gọi sau khi đổi cài đặt: bật / tắt / cập nhật các overlay theo cấu hình. */
@@ -130,6 +130,7 @@ class GameService : Service() {
     private var cross: CrossView? = null
     private var bubble: TextView? = null
     private var bubbleLp: WindowManager.LayoutParams? = null
+    private var diagTv: TextView? = null
     private var edge: View? = null
     private var edgeLp: WindowManager.LayoutParams? = null
     private var edgeSig = ""
@@ -233,6 +234,7 @@ class GameService : Service() {
         } else { if (!p.getBoolean("tb_on", false)) closePanel(); removeBubble(); removeEdge() }
         if (p.getBoolean("tb_on", false)) { if (tbar == null) addTopBar() } else removeTopBar()
         if (p.getBoolean("dock_on", false)) { if (dockViews.isEmpty()) addDock() } else removeDock()
+        if (p.getBoolean("diag_on", false)) addDiag() else removeDiag()
         h.removeCallbacks(tick)
         h.post(tick)
     }
@@ -241,6 +243,7 @@ class GameService : Service() {
     private fun removeHud() { removeView(hud); hud = null; hudLp = null }
     private fun removeCross() { removeView(cross); cross = null }
     private fun removeBubble() { removeView(bubble); bubble = null; bubbleLp = null }
+    private fun removeDiag() { removeView(diagTv); diagTv = null }
     private fun removeEdge() { removeView(edge); edge = null; edgeLp = null; edgeSig = "" }
     private fun removeTopBar() { removeView(tbar); tbar = null; tbarTxt = null }
 
@@ -363,6 +366,7 @@ class GameService : Service() {
     }
 
     private fun update() {
+        if (diagTv != null) updateDiag()
         tickN++
         val now = System.currentTimeMillis()
         val elapsed = now - p.getLong("play_start", now)
@@ -619,6 +623,25 @@ class GameService : Service() {
             true
         }
         try { wm.addView(root, l); edge = root; edgeLp = l; edgeSig = sig } catch (e: Exception) { }
+    }
+
+    /** Bảng chẩn đoán nút ảo: số cử chỉ đã gửi / xong / bị hệ thống huỷ / bị từ chối, để biết lỗi nằm ở bước nào. Không chặn cảm ứng. */
+    private fun addDiag() {
+        if (diagTv != null) return
+        val t = TextView(this)
+        t.textSize = 10.5f; t.setTextColor(0xFFE8ECF5.toInt()); t.typeface = Typeface.MONOSPACE
+        t.setPadding(dp(8), dp(4), dp(8), dp(4))
+        t.background = ChamferDrawable(0xCC0C0F1A.toInt(), accent(), dp(1).toFloat(), dp(8).toFloat())
+        t.text = "Chẩn đoán nút ảo…"
+        val l = lp(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, false)
+        l.x = dp(8); l.y = dp(36)
+        try { wm.addView(t, l); diagTv = t } catch (e: Exception) { }
+    }
+
+    private fun updateDiag() {
+        val t = diagTv ?: return
+        val g = ClickerService.inst?.game
+        t.text = if (g == null) "Nút ảo: chưa bật dịch vụ Trợ năng Siso Auto Click" else g.diag()
     }
 
     private fun togglePanel() { if (panel != null) { closePanel(); page = 0 } else { page = 0; openPanel() } }
@@ -1008,6 +1031,12 @@ class GameService : Service() {
             chip("Cài đặt thông số ›", false) { page = 1; openPanel() },
             chip("Cài đặt tâm ảo ›", false) { page = 2; openPanel() }
         ))
+        box.addView(row(
+            chip(if (p.getBoolean("diag_on", false)) "Chẩn đoán nút ảo: Bật" else "Chẩn đoán nút ảo: Tắt", p.getBoolean("diag_on", false)) {
+                if (!p.getBoolean("diag_on", false)) ClickerService.inst?.game?.diagReset()
+                flip("diag_on", false)
+            }
+        ))
         val edgeOn = p.getBoolean("edge_mode", false)
         box.addView(row(
             chip(if (edgeOn) "Kiểu mở: Kéo từ viền" else "Kiểu mở: Bong bóng", edgeOn) { flip("edge_mode", false) }
@@ -1276,7 +1305,7 @@ class GameService : Service() {
     override fun onDestroy() {
         if (inst === this) inst = null
         h.removeCallbacks(tick)
-        closePanel(); removeHud(); removeCross(); removeBubble(); removeEdge(); removeTopBar(); removeDock()
+        closePanel(); removeHud(); removeCross(); removeBubble(); removeEdge(); removeTopBar(); removeDock(); removeDiag()
         p.edit().putLong("play_start", 0L).apply()
         super.onDestroy()
     }

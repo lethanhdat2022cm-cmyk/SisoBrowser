@@ -194,6 +194,21 @@ class GameKeys(private val svc: ClickerService) {
         var ending = false
     }
 
+    // ---- chẩn đoán nút ảo (bật trong bảng menu → Cài đặt → "Chẩn đoán nút ảo")
+    @Volatile private var nSent = 0
+    @Volatile private var nDone = 0
+    @Volatile private var nCancel = 0
+    @Volatile private var nRej = 0
+    @Volatile private var nWd = 0
+    @Volatile private var nDown = 0
+    @Volatile private var nErr = 0
+    @Volatile private var lastErr = ""
+    fun diagReset() { nSent = 0; nDone = 0; nCancel = 0; nRej = 0; nWd = 0; nDown = 0; nErr = 0; lastErr = "" }
+    fun diag(): String =
+        "Nút ảo: ngón đang đè ${vDown.size}, điểm giữ ${held.size}, đã đè $nDown lần\n" +
+        "Cử chỉ: gửi $nSent · xong $nDone · hệ thống huỷ $nCancel · từ chối $nRej · kẹt $nWd · lỗi $nErr" +
+        (if (lastErr.isNotEmpty()) "\nLỗi cuối: $lastErr" else "")
+
     private val held = LinkedHashMap<String, Held>()
     private var inflight = false
     private var dirty = false
@@ -247,13 +262,16 @@ class GameKeys(private val svc: ClickerService) {
 
     private val cb = object : AccessibilityService.GestureResultCallback() {
         override fun onCompleted(g: GestureDescription?) {
+            nDone++
             inflight = false; cancelStreak = 0
             if (dirty) { dirty = false; pumpAny() }
         }
         override fun onCancelled(g: GestureDescription?) {
+            nCancel++
             inflight = false
             resetStrokes()
-            if (held.isNotEmpty() && ++cancelStreak <= 3) ui.postDelayed({ pumpAny() }, 80)
+            // bị huỷ (thường do hệ thống huỷ khi có cảm ứng thật xen vào): thử lại nhiều lần, giãn dần, thay vì bỏ cuộc sau 3 lần
+            if (held.isNotEmpty() && ++cancelStreak <= 8) ui.postDelayed({ pumpAny() }, 60L * cancelStreak)
             else { held.clear(); cancelStreak = 0; ui.postDelayed({ restoreHeld() }, 250) }
         }
     }
@@ -294,10 +312,12 @@ class GameKeys(private val svc: ClickerService) {
             val tk = ++inflightTok
             // hệ thống đôi khi không gọi lại callback (cử chỉ bị bỏ): không canh thì inflight kẹt và mọi nút ảo ngừng hoạt động
             ui.postDelayed({
-                if (inflight && inflightTok == tk) { inflight = false; dirty = false; resetStrokes(); pumpAny() }
+                if (inflight && inflightTok == tk) { nWd++; inflight = false; dirty = false; resetStrokes(); pumpAny() }
             }, 700L)
-            if (!svc.dispatchGesture(b.build(), cb, null)) { inflight = false; resetStrokes() }
+            if (svc.dispatchGesture(b.build(), cb, null)) nSent++
+            else { nRej++; inflight = false; resetStrokes() }
         } catch (e: Exception) {
+            nErr++; lastErr = (e.javaClass.simpleName + ": " + (e.message ?: "")).take(90)
             inflight = false
             resetStrokes()
         }
@@ -480,6 +500,7 @@ class GameKeys(private val svc: ClickerService) {
                     val i = e.actionIndex
                     lead = e.getPointerId(i)
                     v.alpha = 1f
+                    nDown++
                     if (b.type == KeyBind.VMACRO) toggleMacro(b.macro)
                     else { val (rx, ry) = rawOf(e, i); vDown[id] = VPress(b, rx, ry); vTouch(b, id, rx, ry) }
                 }
