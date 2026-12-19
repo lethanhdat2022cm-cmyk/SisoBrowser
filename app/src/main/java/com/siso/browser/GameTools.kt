@@ -180,6 +180,40 @@ object GameTools {
         return try { s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT) } catch (e: Throwable) { false }
     }
 
+    const val SHOT_FAIL = 0
+    const val SHOT_FRAMED = 1
+    const val SHOT_PLAIN = 2
+
+    /**
+     * Chụp màn hình rồi thêm khung HUD + nhãn SISO, lưu vào Pictures/Siso (Android 11 trở lên).
+     * Nếu máy cũ hoặc dịch vụ Trợ năng chưa cấp quyền chụp thì quay về cách chụp của hệ thống (ảnh trơn).
+     * done(SHOT_FRAMED / SHOT_PLAIN / SHOT_FAIL) luôn được gọi trên luồng chính.
+     */
+    fun framedShot(c: Context, accent: Int, done: (Int) -> Unit) {
+        val s = ClickerService.inst
+        if (s == null) { done(SHOT_FAIL); return }
+        fun plain() = done(if (screenshot()) SHOT_PLAIN else SHOT_FAIL)
+        if (Build.VERSION.SDK_INT < 30) { plain(); return }
+        try {
+            s.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, c.mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
+                override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
+                    Thread {
+                        var ok = false
+                        try {
+                            val hb = r.hardwareBuffer
+                            val hw = android.graphics.Bitmap.wrapHardwareBuffer(hb, r.colorSpace)
+                            val bmp = hw?.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+                            hb.close()
+                            if (bmp != null) ok = GameFx.saveToGallery(c, GameFx.frame(bmp, accent))
+                        } catch (e: Throwable) { }
+                        android.os.Handler(android.os.Looper.getMainLooper()).post { if (ok) done(SHOT_FRAMED) else plain() }
+                    }.start()
+                }
+                override fun onFailure(errorCode: Int) { plain() }
+            })
+        } catch (e: Throwable) { plain() }
+    }
+
     class QuickApp(val pkg: String, val label: String, val icon: Drawable?)
 
     /** Số app dùng gần đây hiện ở thanh bên (Siso Browser luôn nằm đầu, không tính vào số này). */

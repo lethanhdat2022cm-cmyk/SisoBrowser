@@ -375,3 +375,15 @@ Menu ⋮ → **Hỗ trợ game** (◉), hoặc chạm bong bóng điều khiển
 - **Kiểu mở menu game: kéo từ viền màn hình.** Bảng menu → Cài đặt → "Kiểu mở" đổi Bong bóng ⇄ Kéo từ viền (cũng có công tắc trong Cài đặt Game). Dải mỏng sát mép trái/phải: kéo vào trong hoặc chạm để mở menu; chỉnh viền trái/phải, vị trí dọc, độ cao vùng kéo. Bảng mở ra sát bên viền đó.
 - Nút ảo 2 ngón (1 giữ, 1 bấm): thử lại khi hệ thống huỷ cử chỉ tới 8 lần (giãn dần); thêm **Chẩn đoán nút ảo** (bảng menu → Cài đặt) hiện số cử chỉ gửi / xong / bị huỷ / bị từ chối / kẹt / lỗi cuối để biết lỗi nằm ở bước nào.
 - Nút ảo: cảm ứng thật luôn huỷ cử chỉ giả đang chạy (chẩn đoán: gửi 3, xong 0, huỷ 3). Nút nhả nhanh bị huỷ giữa chừng được bắn lại thành một cú chạm trọn vẹn sau khi cảm ứng thật xong; thử lại tới 12 lần, mỗi 35ms.
+
+## v1.17.17 — Huấn luyện viên AI (Gemini) trong Hỗ trợ game
+- Hỗ trợ game → **Hỗ trợ (dự đoán)** (đầu mục ghi "Phù hợp cho game MOBA"), hoặc bảng nổi → Cài đặt → "Huấn luyện viên AI". Bật bằng một nút, cấp quyền lớp phủ + ghi màn hình.
+- Cứ vài giây chụp màn hình game (ảnh thu nhỏ) gửi Gemini nhận diện: nhân vật mình, địch đang hiện, điểm đánh dấu, skill đang bay.
+  Từ vài lần nhận diện liên tiếp app tính vận tốc, **bù độ trễ** rồi vẽ mũi tên: hướng địch (kèm "lại gần / ra xa"), hướng skill (cam: địch, xanh: mình), "Tới nơi ~Ns" cho điểm đánh dấu.
+- Chỉnh được: số giây báo trước, chu kỳ chụp, bật/tắt từng loại mũi tên. Mũi tên mờ = mới thấy hoặc vừa đổi hướng.
+- Màn hình đứng yên thì không gọi Gemini; gặp 429 (hết lượt) tự giãn chu kỳ.
+- **Hai khóa riêng**: một cho hướng đi của địch, một cho hướng skill (mỗi khóa có hạn mức riêng, nên lấy từ hai dự án khác nhau). Chỉ dán một khóa thì dùng chung.
+- Chỉ vẽ hướng của **địch** (không vẽ hướng của mình), **ghi tên địch trên đầu** (đọc từ tên hiện trên game) để khỏi nhầm đồng đội; Gemini được dặn loại đồng đội theo màu đội của game.
+- Khóa Gemini: dán trong app (lưu trên máy). Tùy chọn đóng gói sẵn lúc build bằng biến môi trường/gradle property `GEMINI_API_KEY` (GitHub Actions: Secrets). Đừng ghi khóa vào file trong repo.
+- Mã mới: `GeminiCoach.kt` (khóa, gọi Gemini, bám vận tốc), `CoachService.kt` (chụp màn hình, vòng lặp, lớp phủ).
+- **Cảnh báo chung**: khi bám không chắc (mới thấy, game nhanh, camera xoay) chỉ hiện "Có thể có địch gần" giữa trên màn hình, không chỉ vị trí hay hướng. Công tắc "Chỉ cảnh báo chung" tắt hẳn mũi tên hướng địch (hợp game góc nhìn thứ nhất).

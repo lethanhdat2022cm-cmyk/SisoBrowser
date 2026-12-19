@@ -492,7 +492,51 @@ class GameKeys(private val svc: ClickerService) {
             setStroke(dp(2), 0xCCE0E4EC.toInt())
         }
         v.alpha = 0.6f   // mờ khi không chạm để còn nhìn thấy game
+        // quầng sáng neon phía sau nút: sáng dần khi đang đè, viền đổi màu liên tục kiểu bàn phím RGB, nhả ra thì tắt
+        val glowSize = minOf(size, (vis * 1.5f).toInt())
+        val glowBg = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            gradientRadius = glowSize / 2f
+            setColors(intArrayOf((acc and 0xFFFFFF) or 0xAA000000.toInt(), acc and 0xFFFFFF))
+        }
+        val glow = View(svc)
+        glow.background = glowBg
+        glow.alpha = 0f
+        root.addView(glow, android.widget.FrameLayout.LayoutParams(glowSize, glowSize, Gravity.CENTER))
         root.addView(v, android.widget.FrameLayout.LayoutParams(vis, vis, Gravity.CENTER))
+        val vBg = v.background as GradientDrawable
+        var rgb: android.animation.ValueAnimator? = null
+        fun lit(on: Boolean) {
+            rgb?.cancel(); rgb = null
+            glow.animate().cancel()
+            if (on) {
+                v.alpha = 1f
+                glow.animate().alpha(1f).setDuration(140L).start()
+                val hsv = floatArrayOf(0f, 0.85f, 1f)
+                var frame = 0
+                val a = android.animation.ValueAnimator.ofFloat(0f, 360f)
+                a.duration = 1400L
+                a.repeatCount = android.animation.ValueAnimator.INFINITE
+                a.interpolator = android.view.animation.LinearInterpolator()
+                a.addUpdateListener {
+                    if (frame++ % 2 != 0) return@addUpdateListener   // cập nhật nửa số khung hình cho nhẹ máy khi đang chơi game
+                    hsv[0] = it.animatedValue as Float
+                    val c = Color.HSVToColor(hsv)
+                    vBg.setStroke(dp(3), c)
+                    glowBg.setColors(intArrayOf((c and 0xFFFFFF) or 0xAA000000.toInt(), c and 0xFFFFFF))
+                }
+                a.start(); rgb = a
+            } else {
+                v.alpha = 0.6f
+                glow.animate().alpha(0f).setDuration(220L).start()
+                vBg.setStroke(dp(2), 0xCCE0E4EC.toInt())
+            }
+        }
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(x: View) { }
+            override fun onViewDetachedFromWindow(x: View) { rgb?.cancel(); rgb = null }
+        })
         val lp = overlayLp(size, size)
         lp.x = (b.x * sc[0] - size / 2f).toInt()
         lp.y = (b.y * sc[1] - size / 2f).toInt()
@@ -504,7 +548,7 @@ class GameKeys(private val svc: ClickerService) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> if (lead == -1) {
                     val i = e.actionIndex
                     lead = e.getPointerId(i)
-                    v.alpha = 1f
+                    lit(true)
                     nDown++
                     if (b.type == KeyBind.VMACRO) toggleMacro(b.macro)
                     else { val (rx, ry) = rawOf(e, i); vDown[id] = VPress(b, rx, ry); vTouch(b, id, rx, ry) }
@@ -517,11 +561,11 @@ class GameKeys(private val svc: ClickerService) {
                     // ngón chính nhấc lên nhưng còn ngón khác trên nút: ngón đó giữ tiếp, không nhả nút
                     val j = (0 until e.pointerCount).firstOrNull { it != e.actionIndex }
                     if (j != null) lead = e.getPointerId(j)
-                    else { lead = -1; v.alpha = 0.6f; if (b.type == KeyBind.VBTN) releaseV(b, id) }
+                    else { lead = -1; lit(false); if (b.type == KeyBind.VBTN) releaseV(b, id) }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     lead = -1
-                    v.alpha = 0.6f
+                    lit(false)
                     if (b.type == KeyBind.VBTN) releaseV(b, id)
                 }
             }

@@ -518,12 +518,15 @@ class GameActivity : AppCompatActivity() {
         buttons(top, button("Tắt mọi overlay", false) {
             p.edit().putBoolean("hud_on", false).putBoolean("ch_on", false).putBoolean("bubble_on", false).putBoolean("tb_on", false)
                 .putBoolean("dock_on", false).putBoolean("diag_on", false).putBoolean("auto_menu", false).apply()
+            KeyMapStore(this).enabled = false
+            ClickerService.inst?.game?.releaseAll()
             GameService.sync(this); rebuild()
         })
 
         hudSection()
         crosshairSection()
         autoClickSection()
+        coachSection()
         dndSection()
         brightnessSection()
         devicesSection()
@@ -612,6 +615,51 @@ class GameActivity : AppCompatActivity() {
         seek(b, "Độ dày nét", "ch_thick", 50, 250, 100, { "$it%" })
         seek(b, "Lệch ngang", "ch_dx", -150, 150, 0, { "$it dp" })
         seek(b, "Lệch dọc", "ch_dy", -150, 150, 0, { "$it dp" })
+    }
+
+    // ---- huấn luyện viên AI (Gemini)
+    private fun coachSection() {
+        section("Hỗ trợ (dự đoán)")
+        val b = box()
+        val on = CoachService.running
+        put(b, text("Phù hợp cho game MOBA", 14f, accent, true), 0)
+        put(b, text("Trạng thái: " + if (on) "ĐANG BẬT" else "tắt", 13f, if (on) 0xFF16A34A.toInt() else sub, true), 6)
+        note(b, "Cứ vài giây chụp màn hình game, nhờ Gemini nhận diện rồi vẽ mũi tên: hướng địch đang hiện trên màn hình, hướng skill, " +
+            "và thời gian chạy tới điểm đánh dấu. Gemini trả lời trễ vài giây nên mũi tên đã được bù trước. Chỉ đoán những gì đang hiện trên màn hình.")
+        fun keyField(kind: Int, label: String): EditText {
+            put(b, text(label, 13f, fg, true), 12)
+            val et = EditText(this)
+            et.setText(Coach.savedKey(this, kind))
+            et.hint = if (BuildConfig.GEMINI_API_KEY.isNotBlank()) "Đang dùng khóa có sẵn. Dán khóa khác để thay" else "Dán khóa Gemini API"
+            et.setTextColor(fg); et.setHintTextColor(sub); et.textSize = 13f
+            et.setSingleLine(true)
+            et.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            et.background = bgOf(sel, 10)
+            et.setPadding(dp(12), dp(10), dp(12), dp(10))
+            put(b, et, 4)
+            return et
+        }
+        val etMove = keyField(Coach.MOVE, "Khóa cho hướng đi của địch")
+        val etSkill = keyField(Coach.SKILL, "Khóa cho hướng skill")
+        fun saveKeys() { Coach.saveKey(this, Coach.MOVE, etMove.text.toString()); Coach.saveKey(this, Coach.SKILL, etSkill.text.toString()) }
+        note(b, "Hai khóa nên lấy từ hai dự án khác nhau để mỗi khóa có hạn mức riêng. Chỉ dán một khóa thì dùng chung cho cả hai (skill sẽ chụp thưa hơn). " +
+            "Khóa chỉ lưu trên máy này. Ảnh màn hình được gửi tới Google khi bật, nên chỉ bật lúc đang chơi và đừng để thông báo riêng tư hiện trên game.")
+        buttons(b,
+            button("Lưu khóa", false) { saveKeys(); toast("Đã lưu khóa") },
+            button(if (on) "Tắt huấn luyện viên" else "Bật huấn luyện viên", true) {
+                if (on) CoachService.stop(this)
+                else { saveKeys(); startActivity(Intent(this, CoachActivity::class.java)) }
+                body.postDelayed({ if (!isFinishing) rebuild() }, 900)
+            })
+        seek(b, "Báo trước", "coach_ahead", 1000, 6000, 3000, { "%.1f giây".format(it / 1000f) }, { })
+        seek(b, "Chụp mỗi", "coach_tick", 1500, 10000, 3000, { "%.1f giây".format(it / 1000f) }, { })
+        swKey(b, "Mũi tên địch", "Hướng di chuyển của địch đang hiện trên màn hình, kèm tên trên đầu (không vẽ hướng của bạn)", "coach_enemy", true) { }
+        swKey(b, "Cảnh báo chung", "Khi bám không chắc (game nhanh, camera xoay) thì chỉ nhắc \"Có thể có địch gần\", không chỉ vị trí hay hướng", "coach_alert", true) { }
+        swKey(b, "Chỉ cảnh báo chung", "Không vẽ mũi tên hướng địch, chỉ nhắc chung. Hợp game góc nhìn thứ nhất", "coach_alert_only", false) { }
+        swKey(b, "Mũi tên skill", "Hướng bay skill của bạn và của địch, ghi tên người tung", "coach_skill", true) { }
+        swKey(b, "Thời gian tới điểm đánh dấu", "Đếm theo tốc độ chạy hiện tại của bạn", "coach_eta", true) { }
+        note(b, "Khóa miễn phí có giới hạn số lượt gọi mỗi phút và mỗi ngày (Google có thể đổi). Chụp càng thưa thì dùng được càng lâu; gặp lỗi 429 app tự giãn ra. " +
+            "Hình ảnh càng nhanh và đổi hướng gấp thì mũi tên càng dễ lệch.")
     }
 
     // ---- auto click

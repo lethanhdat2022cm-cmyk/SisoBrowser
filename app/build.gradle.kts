@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Khóa Gemini mặc định đóng gói sẵn (tùy chọn): đặt biến môi trường / gradle property GEMINI_API_KEY lúc build.
+// Không bắt buộc: người dùng vẫn dán khóa trong Hỗ trợ game → Huấn luyện viên AI. Đừng ghi khóa thẳng vào file này (repo công khai sẽ bị lộ).
+val geminiDefault: String = (project.findProperty("GEMINI_API_KEY") as String?) ?: System.getenv("GEMINI_API_KEY") ?: ""
+
 android {
     namespace = "com.siso.browser"
     compileSdk = 34
@@ -11,8 +15,9 @@ android {
         applicationId = "com.siso.browser"
         minSdk = 24
         targetSdk = 34
-        versionCode = 74
-        versionName = "1.17.12"
+        versionCode = 82
+        versionName = "1.17.20"
+        buildConfigField("String", "GEMINI_API_KEY", "\"$geminiDefault\"")
     }
     signingConfigs {
         // Khoá ký cố định: các bản build từ GitHub luôn cùng chữ ký nên cài đè lên nhau được.
@@ -30,6 +35,7 @@ android {
             signingConfig = signingConfigs.getByName("siso")
         }
     }
+    buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

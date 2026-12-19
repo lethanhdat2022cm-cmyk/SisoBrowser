@@ -1,0 +1,511 @@
+package com.siso.browser
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Point
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+/** Màn trong suốt: kiểm tra khóa + quyền lớp phủ, xin quyền chụp màn hình rồi giao cho CoachService. Mở lần nữa khi đang chạy thì tắt. */
+class CoachActivity : Activity() {
+    private val reqCap = 7201
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        if (CoachService.running) { CoachService.stop(this); finish(); return }
+        if (!Coach.hasKey(this)) {
+            Toast.makeText(this, "Chưa có khóa Gemini. Dán khóa ở Hỗ trợ game → Huấn luyện viên AI", Toast.LENGTH_LONG).show()
+            startActivity(Intent(this, GameActivity::class.java)); finish(); return
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Cho phép hiển thị trên ứng dụng khác rồi bật lại", Toast.LENGTH_LONG).show()
+            try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (e: Throwable) { }
+            finish(); return
+        }
+        try {
+            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            @Suppress("DEPRECATION")
+            startActivityForResult(mpm.createScreenCaptureIntent(), reqCap)
+        } catch (e: Throwable) {
+            Toast.makeText(this, "Máy này không cho chụp màn hình liên tục", Toast.LENGTH_LONG).show()
+            finish()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == reqCap) {
+            if (resultCode == RESULT_OK && data != null) {
+                ContextCompat.startForegroundService(this, Intent(this, CoachService::class.java)
+                    .setAction(CoachService.ACTION_START).putExtra("code", resultCode).putExtra("data", data))
+            } else Toast.makeText(this, "Đã hủy bật huấn luyện viên", Toast.LENGTH_SHORT).show()
+            finish()
+        }
+    }
+}
+
+class CoachService : Service() {
+    companion object {
+        const val ACTION_START = "com.siso.browser.COACH_START"
+        const val ACTION_STOP = "com.siso.browser.COACH_STOP"
+        const val CHAN = "siso_coach"
+        const val NOTIF = 4120
+
+        @Volatile var running = false
+
+        fun stop(c: Context) {
+            if (!running) return
+            try { c.startService(Intent(c, CoachService::class.java).setAction(ACTION_STOP)) } catch (e: Throwable) { }
+        }
+    }
+
+    private val ui = Handler(Looper.getMainLooper())
+    private lateinit var wm: WindowManager
+    private val p by lazy { GameAssist.sp(this) }
+
+    private var projection: MediaProjection? = null
+    private var projCb: MediaProjection.Callback? = null
+    private var vd: VirtualDisplay? = null
+    private var reader: ImageReader? = null
+    private var worker: HandlerThread? = null
+    private var wh: Handler? = null
+    private var net: ExecutorService? = null
+    private var overlay: CoachOverlay? = null
+    private var fw = 0
+    private var fh = 0
+
+    // ---- trạng thái vòng lặp: chỉ số 0 = MOVE (hướng đi địch), 1 = SKILL
+    private val busy = arrayOf(AtomicBoolean(false), AtomicBoolean(false))
+    private val lastReq = LongArray(2)
+    private val tick = LongArray(2) { 3000L }
+    @Volatile private var baseTick = 3000L
+    private var lastCall = 0L
+    private val reqCount = IntArray(2)
+    private var prevLuma: IntArray? = null
+    private val meTracker = CoachTracker()
+    private val enTracker = CoachTracker()
+
+    override fun onBind(i: Intent?): IBinder? = null
+
+    override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
+        when (i?.action) {
+            ACTION_START -> {
+                startFg()
+                val code = i.getIntExtra("code", 0)
+                @Suppress("DEPRECATION")
+                val data: Intent? = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra("data", Intent::class.java) else i.getParcelableExtra("data")
+                if (data == null || !begin(code, data)) {
+                    toast("Không bật được huấn luyện viên")
+                    stopForeground(true); stopSelf()
+                }
+            }
+            else -> shutdown()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun toast(s: String) { ui.post { Toast.makeText(this, s, Toast.LENGTH_LONG).show() } }
+
+    private fun startFg() {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26)
+            nm.createNotificationChannel(NotificationChannel(CHAN, "Huấn luyện viên AI", NotificationManager.IMPORTANCE_LOW))
+        val stop = PendingIntent.getService(this, 5, Intent(this, CoachService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n: Notification = NotificationCompat.Builder(this, CHAN)
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setContentTitle("Huấn luyện viên AI đang chạy")
+            .setContentText("Ảnh màn hình được gửi tới Gemini. Chạm Tắt để dừng")
+            .addAction(0, "Tắt", stop)
+            .setOngoing(true).build()
+        if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        else startForeground(NOTIF, n)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun realSize(): IntArray {
+        val wmgr = getSystemService(WINDOW_SERVICE) as WindowManager
+        return if (Build.VERSION.SDK_INT >= 30) {
+            val b = wmgr.currentWindowMetrics.bounds
+            intArrayOf(b.width(), b.height())
+        } else {
+            val pt = Point(); wmgr.defaultDisplay.getRealSize(pt); intArrayOf(pt.x, pt.y)
+        }
+    }
+
+    /** Cạnh ngắn ~720 px: đủ rõ để Gemini đọc được tên trên đầu nhân vật mà ảnh vẫn nhẹ. */
+    private fun frameSize(): IntArray {
+        val s = realSize()
+        val f = 720f / minOf(s[0], s[1]).coerceAtLeast(1)
+        return intArrayOf((s[0] * f).toInt().coerceAtLeast(64), (s[1] * f).toInt().coerceAtLeast(64))
+    }
+
+    private fun begin(code: Int, data: Intent): Boolean {
+        return try {
+            wm = getSystemService(WINDOW_SERVICE) as WindowManager
+            baseTick = p.getInt("coach_tick", 3000).toLong().coerceIn(1500L, 15000L)
+            tick[0] = baseTick; tick[1] = skillBase()
+            val fs = frameSize(); fw = fs[0]; fh = fs[1]
+            val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val mp = mpm.getMediaProjection(code, data)
+            projection = mp
+            val cb = object : MediaProjection.Callback() { override fun onStop() { ui.post { shutdown() } } }
+            projCb = cb
+            mp.registerCallback(cb, ui)   // Android 14+: phải đăng ký trước khi tạo VirtualDisplay
+            val ht = HandlerThread("siso-coach"); ht.start()
+            worker = ht; wh = Handler(ht.looper)
+            net = Executors.newFixedThreadPool(2)
+            val r = newReader()
+            vd = mp.createVirtualDisplay("siso-coach", fw, fh, resources.displayMetrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, null)
+            CoachState.clear()
+            CoachState.statusMove = "AI · chờ khung hình"
+            addOverlay()
+            running = true
+            true
+        } catch (e: Throwable) {
+            shutdown(quiet = true)
+            false
+        }
+    }
+
+    private fun newReader(): ImageReader {
+        val r = ImageReader.newInstance(fw, fh, PixelFormat.RGBA_8888, 2)
+        r.setOnImageAvailableListener({ rd -> onFrame(rd) }, wh)
+        reader = r
+        return r
+    }
+
+    private fun rebuildCapture() {
+        val fs = frameSize()
+        if (fs[0] == fw && fs[1] == fh) return
+        fw = fs[0]; fh = fs[1]
+        val old = reader
+        wh?.post { prevLuma = null; meTracker.clear(); enTracker.clear() }
+        val r = newReader()
+        try { vd?.resize(fw, fh, resources.displayMetrics.densityDpi); vd?.surface = r.surface } catch (e: Throwable) { }
+        try { old?.setOnImageAvailableListener(null, null); old?.close() } catch (e: Throwable) { }
+    }
+
+    private fun addOverlay() {
+        val v = CoachOverlay(this) { ui.post { rebuildCapture() } }
+        syncOverlayPrefs(v)
+        val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+        // FLAG_SECURE: lớp phủ bị loại khỏi ảnh chụp, nên Gemini không nhìn thấy mũi tên của chính mình rồi nhận nhầm
+        val f = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_SECURE
+        val l = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type, f, PixelFormat.TRANSLUCENT)
+        l.gravity = Gravity.TOP or Gravity.START
+        try { wm.addView(v, l); overlay = v } catch (e: Exception) { }
+    }
+
+    private fun syncOverlayPrefs(v: CoachOverlay) {
+        v.ahead = p.getInt("coach_ahead", 3000).toLong()
+        v.showEnemy = p.getBoolean("coach_enemy", true)
+        v.showSkill = p.getBoolean("coach_skill", true)
+        v.showEta = p.getBoolean("coach_eta", true)
+        v.alertGeneral = p.getBoolean("coach_alert", true)
+        v.alertOnly = p.getBoolean("coach_alert_only", false)
+    }
+
+    // ---------------------------------------------------------------- khung hình (luồng nền)
+
+    /** Hai khóa trùng nhau thì skill chạy thưa gấp đôi để không tốn lượt của cùng một khóa. */
+    private fun skillBase(): Long = if (Coach.sameKey(this)) baseTick * 2 else baseTick
+
+    private fun onFrame(rd: ImageReader) {
+        val img = try { rd.acquireLatestImage() } catch (e: Throwable) { null } ?: return
+        try {
+            val now = SystemClock.uptimeMillis()
+            val wantMove = p.getBoolean("coach_enemy", true) || p.getBoolean("coach_eta", true) ||
+                p.getBoolean("coach_alert", true) || p.getBoolean("coach_alert_only", false)
+            val wantSkill = p.getBoolean("coach_skill", true)
+            val dueMove = wantMove && !busy[0].get() && now - lastReq[0] >= tick[0]
+            val dueSkill = wantSkill && !busy[1].get() && now - lastReq[1] >= tick[1]
+            if (!dueMove && !dueSkill) return
+
+            val pl = img.planes[0]
+            val w = img.width; val h = img.height
+            val rowPx = pl.rowStride / 4
+            val full = Bitmap.createBitmap(rowPx, h, Bitmap.Config.ARGB_8888)
+            full.copyPixelsFromBuffer(pl.buffer)
+            val bmp = if (rowPx != w) Bitmap.createBitmap(full, 0, 0, w, h) else full
+
+            // màn hình gần như đứng yên (menu, tạm dừng) thì không gọi Gemini, đỡ tốn lượt của khóa miễn phí
+            val small = Bitmap.createScaledBitmap(bmp, 24, 14, false)
+            val px = IntArray(24 * 14); small.getPixels(px, 0, 24, 0, 0, 24, 14)
+            val luma = IntArray(px.size) { val c = px[it]; (Color.red(c) * 3 + Color.green(c) * 6 + Color.blue(c)) / 10 }
+            val prev = prevLuma
+            prevLuma = luma
+            if (prev != null && now - lastCall < 20000L) {
+                var d = 0; for (i in luma.indices) d += abs(luma[i] - prev[i])
+                if (d / luma.size < 2) {
+                    CoachState.statusMove = "AI · màn hình đứng yên"; CoachState.statusSkill = ""
+                    if (dueMove) lastReq[0] = now
+                    if (dueSkill) lastReq[1] = now
+                    return
+                }
+            }
+
+            val bos = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 75, bos)
+            val jpeg = bos.toByteArray()
+            val tCapture = System.currentTimeMillis()    // mốc để bù độ trễ
+            lastCall = now
+            if (dueMove) { busy[0].set(true); lastReq[0] = now; net?.execute { call(Coach.MOVE, jpeg, tCapture) } }
+            if (dueSkill) { busy[1].set(true); lastReq[1] = now; net?.execute { call(Coach.SKILL, jpeg, tCapture) } }
+        } catch (e: Throwable) {
+        } finally {
+            try { img.close() } catch (e: Throwable) { }
+        }
+    }
+
+    private fun setStatus(kind: Int, s: String) { if (kind == Coach.MOVE) CoachState.statusMove = s else CoachState.statusSkill = s }
+
+    private fun call(kind: Int, jpeg: ByteArray, tCapture: Long) {
+        val tag = if (kind == Coach.MOVE) "Đi" else "Skill"
+        try {
+            setStatus(kind, "$tag · đang phân tích…")
+            val j = JSONObject(GeminiApi.analyze(this, jpeg, kind))
+            reqCount[kind]++
+            if (kind == Coach.MOVE) applyMove(j, tCapture) else applySkills(j, tCapture)
+            tick[kind] = if (kind == Coach.MOVE) baseTick else skillBase()
+            val lag = (System.currentTimeMillis() - tCapture) / 1000.0
+            setStatus(kind, "$tag · trễ %.1fs · %d lượt".format(lag, reqCount[kind]))
+        } catch (e: GeminiHttpException) {
+            setStatus(kind, when (e.code) {
+                429 -> "$tag · hết lượt, chờ…"
+                400, 401, 403 -> "$tag · khóa không hợp lệ (${e.code})"
+                else -> "$tag · lỗi ${e.code}"
+            })
+            tick[kind] = if (e.code == 429) (tick[kind] * 2).coerceAtMost(30000L) else (tick[kind] + 2000L).coerceAtMost(15000L)
+        } catch (e: Throwable) {
+            setStatus(kind, "$tag · lỗi mạng")
+        } finally {
+            busy[kind].set(false)
+            ui.post { overlay?.let { syncOverlayPrefs(it) } }
+        }
+    }
+
+    private fun pt(o: JSONObject?): CoachPt? {
+        if (o == null) return null
+        val x = o.optDouble("x", Double.NaN); val y = o.optDouble("y", Double.NaN)
+        if (x.isNaN() || y.isNaN()) return null
+        return CoachPt(x.toFloat().coerceIn(0f, 1f), y.toFloat().coerceIn(0f, 1f), o.optString("name", "").trim().take(24))
+    }
+
+    private fun applyMove(j: JSONObject, tCapture: Long) {
+        val meP = pt(j.optJSONObject("me"))
+        val en = j.optJSONArray("enemies")
+        val enP = (0 until (en?.length() ?: 0)).mapNotNull { pt(en!!.optJSONObject(it)) }
+        CoachState.setMove(
+            meTracker.update(listOfNotNull(meP), tCapture).firstOrNull(),
+            enTracker.update(enP, tCapture),
+            pt(j.optJSONObject("marker")))
+    }
+
+    private fun applySkills(j: JSONObject, tCapture: Long) {
+        val sk = j.optJSONArray("skills")
+        val skills = (0 until (sk?.length() ?: 0)).mapNotNull {
+            val o = sk!!.optJSONObject(it) ?: return@mapNotNull null
+            val p0 = pt(o) ?: return@mapNotNull null
+            var dx = o.optDouble("dx", 0.0).toFloat(); var dy = o.optDouble("dy", 0.0).toFloat()
+            val n = hypot(dx, dy)
+            if (n < 0.05f) return@mapNotNull null
+            dx /= n; dy /= n
+            CoachSkill(p0.x, p0.y, dx, dy, o.optString("owner") == "enemy", p0.name)
+        }
+        CoachState.setSkills(skills, tCapture)
+    }
+
+    // ---------------------------------------------------------------- dọn dẹp
+
+    private fun shutdown(quiet: Boolean = false) {
+        val was = running
+        running = false
+        overlay?.let { try { wm.removeView(it) } catch (e: Exception) { } }
+        overlay = null
+        try { reader?.setOnImageAvailableListener(null, null) } catch (e: Throwable) { }
+        try { vd?.release() } catch (e: Throwable) { }
+        vd = null
+        try { projCb?.let { projection?.unregisterCallback(it) } } catch (e: Throwable) { }
+        try { projection?.stop() } catch (e: Throwable) { }
+        projection = null
+        try { reader?.close() } catch (e: Throwable) { }
+        reader = null
+        try { net?.shutdownNow() } catch (e: Throwable) { }
+        net = null
+        try { worker?.quitSafely() } catch (e: Throwable) { }
+        worker = null; wh = null
+        CoachState.clear()
+        if (was && !quiet) toast("Đã tắt huấn luyện viên AI")
+        stopForeground(true)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        if (running) shutdown(quiet = true)
+        super.onDestroy()
+    }
+}
+
+/** Lớp vẽ mũi tên + chữ nhắc nhỏ lên trên game. Không nhận cảm ứng. Vẽ ~25 khung/giây để mũi tên trượt mượt giữa hai lần gọi Gemini. */
+internal class CoachOverlay(c: Context, private val onRotate: () -> Unit) : View(c) {
+    @Volatile var ahead = 3000L
+    @Volatile var showEnemy = true
+    @Volatile var showSkill = true
+    @Volatile var showEta = true
+    @Volatile var alertGeneral = true
+    @Volatile var alertOnly = false
+
+    private val d = resources.displayMetrics.density
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = 3f * d }
+    private val head = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 10f * d; typeface = android.graphics.Typeface.DEFAULT_BOLD }
+    private val txtBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF000000.toInt(); textSize = 10f * d; typeface = android.graphics.Typeface.DEFAULT_BOLD
+        style = Paint.Style.STROKE; strokeWidth = 3f * d; strokeJoin = Paint.Join.ROUND
+    }
+    private val path = Path()
+
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); onRotate() }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); if (ow != 0 || oh != 0) onRotate() }
+
+    private fun label(cv: Canvas, s: String, x: Float, y: Float, color: Int, alpha: Int, alignRight: Boolean) {
+        val tw = txt.measureText(s)
+        val px = if (alignRight) x - tw else x
+        txt.color = color; txt.alpha = alpha; txtBg.alpha = alpha
+        cv.drawText(s, px, y, txtBg)
+        cv.drawText(s, px, y, txt)
+    }
+
+    private fun labelCenter(cv: Canvas, s: String, x: Float, y: Float, color: Int, alpha: Int) {
+        val tw = txt.measureText(s)
+        label(cv, s, (x - tw / 2f).coerceIn(2f * d, (width - tw - 2f * d).coerceAtLeast(2f * d)), y.coerceAtLeast(14f * d), color, alpha, false)
+    }
+
+    private fun arrow(cv: Canvas, x: Float, y: Float, tx: Float, ty: Float, color: Int, alpha: Int) {
+        line.color = color; line.alpha = alpha; head.color = color; head.alpha = alpha
+        val ang = atan2((ty - y).toDouble(), (tx - x).toDouble())
+        val hl = 9f * d
+        cv.drawLine(x, y, (tx - cos(ang) * hl * 0.6).toFloat(), (ty - sin(ang) * hl * 0.6).toFloat(), line)
+        path.reset()
+        path.moveTo(tx, ty)
+        path.lineTo((tx - hl * cos(ang - 0.45)).toFloat(), (ty - hl * sin(ang - 0.45)).toFloat())
+        path.lineTo((tx - hl * cos(ang + 0.45)).toFloat(), (ty - hl * sin(ang + 0.45)).toFloat())
+        path.close()
+        cv.drawPath(path, head)
+    }
+
+    private fun dirName(vx: Float, vy: Float): String {
+        val a = Math.toDegrees(atan2(vy.toDouble(), vx.toDouble()))   // y hướng xuống: 90° = xuống
+        val names = arrayOf("phải", "phải-xuống", "xuống", "trái-xuống", "trái", "trái-lên", "lên", "phải-lên")
+        return names[(((a + 360.0 + 22.5) % 360.0) / 45.0).toInt() % 8]
+    }
+
+    override fun onDraw(cv: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val now = System.currentTimeMillis()
+        val s = CoachState.snap
+        val ah = ahead
+        val stale = 9000L   // dữ liệu cũ quá thì thôi không vẽ
+
+        label(cv, CoachState.status, w - 8f * d, 12f * d, Color.WHITE, 150, true)
+
+        val me = s.me?.takeIf { now - it.t < stale }
+        val m0 = me?.at(now, 0); val m1 = me?.at(now, ah)
+        val meSpeed = if (me != null) hypot(me.vx * w, me.vy * h) / w else 0f   // đơn vị: bề rộng màn hình / giây
+
+        if (me != null && m0 != null && m1 != null) {
+            val alpha = if (me.hits >= 3) 255 else 120
+            val mk = s.marker
+            if (showEta && mk != null && meSpeed > 0.03f) {
+                val eta = hypot((mk.x - m0.x) * w, (mk.y - m0.y) * h) / (meSpeed * w)
+                if (eta < 60f) label(cv, "Tới nơi ~%.1fs".format(eta), mk.x * w + 8f * d, mk.y * h - 6f * d, 0xFFFFEB78.toInt(), alpha, false)
+            }
+        }
+
+        // Bám không chắc (mới thấy, game nhanh, camera xoay) thì không chỉ vị trí/hướng, chỉ nhắc chung ở giữa trên màn hình
+        var unsure = false
+        if (showEnemy || alertGeneral || alertOnly) for (e in s.enemies) {
+            if (now - e.t > stale) continue
+            val still = hypot(e.vx * w, e.vy * h) / w < 0.03f
+            if (still && e.hits >= 3) continue
+            if (alertOnly || !showEnemy || e.hits < 3) { unsure = true; continue }
+            val e0 = e.at(now, 0); val e1 = e.at(now, ah)
+            val alpha = 255
+            val tx = (e1.x * w).coerceIn(0f, w); val ty = (e1.y * h).coerceIn(0f, h)
+            arrow(cv, e0.x * w, e0.y * h, tx, ty, 0xFFFF5050.toInt(), alpha)
+            val who = if (e.name.isNotEmpty()) e.name else "Địch"
+            labelCenter(cv, who, e0.x * w, e0.y * h - 26f * d, 0xFFFFFFFF.toInt(), alpha)   // tên trên đầu, để không nhầm với đồng đội
+            var rel = ""
+            if (m0 != null && m1 != null) {
+                val d0 = hypot((e0.x - m0.x) * w, (e0.y - m0.y) * h); val d1 = hypot((e1.x - m1.x) * w, (e1.y - m1.y) * h)
+                rel = when { d1 < d0 * 0.92f -> " · lại gần"; d1 > d0 * 1.08f -> " · ra xa"; else -> " · đi ngang" }
+            }
+            val right = tx > w * 0.7f
+            label(cv, who + " " + dirName(e.vx * w, e.vy * h) + rel,
+                if (right) tx - 8f * d else tx + 8f * d, (ty - 4f * d).coerceIn(14f * d, h - 4f * d), 0xFFFF9696.toInt(), alpha, right)
+        }
+
+        if (unsure && (alertGeneral || alertOnly))
+            labelCenter(cv, "Có thể có địch gần", w / 2f, 30f * d, 0xFFFFB44D.toInt(), 255)
+
+        if (showSkill && now - s.skillsAt < 3000L) for (k in s.skills) {
+            val len = 0.18f * w
+            val col = if (k.enemy) 0xFFFFA028.toInt() else 0xFF50C8FF.toInt()
+            val x = k.x * w; val y = k.y * h
+            arrow(cv, x, y, (x + k.dx * len).coerceIn(0f, w), (y + k.dy * len).coerceIn(0f, h), col, 230)
+            val tag = if (k.enemy) "Skill " + (if (k.name.isNotEmpty()) k.name else "địch") else "Skill của bạn"
+            label(cv, tag, x + 8f * d, y - 6f * d, col, 230, false)
+        }
+
+        val busyDraw = s.me != null || s.enemies.isNotEmpty() || s.skills.isNotEmpty()
+        postInvalidateDelayed(if (busyDraw) 40L else 250L)
+    }
+}
