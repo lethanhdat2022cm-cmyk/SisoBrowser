@@ -130,6 +130,9 @@ class GameService : Service() {
     private var cross: CrossView? = null
     private var bubble: TextView? = null
     private var bubbleLp: WindowManager.LayoutParams? = null
+    private var edge: View? = null
+    private var edgeLp: WindowManager.LayoutParams? = null
+    private var edgeSig = ""
     private var panel: LinearLayout? = null
     private var panelTitle: TextView? = null
     private var tbar: LinearLayout? = null
@@ -224,7 +227,10 @@ class GameService : Service() {
         if (!need(this)) { stopSelf(); return }
         if (p.getBoolean("hud_on", false)) { if (hud == null) addHud(); styleHud() } else removeHud()
         if (p.getBoolean("ch_on", false)) { if (cross == null) addCross(); styleCross() } else removeCross()
-        if (p.getBoolean("bubble_on", false)) { if (bubble == null) addBubble() } else { if (!p.getBoolean("tb_on", false)) closePanel(); removeBubble() }
+        if (p.getBoolean("bubble_on", false)) {
+            if (p.getBoolean("edge_mode", false)) { removeBubble(); syncEdge() }
+            else { removeEdge(); if (bubble == null) addBubble() }
+        } else { if (!p.getBoolean("tb_on", false)) closePanel(); removeBubble(); removeEdge() }
         if (p.getBoolean("tb_on", false)) { if (tbar == null) addTopBar() } else removeTopBar()
         if (p.getBoolean("dock_on", false)) { if (dockViews.isEmpty()) addDock() } else removeDock()
         h.removeCallbacks(tick)
@@ -235,6 +241,7 @@ class GameService : Service() {
     private fun removeHud() { removeView(hud); hud = null; hudLp = null }
     private fun removeCross() { removeView(cross); cross = null }
     private fun removeBubble() { removeView(bubble); bubble = null; bubbleLp = null }
+    private fun removeEdge() { removeView(edge); edge = null; edgeLp = null; edgeSig = "" }
     private fun removeTopBar() { removeView(tbar); tbar = null; tbarTxt = null }
 
     /**
@@ -562,6 +569,58 @@ class GameService : Service() {
         try { wm.addView(t, l); bubble = t; bubbleLp = l } catch (e: Exception) { }
     }
 
+    /**
+     * Kiểu "kéo từ viền": một dải mỏng sát mép màn hình (trái/phải), kéo vào trong (hoặc chạm) để mở bảng menu.
+     * Dải chỉ cao vài trăm dp nên không chặn phần còn lại của mép màn hình khi đang chơi.
+     */
+    private fun syncEdge() {
+        val right = p.getBoolean("edge_right", true)
+        val yPct = p.getInt("edge_y", 40).coerceIn(5, 90)
+        val hDp = p.getInt("edge_h", 240).coerceIn(120, 600)
+        val sig = "$right|$yPct|$hDp|${resources.displayMetrics.heightPixels}"
+        if (edge != null && sig == edgeSig) return
+        removeEdge()
+        val dm = resources.displayMetrics
+        val w = dp(22)
+        val hh = dp(hDp).coerceAtMost(dm.heightPixels - dp(16))
+        val root = android.widget.FrameLayout(this)
+        val bar = View(this)
+        bar.background = GradientDrawable().apply { setColor(accent()); cornerRadius = dp(2).toFloat() }
+        bar.alpha = 0.5f
+        val bw = dp(4)
+        val barH = (hh * 0.6f).toInt().coerceAtLeast(dp(40))
+        root.addView(bar, android.widget.FrameLayout.LayoutParams(bw, barH, Gravity.CENTER_VERTICAL or (if (right) Gravity.END else Gravity.START)))
+        val l = lp(w, hh, true)
+        l.gravity = Gravity.TOP or (if (right) Gravity.END else Gravity.START)
+        l.x = 0
+        l.y = (dm.heightPixels * yPct / 100f - hh / 2f).toInt().coerceIn(dp(8), (dm.heightPixels - hh - dp(8)).coerceAtLeast(dp(8)))
+        var downX = 0f; var downY = 0f; var opened = false; var lead = -1
+        root.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX; downY = e.rawY; opened = false; lead = e.getPointerId(0)
+                    bar.alpha = 1f
+                }
+                MotionEvent.ACTION_MOVE -> if (!opened) {
+                    val i = e.findPointerIndex(lead)
+                    if (i >= 0) {
+                        val dx = (e.rawX - e.getX(0) + e.getX(i)) - downX
+                        val inward = if (right) -dx else dx
+                        if (inward > dp(36)) { opened = true; page = 0; openPanel() }
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    bar.alpha = 0.5f
+                    // chạm nhẹ (không kéo) cũng bật / tắt bảng
+                    if (!opened && Math.abs(e.rawX - downX) < dp(10) && Math.abs(e.rawY - downY) < dp(10)) togglePanel()
+                }
+                MotionEvent.ACTION_CANCEL -> bar.alpha = 0.5f
+            }
+            true
+        }
+        try { wm.addView(root, l); edge = root; edgeLp = l; edgeSig = sig } catch (e: Exception) { }
+    }
+
     private fun togglePanel() { if (panel != null) { closePanel(); page = 0 } else { page = 0; openPanel() } }
 
     private fun closePanel() { removeView(panel); panel = null; panelTitle = null }
@@ -627,15 +686,15 @@ class GameService : Service() {
     private fun resetMenu() {
         val e = p.edit()
         p.all.keys.toList().forEach { k ->
-            val keep = k == "hud_on" || k == "ch_on" || k == "bubble_on" || k == "tb_on" || k == "dock_on" || k == "auto_menu" || k == "play_start"
-            val reset = k.startsWith("hud_") || k.startsWith("ch_") || k.startsWith("bub_") || k.startsWith("tb_") ||
+            val keep = k == "edge_mode" || k == "edge_right" || k == "hud_on" || k == "ch_on" || k == "bubble_on" || k == "tb_on" || k == "dock_on" || k == "auto_menu" || k == "play_start"
+            val reset = k.startsWith("hud_") || k.startsWith("ch_") || k.startsWith("bub_") || k.startsWith("tb_") || k.startsWith("edge_") ||
                 (k.startsWith("dock_") && (k.endsWith("_x") || k.endsWith("_y"))) || k == "ping_host" || k == "rest_min" || k == "pop_hint"
             if (reset && !keep) e.remove(k)
         }
         e.apply()
         page = 0
         // dựng lại các overlay đang bật để nhận vị trí/kiểu mặc định
-        removeHud(); removeCross(); removeBubble(); removeTopBar(); removeDock()
+        removeHud(); removeCross(); removeBubble(); removeEdge(); removeTopBar(); removeDock()
         applyConfig()
         toast("Đã đặt lại menu về mặc định")
         if (panel != null) openPanel()
@@ -665,8 +724,9 @@ class GameService : Service() {
 
     private fun openPanel() {
         closePanel()
-        val bx = bubbleLp?.x ?: dp(56)
-        val by = bubbleLp?.y ?: dp(40)
+        val dmW = resources.displayMetrics.widthPixels
+        val bx = bubbleLp?.x ?: if (edgeLp != null) (if (p.getBoolean("edge_right", true)) dmW else -dp(52)) else dp(56)
+        val by = bubbleLp?.y ?: edgeLp?.y ?: dp(40)
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         box.setPadding(dp(10), dp(8), dp(10), dp(10))
@@ -948,6 +1008,21 @@ class GameService : Service() {
             chip("Cài đặt thông số ›", false) { page = 1; openPanel() },
             chip("Cài đặt tâm ảo ›", false) { page = 2; openPanel() }
         ))
+        val edgeOn = p.getBoolean("edge_mode", false)
+        box.addView(row(
+            chip(if (edgeOn) "Kiểu mở: Kéo từ viền" else "Kiểu mở: Bong bóng", edgeOn) { flip("edge_mode", false) }
+        ))
+        if (edgeOn) {
+            box.addView(row(
+                chip(if (p.getBoolean("edge_right", true)) "Viền: Phải" else "Viền: Trái", false) { flip("edge_right", true) }
+            ))
+            stepper(box, "Vị trí dọc", "edge_y", 5, 90, 40, 5, "%")
+            stepper(box, "Độ cao vùng kéo", "edge_h", 120, 600, 240, 40, "dp")
+            val hint = TextView(this)
+            hint.setTextColor(0xFFB8C2E0.toInt()); hint.textSize = 11f
+            hint.text = "Kéo từ dải sáng ở mép màn hình vào trong (hoặc chạm vào dải) để mở menu. Cần bật “Bong bóng điều khiển nhanh” trong Cài đặt Game."
+            box.addView(hint, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        }
         box.addView(row(
             chip(if (p.getBoolean("auto_menu", false)) "Tự mở menu: Bật" else "Tự mở menu: Tắt", p.getBoolean("auto_menu", false)) { toggleAutoMenu() }
         ))
@@ -1201,7 +1276,7 @@ class GameService : Service() {
     override fun onDestroy() {
         if (inst === this) inst = null
         h.removeCallbacks(tick)
-        closePanel(); removeHud(); removeCross(); removeBubble(); removeTopBar(); removeDock()
+        closePanel(); removeHud(); removeCross(); removeBubble(); removeEdge(); removeTopBar(); removeDock()
         p.edit().putLong("play_start", 0L).apply()
         super.onDestroy()
     }

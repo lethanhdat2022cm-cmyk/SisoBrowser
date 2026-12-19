@@ -499,6 +499,10 @@ class GameActivity : AppCompatActivity() {
             p.getBoolean("bubble_on", false)) { v ->
             if (v && !ensureOverlay()) false else { p.edit().putBoolean("bubble_on", v).apply(); GameService.sync(this); true }
         }
+        swc(top, "Mở menu bằng cách kéo từ viền màn hình", "Thay bong bóng nổi bằng một dải mỏng ở mép màn hình: kéo từ dải vào trong (hoặc chạm) để mở menu. Cần bật “Bong bóng điều khiển nhanh” ở trên",
+            p.getBoolean("edge_mode", false)) { v -> p.edit().putBoolean("edge_mode", v).apply(); GameService.sync(this); true }
+        swc(top, "Dải kéo nằm ở viền bên phải", "Tắt thì dải nằm ở viền bên trái",
+            p.getBoolean("edge_right", true)) { v -> p.edit().putBoolean("edge_right", v).apply(); GameService.sync(this); true }
         swc(top, "Thanh công cụ trên cùng", "RAM, pin, Hz cùng nút chụp màn hình, dọn RAM, không làm phiền, mở bảng Tăng tốc",
             p.getBoolean("tb_on", false)) { v ->
             if (v && !ensureOverlay()) false else { p.edit().putBoolean("tb_on", v).apply(); GameService.sync(this); true }
