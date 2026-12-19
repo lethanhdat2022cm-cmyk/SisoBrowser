@@ -135,6 +135,11 @@ document.addEventListener('click',click,true);document.addEventListener('touchst
 done.onclick=function(ev){ev.stopPropagation();document.removeEventListener('click',click,true);document.removeEventListener('touchstart',touch,true);document.removeEventListener('touchmove',touch,true);box.remove();bar.remove();window.__sisoPick=0;try{Siso.pickDone();}catch(x){}};
 })();"""
 
+        /** Đếm FPS thật của trang (requestAnimationFrame) để hiện trong thông số Hỗ trợ game. */
+        const val FPS_JS = """(function(){if(window.__sisoFps)return;window.__sisoFps=1;var c=0,t=performance.now();
+function f(n){c++;if(n-t>=1000){try{Siso.fps(Math.round(c*1000/(n-t)))}catch(e){}c=0;t=n}requestAnimationFrame(f)}
+requestAnimationFrame(f)})();"""
+
         const val PIP_JS = """(function(){
 if(window.__sisoPip)return;window.__sisoPip=1;
 var b=document.createElement('div');b.setAttribute('data-siso','1');b.textContent='\u29C9';
@@ -161,6 +166,9 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     private inner class Bridge {
         @JavascriptInterface
         fun pip() { pipPending = true }
+
+        @JavascriptInterface
+        fun fps(n: Int) { GameAssist.webFps = n.coerceIn(0, 1000); GameAssist.webFpsAt = System.currentTimeMillis() }
 
         // Chỉ nhận khi người dùng đang ở chế độ chọn quảng cáo, và chỉ lưu cho trang đang mở.
         @JavascriptInterface
@@ -396,6 +404,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             "html" -> openCode(true)
             "settings" -> showSettings()
             "appearance" -> showAppearance()
+            "game" -> startActivity(Intent(this, GameActivity::class.java))
         }
     }
 
@@ -457,6 +466,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         val q = when (i.action) {
             Intent.ACTION_PROCESS_TEXT -> i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
             Intent.ACTION_WEB_SEARCH -> i.getStringExtra(android.app.SearchManager.QUERY)
+            Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)?.let { t -> Regex("https?://\\S+").find(t)?.value ?: t }
             else -> null
         }?.trim()
         if (q.isNullOrEmpty()) return null
@@ -1217,6 +1227,9 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 if (prefs.getBoolean("adblock", true)) v.evaluateJavascript(AdBlock.CSS_JS, null)
                 Uri.parse(url).host?.let { h -> adRulesJs(h)?.let { js -> v.evaluateJavascript(js, null) } }
                 v.evaluateJavascript(PIP_JS, null)
+                GameAssist.sp(this@MainActivity).let { g ->
+                    if (g.getBoolean("hud_on", false) && g.getBoolean("hud_fps", true)) v.evaluateJavascript(FPS_JS, null)
+                }
                 if (url.startsWith("http") && !url.startsWith(HOME)) {
                     Uri.parse(url).host?.let { h -> WebExtras.scriptsFor(prefs, h)?.let { js -> v.evaluateJavascript(js, null) } }
                 }
@@ -2652,7 +2665,8 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         label(body, "Ứng dụng SISO")
         circles(body, listOf(
             MenuTile("◇", "SISO OS", false) { OsDefault.open(this, false) },
-            MenuTile("◎", "Auto Click", false) { startActivity(Intent(this, ClickerActivity::class.java)) }
+            MenuTile("◎", "Auto Click", false) { startActivity(Intent(this, ClickerActivity::class.java)) },
+            MenuTile("◉", "Hỗ trợ game", GameService.need(this)) { startActivity(Intent(this, GameActivity::class.java)) }
         ), 4)
 
         // ---- chân menu

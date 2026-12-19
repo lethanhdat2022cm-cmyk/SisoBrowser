@@ -6,9 +6,16 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- overlay thông số nổi trên app khác -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Hỗ trợ game: tắt thông báo (vẫn nhận cuộc gọi), chỉnh độ sáng khi đang ở trong game, xem tốc độ Wi-Fi -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <!-- app Tệp của SISO OS đọc tệp thật trong bộ nhớ máy (chỉ đọc, bật trong cài đặt "Quyền truy cập mọi tệp") -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- cho launcher gỡ cài đặt app (hệ thống vẫn hỏi xác nhận) -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- để tự cài bản cập nhật tải về từ GitHub Releases (Updater.kt) -->
@@ -68,6 +75,12 @@
                 <action android:name="android.intent.action.WEB_SEARCH" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- "Chia sẻ" chữ hoặc liên kết từ app khác -> mở / tìm bằng Siso Browser -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
             <!-- nhấn giữ biểu tượng app: Tab mới / Tab ẩn danh -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
@@ -94,6 +107,10 @@
                 <data android:mimeType="text/*" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".GameActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|layoutDirection" />
         <activity
             android:name=".StudioActivity"
             android:exported="false"
@@ -153,7 +170,7 @@
         <service
             android:name=".SisoMediaListener"
             android:exported="true"
-            android:label="Siso Launcher - nhạc đang phát"
+            android:label="Siso Launcher - thông báo và nhạc đang phát"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
@@ -166,6 +183,22 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Hiển thị thông số hệ thống nổi trên màn hình" />
+        </service>
+        <service
+            android:name=".GameService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Overlay hỗ trợ chơi game: thông số, tâm ảo, bảng điều khiển nhanh" />
+        </service>
+        <service
+            android:name=".FloatingBubbleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Bong bóng nổi mở nhanh ứng dụng trên các app khác" />
         </service>
         <service
             android:name=".ClickerService"

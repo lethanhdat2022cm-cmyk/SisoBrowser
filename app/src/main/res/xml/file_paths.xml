@@ -2,4 +2,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- khớp với File(a.cacheDir, "update") trong Updater.kt -->
     <cache-path name="update" path="update/" />
+    <!-- mở tệp thật từ app Tệp của SISO OS bằng app khác (chỉ đọc) -->
+    <external-path name="ext" path="." />
 </paths>

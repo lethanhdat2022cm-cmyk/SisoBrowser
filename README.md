@@ -97,6 +97,28 @@ giữ màn hình sáng, chế độ game (toàn màn hình + khóa xoay), ẩn b
 - Cài đặt → **Hiện thời gian tải trang**: sau mỗi trang báo "Hiện hình" (lúc thấy nội dung đầu tiên) và "Tải xong".
 - Tra DNS trước khi bấm Enter (lúc đang gõ địa chỉ); màn chờ logo tự ẩn sau tối đa 5 giây (trước là 10 giây).
 
+## v1.12.0 — Hỗ trợ chơi game
+Menu ⋮ → **Hỗ trợ game** (◉), hoặc chạm bong bóng 🎮 nổi ngay trong game. Mã mới: `GameActivity` (cài đặt), `GameService` (overlay nổi),
+`GameKeys` (gán phím + macro, chạy trong dịch vụ Trợ năng Siso Auto Click), `GameAssist` (tiện ích, dữ liệu).
+- **Thông số nổi**: pin + sạc, nhiệt độ (pin, thêm CPU nếu máy cho đọc), RAM, xung CPU, tốc độ mạng ↓↑, **ping** (đo thời gian kết nối TCP, chọn Google / Cloudflare / máy chủ game của bạn),
+  tần số quét (Hz), giờ, giờ chơi. Chọn từng mục, chỉnh cỡ chữ / độ đậm, kéo đổi vị trí hoặc khoá để cảm ứng xuyên qua.
+  *Giới hạn của Android*: app thường không đọc được FPS của game khác. Khung hiện Hz màn hình; riêng game web chơi trong Siso Browser thì hiện thêm **FPS thật của trang** (đếm bằng `requestAnimationFrame`).
+- **Tâm ảo**: 4 kiểu (dấu cộng, chấm, vòng tròn, chữ thập hở), 6 màu, cỡ, độ đậm, lệch ngang / dọc. Không chặn cảm ứng.
+- **Auto Click**: mở nhanh hoặc hiện thanh nổi ngay từ menu game / bong bóng.
+- **Tắt thông báo, vẫn nhận cuộc gọi**: dùng Không làm phiền ở chế độ ưu tiên cho cuộc gọi, người gọi lặp lại, báo thức và âm thanh game / nhạc; tắt đi thì trả lại đúng chính sách cũ. Cần cấp quyền "Không làm phiền".
+- **Độ sáng**: thanh trượt + nút −/+ (và trong bong bóng). Cần quyền "Sửa đổi cài đặt hệ thống".
+- **Thiết bị kết nối**: tay cầm, bàn phím, chuột, tai nghe / loa (kể cả Bluetooth), USB, mạng (Wi-Fi kèm tốc độ liên kết).
+- **Macro**: chính là kịch bản Auto Click. Ghi macro mới (chế độ Ghi lại), chạy / dừng từ menu, bong bóng, hoặc gán một phím; số vòng lặp 0–99 (0 = lặp đến khi dừng).
+- **Gán phím (phím vật lý)**: biến bàn phím / tay cầm / phím cứng thành chạm để chơi game không hỗ trợ phím.
+  - *Phím → chạm*: giữ phím = giữ ngón tay, nhả = nhấc ngón tay, nhiều phím cùng lúc (cần Android 8+; máy cũ chỉ chạm một lần mỗi lần bấm).
+  - *Cần lái*: 4 phím (WASD, mũi tên hoặc tự chọn) kéo một cần ảo, bấm 2 phím đi chéo.
+  - *Phím → macro*: bấm để chạy / dừng macro.
+  - "Đặt vị trí nút": các nút hiện ngay trên game để kéo tới đúng chỗ cần chạm (✔ Lưu / ✕ Hủy, Cần −/+ chỉnh bán kính). Vị trí lưu theo tỉ lệ màn hình nên xoay ngang dọc vẫn đúng.
+  - Chỉ nhận phím của thiết bị thật (không nhận bàn phím ảo), có thể giới hạn cho một app; tạm ngừng khi đang ở trong Siso Browser. Cần gạt analog của tay cầm không đọc được (dịch vụ Trợ năng chỉ nhận phím bấm).
+- **Thời gian chơi**: đếm từ lúc bật overlay, hiện trong khung thông số, nhắc nghỉ sau N phút.
+- Cần bật dịch vụ **Siso Auto Click** (Trợ năng) cho macro và gán phím; overlay cần quyền "Hiển thị trên ứng dụng khác" (như Overlay thông số cũ).
+- Quyền mới trong manifest: `ACCESS_NOTIFICATION_POLICY`, `WRITE_SETTINGS`, `ACCESS_WIFI_STATE`.
+
 ## v1.11.0 — Hoàn thiện trình duyệt + nhiều tính năng mới
 - **Đồng bộ đám mây (WebDAV)**: Menu → Đồng bộ và sao lưu, hoặc Cài đặt → Đồng bộ đám mây. Đồng bộ dấu trang, lịch sử, danh sách đọc và lối tắt trang chủ qua Nextcloud, Synology, Koofr… hoặc PC/VPS chạy `rclone serve webdav`. Dữ liệu được gộp, không ghi đè; tự đồng bộ khi mở và rời app. Xoá mục ở máy này chưa lan sang máy khác.
 - **Sửa YouTube báo "Đã xảy ra lỗi" ở chế độ máy tính**: UA máy tính dùng đúng số phiên bản Chrome của WebView và đồng bộ client hints (Linux, không mobile).

@@ -43,6 +43,8 @@ class ClickerService : AccessibilityService() {
 
     private lateinit var wm: WindowManager
     private lateinit var store: ClickerStore
+    /** Gán phím vật lý + macro (Hỗ trợ game). */
+    val game = GameKeys(this)
     private val ui = Handler(Looper.getMainLooper())
     private val worker = HandlerThread("siso-clicker").apply { start() }
     private val wh = Handler(worker.looper)
@@ -87,6 +89,7 @@ class ClickerService : AccessibilityService() {
     private var lastCombo = 0L
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (game.onKey(event)) return true   // phím đã gán trong Hỗ trợ game
         val code = event.keyCode
         if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return false
         val now = SystemClock.uptimeMillis()
@@ -111,11 +114,20 @@ class ClickerService : AccessibilityService() {
         return false
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) { }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val e = event ?: return
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) game.onWindow(e.packageName?.toString())
+    }
 
-    override fun onInterrupt() { stopRun() }
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        game.onRotate()
+    }
+
+    override fun onInterrupt() { stopRun(); game.releaseAll() }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        game.shutdown()
         endSession()
         inst = null
         return super.onUnbind(intent)
@@ -123,6 +135,7 @@ class ClickerService : AccessibilityService() {
 
     override fun onDestroy() {
         cancelSchedule()
+        game.shutdown()
         endSession()
         inst = null
         worker.quitSafely()

@@ -1,0 +1,458 @@
+package com.siso.browser
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Point
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.annotation.RequiresApi
+import java.util.IdentityHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.hypot
+
+/**
+ * Gán phím vật lý và macro, chạy bên trong dịch vụ Trợ năng ClickerService (dịch vụ này đã được phép lọc phím và gửi cử chỉ).
+ *
+ *  - Phím → chạm: giữ phím = giữ ngón tay trên điểm đã đặt, nhả phím = nhấc ngón tay.
+ *  - 4 phím → cần lái ảo: kéo ngón tay từ tâm cần lái ra theo hướng phím (chéo khi bấm 2 phím).
+ *  - Phím → macro: chạy / dừng một kịch bản đã ghi trong Auto Click.
+ *
+ * Chỉ nhận phím từ thiết bị thật (bàn phím, tay cầm, phím cứng), không nhận bàn phím ảo. Tạm ngừng khi đang ở trong Siso Browser
+ * để còn bấm phím chọn trong màn hình cài đặt.
+ */
+class GameKeys(private val svc: ClickerService) {
+
+    private companion object { const val SEG = 50L }
+
+    private val store by lazy { KeyMapStore(svc) }
+    private val ui = Handler(Looper.getMainLooper())
+    private val wm by lazy { svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager }
+
+    @Volatile var fgPkg = ""
+        private set
+
+    private fun dp(v: Int) = (v * svc.resources.displayMetrics.density).toInt()
+    private fun toast(s: String) { ui.post { Toast.makeText(svc, s, Toast.LENGTH_SHORT).show() } }
+
+    private fun screen(): IntArray {
+        return if (Build.VERSION.SDK_INT >= 30) {
+            val b = wm.currentWindowMetrics.bounds
+            intArrayOf(b.width(), b.height())
+        } else {
+            val p = Point()
+            @Suppress("DEPRECATION") wm.defaultDisplay.getRealSize(p)
+            intArrayOf(p.x, p.y)
+        }
+    }
+
+    // ---------------------------------------------------------------- app đang mở phía trước
+
+    private val imePkgs: Set<String> by lazy {
+        try {
+            (svc.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).enabledInputMethodList.map { it.packageName }.toSet()
+        } catch (e: Exception) { emptySet() }
+    }
+
+    fun onWindow(pkg: String?) {
+        if (pkg.isNullOrEmpty() || pkg == "android" || pkg == "com.android.systemui" || pkg in imePkgs) return
+        fgPkg = pkg
+    }
+
+    // ---------------------------------------------------------------- nhận phím
+
+    private var cache: List<KeyBind> = emptyList()
+    private var cacheVer = -1
+    private val keyMap = HashMap<Int, Pair<KeyBind, Int>>()
+    private val sticks = IdentityHashMap<KeyBind, BooleanArray>()
+
+    private fun ensure() {
+        val v = store.version
+        if (v == cacheVer) return
+        cacheVer = v
+        releaseAll()
+        sticks.clear()
+        cache = store.list()
+        keyMap.clear()
+        cache.forEach { b -> b.keys.forEachIndexed { i, k -> keyMap[k] = Pair(b, i) } }
+    }
+
+    /** Trả true nếu phím đã được xử lý (app bên dưới sẽ không nhận phím này). */
+    fun onKey(e: KeyEvent): Boolean {
+        if (!store.enabled) { if (held.isNotEmpty()) releaseAll(); return false }
+        ensure()
+        val entry = keyMap[e.keyCode] ?: return false
+        val d = e.device
+        if (d != null && d.isVirtual) return false
+        if (fgPkg == svc.packageName) return false
+        val only = store.pkg
+        if (only.isNotEmpty() && fgPkg != only) return false
+        if (e.action == KeyEvent.ACTION_DOWN) {
+            if (e.repeatCount > 0) return true
+            press(entry.first, entry.second, true)
+        } else if (e.action == KeyEvent.ACTION_UP) {
+            press(entry.first, entry.second, false)
+        }
+        return true
+    }
+
+    private fun press(b: KeyBind, idx: Int, isDown: Boolean) {
+        when (b.type) {
+            KeyBind.TAP -> {
+                val id = "t" + System.identityHashCode(b)
+                if (isDown) {
+                    val s = screen()
+                    val x = b.x * s[0]; val y = b.y * s[1]
+                    hold(id, x, y, x, y)
+                } else release(id)
+            }
+            KeyBind.STICK -> {
+                val dirs = sticks.getOrPut(b) { BooleanArray(4) }
+                dirs[idx.coerceIn(0, 3)] = isDown
+                updateStick(b, dirs)
+            }
+            KeyBind.MACRO -> if (isDown) toggleMacro(b.macro)
+        }
+    }
+
+    private fun updateStick(b: KeyBind, dirs: BooleanArray) {
+        // keys: 0 lên, 1 xuống, 2 trái, 3 phải
+        val dx = (if (dirs[3]) 1 else 0) - (if (dirs[2]) 1 else 0)
+        val dy = (if (dirs[1]) 1 else 0) - (if (dirs[0]) 1 else 0)
+        val id = "s" + System.identityHashCode(b)
+        if (dx == 0 && dy == 0) { release(id); return }
+        if (Build.VERSION.SDK_INT < 26) { toast("Cần lái cần Android 8 trở lên"); return }
+        val s = screen()
+        val cx = b.x * s[0]; val cy = b.y * s[1]
+        val rad = b.r * minOf(s[0], s[1])
+        val len = hypot(dx.toFloat(), dy.toFloat())
+        hold(id, cx + dx / len * rad, cy + dy / len * rad, cx, cy)
+    }
+
+    // ---------------------------------------------------------------- giữ nhiều ngón tay cùng lúc
+
+    private class Held(var x: Float, var y: Float, var lx: Float, var ly: Float) {
+        var stroke: GestureDescription.StrokeDescription? = null
+        var ending = false
+    }
+
+    private val held = LinkedHashMap<String, Held>()
+    private var inflight = false
+    private var dirty = false
+    private var cancelStreak = 0
+
+    private fun hold(id: String, x: Float, y: Float, sx: Float, sy: Float) {
+        if (Build.VERSION.SDK_INT < 26) { tapOnce(x, y); return }
+        val h = held[id]
+        if (h == null) held[id] = Held(x, y, sx, sy) else { h.x = x; h.y = y; h.ending = false }
+        pumpAny()
+    }
+
+    private fun release(id: String) {
+        val h = held[id] ?: return
+        h.ending = true
+        pumpAny()
+    }
+
+    fun releaseAll() {
+        sticks.values.forEach { java.util.Arrays.fill(it, false) }
+        held.values.forEach { it.ending = true }
+        pumpAny()
+    }
+
+    private fun tapOnce(x: Float, y: Float) {
+        try {
+            val p = Path(); p.moveTo(x, y)
+            svc.dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0L, 50L)).build(), null, null)
+        } catch (e: Exception) { }
+    }
+
+    private fun pumpAny() { if (Build.VERSION.SDK_INT >= 26) pump26() }
+
+    private val cb = object : AccessibilityService.GestureResultCallback() {
+        override fun onCompleted(g: GestureDescription?) {
+            inflight = false; cancelStreak = 0
+            if (dirty) { dirty = false; pumpAny() }
+        }
+        override fun onCancelled(g: GestureDescription?) {
+            inflight = false
+            resetStrokes()
+            if (held.isNotEmpty() && ++cancelStreak <= 3) ui.postDelayed({ pumpAny() }, 80)
+            else { held.clear(); cancelStreak = 0 }
+        }
+    }
+
+    private fun resetStrokes() {
+        held.entries.removeAll { it.value.ending }
+        held.values.forEach { it.stroke = null; it.lx = it.x; it.ly = it.y }
+    }
+
+    /**
+     * Mỗi lần có thay đổi (nhấn / nhả / đổi hướng) gửi một cử chỉ gồm mọi ngón đang giữ:
+     * ngón đang giữ được "nối tiếp" (continueStroke) nên không bị nhấc lên giữa chừng, ngón mới bắt đầu mới, ngón nhả thì kết thúc.
+     */
+    @RequiresApi(26)
+    private fun pump26() {
+        if (inflight) { dirty = true; return }
+        if (held.isEmpty()) return
+        val b = GestureDescription.Builder()
+        val gone = ArrayList<String>()
+        var n = 0
+        try {
+            for ((id, h) in held) {
+                if (n >= GestureDescription.getMaxStrokeCount()) break
+                val path = Path()
+                path.moveTo(h.lx, h.ly)
+                if (h.x != h.lx || h.y != h.ly) path.lineTo(h.x, h.y)
+                val cont = !h.ending
+                val prev = h.stroke
+                val st = if (prev == null) GestureDescription.StrokeDescription(path, 0L, SEG, cont)
+                else prev.continueStroke(path, 0L, SEG, cont)
+                h.stroke = st; h.lx = h.x; h.ly = h.y
+                b.addStroke(st); n++
+                if (h.ending) gone.add(id)
+            }
+            gone.forEach { held.remove(it) }
+            if (n == 0) return
+            inflight = true; dirty = false
+            if (!svc.dispatchGesture(b.build(), cb, null)) { inflight = false; resetStrokes() }
+        } catch (e: Exception) {
+            inflight = false
+            resetStrokes()
+        }
+    }
+
+    // ---------------------------------------------------------------- macro (kịch bản Auto Click chạy không cần thanh điều khiển)
+
+    @Volatile private var macro: String? = null
+    @Volatile private var macroToken = 0
+    private var mt: HandlerThread? = null
+    private var mh: Handler? = null
+
+    fun runningMacro(): String? = macro
+
+    fun toggleMacro(name: String) {
+        if (macro != null) {
+            macro = null; macroToken++
+            toast("Đã dừng macro")
+            return
+        }
+        val s = ClickerStore(svc).scripts().firstOrNull { it.name == name }
+        if (s == null || s.acts.isEmpty()) { toast("Macro “$name” trống hoặc không còn"); return }
+        val loops = GameAssist.sp(svc).getInt("macro_loops", 1)   // 0 = lặp đến khi dừng
+        if (mh == null) { mt = HandlerThread("siso-macro").also { it.start() }; mh = Handler(mt!!.looper) }
+        macro = name
+        val token = ++macroToken
+        mh?.post { playMacro(s, loops, token) }
+        toast("Chạy macro “$name”" + if (loops == 0) " (lặp đến khi dừng)" else "")
+    }
+
+    private fun alive(token: Int) = macro != null && macroToken == token
+
+    private fun sleepMs(ms: Long, token: Int): Boolean {
+        var left = ms
+        while (left > 0) {
+            if (!alive(token)) return false
+            val step = minOf(left, 40L)
+            try { Thread.sleep(step) } catch (e: InterruptedException) { return false }
+            left -= step
+        }
+        return alive(token)
+    }
+
+    private fun strokeOf(a: Act): GestureDescription.StrokeDescription {
+        val p = Path()
+        p.moveTo(a.x.coerceAtLeast(1f), a.y.coerceAtLeast(1f))
+        if (a.type == Clk.SWIPE) p.lineTo(a.x2.coerceAtLeast(1f), a.y2.coerceAtLeast(1f))
+        return GestureDescription.StrokeDescription(p, 0L, a.dur.coerceIn(1L, GestureDescription.getMaxGestureDuration()))
+    }
+
+    private fun sendBlocking(g: GestureDescription, maxMs: Long) {
+        val latch = CountDownLatch(1)
+        val ok = svc.dispatchGesture(g, object : AccessibilityService.GestureResultCallback() {
+            override fun onCompleted(d: GestureDescription?) { latch.countDown() }
+            override fun onCancelled(d: GestureDescription?) { latch.countDown() }
+        }, null)
+        if (!ok) return
+        try { latch.await(maxMs + 2000L, TimeUnit.MILLISECONDS) } catch (e: InterruptedException) { }
+    }
+
+    private fun playMacro(s: Script, loops: Int, token: Int) {
+        var n = 0
+        val t0 = SystemClock.uptimeMillis()
+        try {
+            while (alive(token)) {
+                if (s.mode == Clk.M_SYNC) {
+                    val b = GestureDescription.Builder()
+                    s.acts.take(GestureDescription.getMaxStrokeCount()).forEach { b.addStroke(strokeOf(it)) }
+                    sendBlocking(b.build(), 1000L)
+                    if (!sleepMs(s.acts.first().delay.coerceAtLeast(1L), token)) break
+                } else {
+                    for (a in s.acts) {
+                        if (!alive(token)) break
+                        var r = 0
+                        val times = a.repeat.coerceAtLeast(1)
+                        while (r < times && alive(token)) {
+                            sendBlocking(GestureDescription.Builder().addStroke(strokeOf(a)).build(), a.dur)
+                            r++
+                            if (!sleepMs(a.delay.coerceAtLeast(1L), token)) break
+                        }
+                    }
+                }
+                n++
+                if (loops > 0 && n >= loops) break
+            }
+        } catch (e: Exception) {
+            toast("Macro dừng do lỗi: ${e.message}")
+        } finally {
+            if (macroToken == token) {
+                macro = null
+                val sec = (SystemClock.uptimeMillis() - t0) / 1000
+                toast("Macro xong: $n vòng, ${sec / 60}:${"%02d".format(sec % 60)}")
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- đặt vị trí nút trên màn hình game
+
+    private class Marker(val bind: KeyBind, val view: TextView, val lp: WindowManager.LayoutParams, var size: Int)
+
+    private val markers = ArrayList<Marker>()
+    private var editBar: View? = null
+    private var editBinds: MutableList<KeyBind>? = null
+
+    fun editing() = editBar != null
+
+    private fun overlayLp(w: Int, h: Int): WindowManager.LayoutParams {
+        val p = WindowManager.LayoutParams(w, h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT)
+        p.gravity = Gravity.TOP or Gravity.START
+        return p
+    }
+
+    private fun sizeFor(b: KeyBind, s: IntArray): Int =
+        if (b.type == KeyBind.STICK) maxOf(dp(84), (2 * b.r * minOf(s[0], s[1])).toInt()) else dp(48)
+
+    private fun place(m: Marker) {
+        val s = screen()
+        m.size = sizeFor(m.bind, s)
+        m.lp.width = m.size; m.lp.height = m.size
+        m.lp.x = (m.bind.x * s[0] - m.size / 2f).toInt()
+        m.lp.y = (m.bind.y * s[1] - m.size / 2f).toInt()
+        try { wm.updateViewLayout(m.view, m.lp) } catch (e: Exception) { }
+    }
+
+    /** Hiện các nút đã gán ngay trên app đang mở (game) để kéo tới đúng chỗ cần chạm. */
+    fun editLayout() {
+        endEdit()
+        val list = store.list()
+        val pos = list.filter { it.type != KeyBind.MACRO }
+        if (pos.isEmpty()) { toast("Chưa có nút nào cần đặt vị trí"); return }
+        editBinds = list
+        val acc = SisoTheme.accent(svc)
+        val s = screen()
+        pos.forEach { b ->
+            val v = TextView(svc)
+            v.gravity = Gravity.CENTER
+            v.setTextColor(Color.WHITE)
+            v.textSize = if (b.type == KeyBind.STICK) 11f else 13f
+            v.text = if (b.type == KeyBind.STICK) "CẦN LÁI\n" + b.keys.joinToString(" ") { GameAssist.keyName(it) } else GameAssist.keyName(b.keys[0])
+            v.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor((acc and 0x00FFFFFF) or 0x66000000)
+                setStroke(dp(2), acc)
+            }
+            val size = sizeFor(b, s)
+            val lp = overlayLp(size, size)
+            val m = Marker(b, v, lp, size)
+            lp.x = (b.x * s[0] - size / 2f).toInt(); lp.y = (b.y * s[1] - size / 2f).toInt()
+            var ox = 0f; var oy = 0f; var sx = 0; var sy = 0
+            v.setOnTouchListener { _, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { ox = e.rawX; oy = e.rawY; sx = lp.x; sy = lp.y }
+                    MotionEvent.ACTION_MOVE -> {
+                        lp.x = sx + (e.rawX - ox).toInt(); lp.y = sy + (e.rawY - oy).toInt()
+                        try { wm.updateViewLayout(v, lp) } catch (ex: Exception) { }
+                        val sc = screen()
+                        b.x = ((lp.x + m.size / 2f) / sc[0]).coerceIn(0f, 1f)
+                        b.y = ((lp.y + m.size / 2f) / sc[1]).coerceIn(0f, 1f)
+                    }
+                }
+                true
+            }
+            try { wm.addView(v, lp); markers.add(m) } catch (e: Exception) { }
+        }
+        addEditBar(pos.any { it.type == KeyBind.STICK })
+        toast("Kéo các nút tới chỗ cần chạm trong game, rồi bấm ✔ Lưu")
+    }
+
+    private fun addEditBar(hasStick: Boolean) {
+        val acc = SisoTheme.accent(svc)
+        val bar = LinearLayout(svc)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = Gravity.CENTER_VERTICAL
+        bar.setPadding(dp(8), dp(4), dp(8), dp(4))
+        bar.background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0xF0151A2A.toInt()) }
+        fun btn(t: String, col: Int, act: () -> Unit) {
+            val v = TextView(svc)
+            v.text = t; v.textSize = 14f; v.setTextColor(col); v.gravity = Gravity.CENTER
+            v.setPadding(dp(12), dp(8), dp(12), dp(8))
+            v.setOnClickListener { act() }
+            bar.addView(v)
+        }
+        btn("✔ Lưu", acc) {
+            editBinds?.let { store.save(it) }
+            endEdit()
+            toast("Đã lưu vị trí các nút")
+        }
+        if (hasStick) {
+            btn("Cần −", Color.WHITE) { resizeSticks(-0.02f) }
+            btn("Cần +", Color.WHITE) { resizeSticks(0.02f) }
+        }
+        btn("✕ Hủy", 0xFFFF6B6B.toInt()) { endEdit(); toast("Đã hủy, giữ nguyên vị trí cũ") }
+        val lp = overlayLp(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
+        lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        lp.y = dp(24)
+        try { wm.addView(bar, lp); editBar = bar } catch (e: Exception) { toast("Không hiện được thanh chỉnh vị trí"); endEdit() }
+    }
+
+    private fun resizeSticks(d: Float) {
+        markers.filter { it.bind.type == KeyBind.STICK }.forEach { it.bind.r = (it.bind.r + d).coerceIn(0.04f, 0.3f); place(it) }
+    }
+
+    fun endEdit() {
+        markers.forEach { try { wm.removeView(it.view) } catch (e: Exception) { } }
+        markers.clear()
+        editBar?.let { try { wm.removeView(it) } catch (e: Exception) { } }
+        editBar = null
+        editBinds = null
+    }
+
+    /** Màn hình xoay: đặt lại vị trí các nút theo tỉ lệ. */
+    fun onRotate() { markers.forEach { place(it) } }
+
+    fun shutdown() {
+        releaseAll()
+        endEdit()
+        macro = null; macroToken++
+        mt?.quitSafely(); mt = null; mh = null
+    }
+}

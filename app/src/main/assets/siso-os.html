@@ -22,6 +22,14 @@
 #start #ss{position:sticky;top:0;z-index:3;margin:16px 20px 10px;width:calc(100% - 40px);box-sizing:border-box;background:var(--gb,#eef6ff);box-shadow:0 -16px 0 var(--gb,#eef6ff),0 8px 0 var(--gb,#eef6ff);}
 #start .sfoot{position:sticky;bottom:0;z-index:3;margin:10px 0 0!important;padding:10px 20px 12px;background:var(--gb,#eef6ff);box-shadow:0 1px 0 var(--line) inset;}
 #start>.rec{margin-bottom:6px;}
+/* fix tràn Start: nền đặc hơn (không xuyên thấu cửa sổ phía sau), vừa khung nhìn thật, 5 cột gọn */
+#start{background:color-mix(in srgb,var(--gb,#eef6ff) 94%,transparent)!important;max-height:calc(100dvh - 90px);overflow-x:hidden;overscroll-behavior:contain}
+/* tắt bôi đen / sao chép chữ khi nhấn giữ trên giao diện Launcher; ô nhập và ghi chú vẫn chọn được */
+*{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,[contenteditable="true"],.selectable{-webkit-user-select:text;user-select:text}
+#start .grid{min-width:0}#start .app{min-width:0;overflow:hidden}
+#start .app span,#start .app{text-overflow:ellipsis}
+@media(orientation:landscape) and (max-height:520px){#start{max-height:calc(100dvh - 76px)}#start .grid{grid-template-columns:repeat(7,1fr)}}
 </style>
 <style>
 :root{--fg:#14202e;--mut:#5b6b7e;--glass:rgba(250,252,255,.78);--card:rgba(255,255,255,.65);--line:rgba(20,32,46,.13);--acc:#6e5bff;--r:12px;
@@ -350,7 +358,8 @@ const cov=i=>`<span class="cov" style="background:linear-gradient(145deg,${ART[i
 
 /* ---------- nội dung ứng dụng ---------- */
 const UI={
-games(b){b.innerHTML=`<p style="margin:0 0 10px;color:var(--mut)">Thư viện gộp từ Steam, Epic, GOG. Mức tương thích theo thang ProtonDB. Dữ liệu mẫu.</p>`+GAMES.map((g,i)=>`<div class="row">${cov(i)}<div class="grow"><b>${g[0]}</b><small>${g[1]}${g[2]=='Unsupported'?' · anti-cheat không hỗ trợ':''}</small></div><span class="badge" style="background:${TIER[g[2]]}">${g[2]}</span><button class="btn" data-g="${i}">${g[2]=='Unsupported'?'Chi tiết':'Chơi'}</button></div>`).join('');
+games(b){if(window.SisoNative&&SisoNative.gameList&&SisoNative.mode&&SisoNative.mode()=='pe')return realGames(b);return UI.gamesDemo(b)},
+gamesDemo(b){b.innerHTML=`<p style="margin:0 0 10px;color:var(--mut)">Thư viện gộp từ Steam, Epic, GOG. Mức tương thích theo thang ProtonDB. Dữ liệu mẫu.</p>`+GAMES.map((g,i)=>`<div class="row">${cov(i)}<div class="grow"><b>${g[0]}</b><small>${g[1]}${g[2]=='Unsupported'?' · anti-cheat không hỗ trợ':''}</small></div><span class="badge" style="background:${TIER[g[2]]}">${g[2]}</span><button class="btn" data-g="${i}">${g[2]=='Unsupported'?'Chi tiết':'Chơi'}</button></div>`).join('');
  b.onclick=e=>{const i=e.target.dataset.g;if(i==null)return;const g=GAMES[i];
   if(g[2]=='Unsupported')return toast('Game dùng anti-cheat mà nhà phát hành chưa cho chạy trên Linux. SISO không thể vượt hạn chế này.',1);
   toast(`Đang mở ${g[0]} qua Proton. Đã bật chế độ Hiệu năng.`);if(!restore)restore=st.mode;setMode('Hiệu năng');
@@ -432,7 +441,7 @@ ${nat?`<div class="set"><p>Hướng màn hình</p><div>${[['','Mặc định'],[
 about(b){b.innerHTML=`<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px"><span class="lgm mk" style="width:56px"></span><div><b style="font-size:18px">SISO OS</b><br><span style="color:var(--mut)">Single Input, Single Output · bản xem thử HTML</span></div></div>
 <pre class="card">NAME="SISO OS"\nPRETTY_NAME="SISO OS"\nBASE=Linux (Arch hoặc Debian, chưa chốt)\nDESKTOP=KDE Plasma + theme kiểu Win11\nBUILD=Sói Trắng Studio</pre>
 <div class="card" style="margin-top:10px">Mục tiêu: RAM khi boot 1–2 GB, cài đặt dưới 15 GB, cài sẵn SISO app. Đây chỉ là mô phỏng chạy trong trình duyệt, chưa phải hệ điều hành thật.</div>`},
-files(b){const FS=FSD,_u={'Tải xuống':[['SetupTuyetNguyen.exe','installer'],['SISO_Launcher.exe','launcher'],['tienich_nen.exe','app'],['crack_free_2026.exe','unknown'],['ghichu.txt','txt']],'Tài liệu':[['kehoach_SISO.txt','txt'],['ghichu.txt','txt']],'Game (ổ D: NTFS)':[['Tuyết Nguyên Online','dir'],['Hắc Lang Chronicles','dir'],['Mê Cung Số','dir']]};let cur='Tải xuống';
+files(b){if(window.SisoNative&&SisoNative.fsList)return realFiles(b);const FS=FSD,_u={'Tải xuống':[['SetupTuyetNguyen.exe','installer'],['SISO_Launcher.exe','launcher'],['tienich_nen.exe','app'],['crack_free_2026.exe','unknown'],['ghichu.txt','txt']],'Tài liệu':[['kehoach_SISO.txt','txt'],['ghichu.txt','txt']],'Game (ổ D: NTFS)':[['Tuyết Nguyên Online','dir'],['Hắc Lang Chronicles','dir'],['Mê Cung Số','dir']]};let cur='Tải xuống';
  const draw=()=>{b.innerHTML=`<div class="crumb card">Trang chủ › ${cur}</div><div class="fm"><nav><small style="color:var(--mut);padding:4px 10px">Truy cập nhanh</small>${Object.keys(FS).map(k=>`<button class="${k==cur?'sel':''}" data-p="${k}">${k}</button>`).join('')}</nav><div>${cur.includes('NTFS')?`<div class="card" style="margin-bottom:8px">Ổ Windows đang bật Fast Startup. SISO chỉ cho đọc, không tự ghi để tránh hỏng dữ liệu.</div>`:''}${FS[cur].map((f,i)=>`<div class="row" data-i="${i}" style="cursor:pointer"><span class="tile" style="width:34px;height:34px;font-size:10px">${f[1]=='dir'?'DIR':f[0].split('.').pop().toUpperCase()}</span><div class="grow"><b>${f[0]}</b></div><button class="btn" data-del="${i}" aria-label="Xóa">${ic('trash',16)}</button></div>`).join('')}<small style="color:var(--mut)">Nhấp đúp để mở. Thử mở các tệp .exe.</small></div></div>`};draw();
  const act=e=>{if(e.target.closest('[data-del]'))return;const r=e.target.closest('[data-i]');if(!r)return;const f=FS[cur][r.dataset.i];if(f[1]=='txt')openNote(f[0],'Nội dung mẫu của '+f[0]+'.\n\nĐây là bản xem thử, tệp chỉ là mô phỏng.');else if(f[1]=='dir')toast('Thư mục game: '+f[0]);else exeDlg(f)};
  b.onclick=e=>{const x=e.target.closest('[data-del]');if(x){delFile(cur,+x.dataset.del,FS,draw);return}const p=e.target.closest('[data-p]');if(p){cur=p.dataset.p;draw()}else if(innerWidth<720)act(e)};b.ondblclick=act},
@@ -590,8 +599,110 @@ function exeDlg(f){const T={installer:['Trình cài đặt game','Mở bằng tr
  d.innerHTML=`<div class="glass"><h3 style="margin:0 0 8px">${f[0]}</h3><span class="badge" style="background:${bad?TIER.Unsupported:TIER.Gold}">${t[0]}</span><p>${t[1]}</p><pre class="card">~/.siso/prefixes/${f[0].replace(/\W+/g,'_')}</pre><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-c>Hủy</button><button class="btn sel" data-r>${bad?'Vẫn chạy (hộp cách ly)':'Chạy'}</button></div></div>`;
  d.onclick=e=>{if(e.target.matches('[data-c]')||e.target==d)d.remove();if(e.target.matches('[data-r]')){d.remove();toast(bad?'Đang chạy trong hộp cách ly, không truy cập tệp cá nhân.':'Đang chạy '+f[0]+' qua Wine...')}};os.append(d)}
 const Q={wifi:1,bt:1,vol:60,brt:100,mute:0,mic:70,out:'',av:[100,100]},dk=()=>root.dataset.theme?root.dataset.theme=='dark':matchMedia('(prefers-color-scheme:dark)').matches,isOn=k=>k=='dark'?dk():k=='dnd'?!!st.dnd:!!Q[k];
-function qp(m){qpm=m||'quick';if(qpm=='vol')return qpVol();if(qpm=='dev')return qpDev();$('#qp').innerHTML=`<div class="qg">${[['wifi','Wi-Fi'],['bt','Bluetooth'],['dnd','Không làm phiền'],['dark','Chế độ tối']].map(x=>`<button class="qt ${isOn(x[0])?'on':''}" data-q="${x[0]}">${x[1]}<small>${isOn(x[0])?'Bật':'Tắt'}</small></button>`).join('')}</div><label>Âm lượng<input type="range" id="vol" value="${Q.vol}"></label><label>Độ sáng<input type="range" id="brt" min="30" max="100" value="${Q.brt}"></label><h3 style="margin:12px 0 6px;font-size:13px;color:var(--mut);font-weight:500">Thông báo gần đây</h3>${hist.length?hist.map(h=>`<div class="card" style="margin-bottom:6px;font-size:12px">${h}</div>`).join(''):'<small>Không có thông báo</small>'}`}
+function qp(m){qpm=m||'quick';if(qpm=='vol')return qpVol();if(qpm=='dev')return qpDev();$('#qp').innerHTML=`<div class="qg">${[['wifi','Wi-Fi'],['bt','Bluetooth'],['dnd','Không làm phiền'],['dark','Chế độ tối']].map(x=>`<button class="qt ${isOn(x[0])?'on':''}" data-q="${x[0]}">${x[1]}<small>${isOn(x[0])?'Bật':'Tắt'}</small></button>`).join('')}</div><label>Âm lượng<input type="range" id="vol" value="${Q.vol}"></label><label>Độ sáng<input type="range" id="brt" min="30" max="100" value="${Q.brt}"></label>${nHtml()}<h3 style="margin:12px 0 6px;font-size:13px;color:var(--mut);font-weight:500">Thông báo hệ thống</h3>${hist.length?hist.map(h=>`<div class="card" style="margin-bottom:6px;font-size:12px">${h}</div>`).join(''):'<small>Không có thông báo</small>'}`}
 $('#qp').onclick=e=>{if(qpm=='vol')return volClick(e);if(qpm=='dev')return devClick(e);const k=e.target.closest('[data-q]')?.dataset.q;if(!k)return;if(k=='dark'){st.thUser=1;st.thAuto=0;root.dataset.theme=dk()?'light':'dark'}else if(k=='dnd')st.dnd=!st.dnd;else{Q[k]=!Q[k];if(k=='bt'&&!Q.bt)D.forEach(d=>{if(d.bt)d.on=0})}qp();trIcons()};
+
+/* ===== Thông báo thật từ app khác (cần "Truy cập thông báo"), chỉ chạy trong app Siso Browser ===== */
+var NT={list:[],sig:'',seen:{},first:true};
+function nEsc(x){return String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function nAgo(t){const m=Math.max(0,Math.round((Date.now()-t)/60000));return m<1?'vừa xong':m<60?m+' phút trước':m<1440?Math.round(m/60)+' giờ trước':Math.round(m/1440)+' ngày trước'}
+function nHtml(){const N=window.SisoNative;if(!N||!N.notifAccess)return'';
+ let ok=false;try{ok=N.notifAccess()}catch(e){}
+ if(!ok)return'<div class="card" style="margin:12px 0 6px;font-size:12px">Cấp quyền "Truy cập thông báo" để xem thông báo của các app khác ngay tại đây.<div style="margin-top:6px"><button class="btn sel" data-nreq="1">Cấp quyền</button></div></div>';
+ const L=NT.list;
+ return'<div style="display:flex;align-items:center;margin:12px 0 6px"><h3 style="margin:0;font-size:13px;color:var(--mut);font-weight:500;flex:1">Thông báo từ ứng dụng'+(L.length?' ('+L.length+')':'')+'</h3>'+(L.length?'<button class="btn" data-nclr="1" style="padding:4px 10px;font-size:12px">Xóa hết</button>':'')+'</div>'+
+ (L.length?L.slice(0,20).map(n=>'<div class="card" data-nk="'+nEsc(n.key)+'" style="margin-bottom:6px;font-size:12px;cursor:pointer;display:flex;gap:8px;align-items:flex-start"><div style="flex:1;min-width:0"><small style="color:var(--mut)">'+nEsc(n.app)+' · '+nAgo(n.time)+'</small>'+(n.title?'<div><b>'+nEsc(n.title)+'</b></div>':'')+'<div style="overflow-wrap:anywhere">'+nEsc(n.text)+'</div></div><button class="btn" data-nx="'+nEsc(n.key)+'" aria-label="Bỏ thông báo" style="padding:2px 9px">×</button></div>').join(''):'<small>Không có thông báo mới</small>')}
+$('#qp').addEventListener('click',e=>{const N=window.SisoNative;if(!N||!N.notifs)return;
+ if(e.target.closest('[data-nreq]')){N.mediaAccessRequest();return}
+ if(e.target.closest('[data-nclr]')){N.notifClear();NT.list=[];NT.sig='';if(qpm=='quick')qp('quick');nBadge();return}
+ const x=e.target.closest('[data-nx]');if(x){const k=x.dataset.nx;N.notifDismiss(k);NT.list=NT.list.filter(n=>n.key!==k);if(qpm=='quick')qp('quick');nBadge();return}
+ const c=e.target.closest('[data-nk]');if(c){N.notifOpen(c.dataset.nk);$('#qp').classList.remove('open')}});
+function nBadge(){const tis=document.querySelector('#tray .tis');if(!tis)return;
+ if(!IP.bell)IP.bell='<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>';
+ let b=tis.querySelector('.nbell');
+ if(!b){b=document.createElement('button');b.className='ti nbell';b.dataset.tr='quick';b.setAttribute('aria-label','Thông báo');tis.insertBefore(b,tis.firstChild)}
+ const html=ic('bell')+(NT.list.length?'<i class="dd">'+Math.min(NT.list.length,99)+'</i>':'');if(b.dataset.h!==html){b.innerHTML=html;b.dataset.h=html}}
+function nPoll(){const N=window.SisoNative;if(!N||!N.notifAccess||document.hidden)return;
+ let ok=false,L=[];try{ok=N.notifAccess();if(ok)L=JSON.parse(N.notifs())}catch(e){return}
+ nBadge();
+ const sig=ok+JSON.stringify(L.map(n=>n.key+'|'+n.time));if(sig===NT.sig)return;NT.sig=sig;
+ let shown=0;L.forEach(n=>{const id=n.key+'|'+n.time;if(!NT.seen[id]){NT.seen[id]=1;if(!NT.first&&shown<3){shown++;toast(n.app+(n.title?': '+n.title:''))}}});
+ NT.first=false;NT.list=L;nBadge();
+ const q=$('#qp');if(q&&q.classList.contains('open')&&qpm=='quick')qp('quick')}
+if(window.SisoNative&&window.SisoNative.notifAccess){setInterval(nPoll,2500);setTimeout(nPoll,800)}
+
+/* ===== Tệp thật trong bộ nhớ máy (chỉ đọc) ===== */
+function realFiles(b){const N=window.SisoNative;let path='',data=null,quick=[];
+ const TXT=/\.(txt|md|json|log|csv|xml|html?|css|js|ts|kt|java|py|ini|conf|ya?ml|cfg|properties|gradle|sh|sql|srt|vtt)$/i;
+ const sz=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(0)+' KB':n<1073741824?(n/1048576).toFixed(1)+' MB':(n/1073741824).toFixed(2)+' GB';
+ const dt=t=>{try{return new Date(t).toLocaleDateString('vi-VN')}catch(e){return''}};
+ const load=p=>{try{data=JSON.parse(N.fsList(p||''));path=data.path||''}catch(e){data={err:'Không đọc được thư mục này.',items:[]}}draw()};
+ const draw=()=>{
+  if(!b.isConnected&&!b.parentNode)return;
+  let ok=false;try{ok=N.fsAccess()}catch(e){}
+  if(!ok){b.innerHTML='<div class="card"><b>Cần cấp quyền truy cập tệp</b><small style="display:block;color:var(--mut);margin:4px 0 8px">Để app Tệp hiện các tệp thật trong bộ nhớ máy. Chỉ đọc, SISO không sửa hay xóa tệp của bạn. Bật "Cho phép quản lý mọi tệp" cho Siso Browser rồi quay lại đây.</small><button class="btn sel" data-fsr="1">Cấp quyền</button></div>';return}
+  const L=(data&&data.items)||[],rootP=(data&&data.root)||'';
+  const rel=path&&rootP&&path.indexOf(rootP)==0?path.slice(rootP.length):'';
+  b.innerHTML='<div class="crumb card" style="display:flex;gap:8px;align-items:center">'+(data&&data.parent?'<button class="btn" data-up="1" aria-label="Lên thư mục cha">‹</button>':'')+'<span style="overflow-wrap:anywhere">Bộ nhớ trong'+nEsc(rel.split('/').join(' › '))+'</span></div><div class="fm"><nav><small style="color:var(--mut);padding:4px 10px">Truy cập nhanh</small>'+quick.map((q,i)=>'<button class="'+(q.p==path?'sel':'')+'" data-q="'+i+'">'+nEsc(q.n)+'</button>').join('')+'</nav><div>'+
+   (data&&data.err?'<div class="card" style="margin-bottom:8px">'+nEsc(data.err)+'</div>':'')+
+   (L.length?L.map((f,i)=>'<div class="row" data-i="'+i+'" style="cursor:pointer"><span class="tile" style="width:34px;height:34px;font-size:10px">'+(f.d?'DIR':nEsc((f.n.split('.').pop()||'').slice(0,4).toUpperCase()))+'</span><div class="grow" style="min-width:0"><b style="overflow-wrap:anywhere">'+nEsc(f.n)+'</b><small>'+(f.d?'Thư mục':sz(f.s))+' · '+dt(f.t)+'</small></div></div>').join(''):(data&&data.err?'':'<small style="color:var(--mut)">Thư mục trống</small>'))+
+   '</div></div>'};
+ b.onclick=e=>{
+  if(e.target.closest('[data-fsr]')){N.fsRequest();return}
+  if(e.target.closest('[data-up]')){load(data.parent);return}
+  const q=e.target.closest('[data-q]');if(q){load(quick[+q.dataset.q].p);return}
+  const r=e.target.closest('[data-i]');if(!r||!data)return;const f=data.items[+r.dataset.i];if(!f)return;const full=path+'/'+f.n;
+  if(f.d){load(full);return}
+  if(TXT.test(f.n)&&f.s<=5*1048576){const t=N.fsRead(full);if(t||f.s==0){openNote(f.n,t+(f.s>200000?'\n\n[... chỉ hiện 200 KB đầu ...]':''));return}}
+  if(!N.fsOpen(full))toast('Không mở được tệp này.',1)};
+ const vis=()=>{if(!b.isConnected){document.removeEventListener('visibilitychange',vis);return}if(!document.hidden)load(path)};
+ document.addEventListener('visibilitychange',vis);
+ try{quick=JSON.parse(N.fsQuick())}catch(e){}
+ try{if(N.fsAccess())load('');else draw()}catch(e){draw()}}
+
+/* ===== Hỗ trợ chơi game: game trên máy, chế độ chơi (Không làm phiền, overlay, bong bóng) ===== */
+function realGames(b){const N=window.SisoNative;let pick=false,q='',apps=[];
+ try{apps=JSON.parse(N.apps())}catch(e){}
+ const seen={};apps=apps.filter(a=>seen[a.p]?0:(seen[a.p]=1));
+ const J=(f,d)=>{try{return JSON.parse(N[f]())}catch(e){return d}};
+ const ico=a=>a.i?'<img src="data:image/png;base64,'+a.i+'" style="width:40px;height:40px;border-radius:10px;display:block">':'<span class="tile" style="width:40px;height:40px">GM</span>';
+ const sw=(k,t,d,on)=>'<label class="row" style="cursor:pointer"><span class="grow">'+t+'<small>'+d+'</small></span><input type="checkbox" data-gk="'+k+'" '+(on?'checked':'')+'></label>';
+ const list=()=>{const set=new Set(J('gameList',[])),S=J('gameStats',{});
+  if(pick){const n=q.trim().toLowerCase();return apps.filter(a=>!n||a.n.toLowerCase().includes(n)).map(a=>'<label class="row" style="cursor:pointer"><span style="flex:none">'+ico(a)+'</span><span class="grow">'+nEsc(a.n)+'</span><input type="checkbox" data-gc="'+nEsc(a.p)+'" '+(set.has(a.p)?'checked':'')+'></label>').join('')||'<small style="color:var(--mut)">Không có ứng dụng phù hợp</small>'}
+  const mine=apps.filter(a=>set.has(a.p));
+  return mine.length?mine.map(a=>{const s=S[a.p];return'<div class="row"><span style="flex:none">'+ico(a)+'</span><div class="grow"><b>'+nEsc(a.n)+'</b><small>'+(s?'Đã chơi '+s.n+' lần · '+nAgo(s.t):'Chưa chơi qua Launcher')+'</small></div><button class="btn sel" data-gp="'+nEsc(a.p)+'">Chơi</button></div>'}).join(''):'<div class="card" style="color:var(--mut)">Chưa có game nào. Bấm "Thêm game" để chọn game trên máy.</div>'};
+ const draw=()=>{const c=J('gameCfg',{});
+  if(pick){b.innerHTML='<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><button class="btn" data-gb="1">‹ Xong</button><input id="gq" class="btn" placeholder="Tìm ứng dụng..." value="'+nEsc(q)+'" style="flex:1"></div><div id="gl">'+list()+'</div>';return}
+  b.innerHTML='<div class="card" style="margin-bottom:10px"><b style="font-size:15px">'+(c.on?'Đang trong chế độ chơi game':'Chế độ chơi game')+'</b><small style="display:block;color:var(--mut);margin-top:4px">Khi bấm Chơi, Launcher bật các mục dưới đây rồi mở game. Quay về Launcher là tự trả lại như cũ.</small>'+(c.on?'<button class="btn sel" data-ge="1" style="margin-top:8px">Kết thúc chế độ chơi</button>':'')+'</div>'+
+   sw('dnd','Không làm phiền','Chỉ cho báo thức, chặn thông báo làm phiền khi đang chơi',c.dnd)+(c.dnd&&!c.dndOk?'<div class="row"><div class="grow"><b>Cần cấp quyền</b><small>Cho phép Siso Browser đổi chế độ Không làm phiền</small></div><button class="btn sel" data-gperm="dnd">Cấp quyền</button></div>':'')+
+   sw('ov','Overlay thông số','Pin, nhiệt độ, RAM, mạng, Hz nổi trên game',c.ov)+
+   sw('bub','Bong bóng nổi','Mở nhanh Siso Browser, Terminal, Auto Click ngay trong game',c.bub)+((c.ov||c.bub)&&!c.ovOk?'<div class="row"><div class="grow"><b>Cần cấp quyền</b><small>Bật "Hiển thị trên ứng dụng khác" cho Siso Browser</small></div><button class="btn sel" data-gperm="ov">Cấp quyền</button></div>':'')+
+   '<div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0 6px"><b>Game của bạn</b><button class="btn" data-gpick="1">+ Thêm game</button></div><div id="gl">'+list()+'</div>'};
+ b.onclick=e=>{const t=e.target;let x;
+  if(x=t.closest('[data-gp]')){if(!N.gameStart(x.dataset.gp))toast('Không mở được game này.',1);setTimeout(draw,600);return}
+  if(t.closest('[data-ge]')){N.gameEnd();toast('Đã kết thúc chế độ chơi game.');setTimeout(draw,300);return}
+  if(t.closest('[data-gpick]')){pick=true;q='';draw();return}
+  if(t.closest('[data-gb]')){pick=false;draw();return}
+  if(x=t.closest('[data-gperm]')){if(x.dataset.gperm=='dnd')N.gameDndRequest();else N.overlayRequest()}};
+ b.onchange=e=>{const t=e.target;
+  if(t.dataset.gk){const c=J('gameCfg',{});const o={dnd:c.dnd,ov:c.ov,bub:c.bub};o[t.dataset.gk]=t.checked?1:0;N.gameCfgSave(JSON.stringify(o));if(t.checked&&t.dataset.gk=='dnd'&&!c.dndOk)N.gameDndRequest();draw()}
+  else if(t.dataset.gc){N.gameSet(t.dataset.gc,t.checked)}};
+ b.oninput=e=>{if(e.target.id=='gq'){q=e.target.value;const g=b.querySelector('#gl');if(g)g.innerHTML=list()}};
+ const vis=()=>{if(!b.isConnected){document.removeEventListener('visibilitychange',vis);return}if(!document.hidden&&!pick)draw()};
+ document.addEventListener('visibilitychange',vis);
+ draw()}
+
+/* ===== Tự phát hiện lỗi Launcher: lỗi dồn dập -> đóng cửa sổ, về màn hình chính ===== */
+(function(){let errs=[],cool=0;
+ function rec(why){const now=Date.now();if(now<cool)return;cool=now+15000;
+  try{Object.keys(wins).forEach(k=>{try{close(k)}catch(e){}})}catch(e){}
+  try{['#start','#qp','#wg','#ctx'].forEach(x=>{const el=$(x);el&&el.classList.remove('open')})}catch(e){}
+  try{toast('Launcher gặp lỗi ('+why+'), đã tự về màn hình chính.',1)}catch(e){}}
+ function note(why){const now=Date.now();errs=errs.filter(t=>now-t<8000);errs.push(now);if(errs.length>=3){errs=[];rec(why)}}
+ addEventListener('error',e=>{if(e&&e.target&&e.target!==window)return;note(String(e.message||'lỗi script').slice(0,60))});
+ addEventListener('unhandledrejection',()=>note('lời hứa bị lỗi'));
+ try{const N=window.SisoNative;if(N&&N.lastCrash){const c=N.lastCrash();if(c)setTimeout(()=>{try{toast('Launcher vừa gặp lỗi ('+c+') và đã tự mở lại ở màn hình chính.',1)}catch(e){}},1800)}}catch(e){}
+})();
 $('#qp').oninput=e=>{if(qpm=='vol')return volInput(e);if(e.target.id=='vol')Q.vol=e.target.value;if(e.target.id=='brt'){Q.brt=e.target.value;os.style.setProperty('--dim',(100-e.target.value)/100*.7)}};
 $('#tb').addEventListener('click',e=>{const tr=e.target.closest('[data-tr]');if(e.target.closest('#tray')){const m=tr?tr.dataset.tr:'quick';openQp(m);$('#start').classList.remove('open');$('#wg').classList.remove('open')}});
 document.addEventListener('input',e=>{if(e.target.id=='ss'){const q=e.target.value.toLowerCase();document.querySelectorAll('#start .app').forEach(a=>a.style.display=a.textContent.toLowerCase().includes(q)?'':'none')}});
@@ -927,16 +1038,17 @@ UI.ov=function(b){
  if(!N||!N.overlayOn){b.innerHTML='<p style="color:var(--mut)">Overlay thật chỉ chạy trong app Siso Browser trên điện thoại.</p>';return}
  const F=[['bat','Pin và sạc'],['temp','Nhiệt độ pin'],['ram','RAM đang dùng'],['net','Tốc độ mạng'],['cpu','Xung nhịp CPU (nếu máy cho đọc)'],['hz','Tần số quét màn hình'],['time','Giờ']];
  const load=()=>{try{return JSON.parse(N.overlayCfg())}catch(e){return{}}};
- const draw=()=>{const c=load(),f=c.f||{},perm=N.overlayPerm(),on=N.overlayOn();
+ const draw=()=>{const c=load(),f=c.f||{},perm=N.overlayPerm(),on=N.overlayOn(),bon=!!(N.bubbleOn&&N.bubbleOn());
   b.innerHTML=`<div class="card" style="margin-bottom:12px"><b>Thông số nổi trên app khác</b><small style="display:block;color:var(--mut);margin-top:4px">Hiện số liệu thật của máy ngay trên game hoặc ứng dụng đang mở. Kéo khung để đổi vị trí. Android không cho app đọc tải CPU/GPU và FPS của app khác nên các số này không có.</small></div>
   ${perm?'':'<div class="row"><div class="grow"><b>Cần cấp quyền</b><small>Bật "Hiển thị trên ứng dụng khác" cho Siso Browser, rồi quay lại đây.</small></div><button class="btn sel" data-ovp="1">Cấp quyền</button></div>'}
   <div class="row"><div class="grow"><b>Overlay</b><small>${on?'Đang bật':'Đang tắt'}</small></div><button class="btn ${on?'':'sel'}" data-ovt="1" ${perm?'':'disabled'}>${on?'Tắt':'Bật'}</button></div>
+   ${N.bubbleStart?`<div class="row"><div class="grow"><b>Bong bóng nổi</b><small>Nút tròn nổi trên mọi app: chạm để mở nhanh Siso Browser, Siso OS, Terminal, Auto Click; hiện số thông báo đang chờ. Kéo để đổi vị trí.</small></div><button class="btn ${bon?'':'sel'}" data-bbt="1" ${perm?'':'disabled'}>${bon?'Tắt':'Bật'}</button></div>`:''}
   <div class="set"><p>Hiển thị</p>${F.map(x=>`<label class="row" style="cursor:pointer"><span class="grow">${x[1]}</span><input type="checkbox" data-ovf="${x[0]}" ${(f[x[0]]??1)?'checked':''}></label>`).join('')}</div>
   <div class="set"><p>Cỡ chữ: <span id="ovsv">${c.s||12}</span></p><input type="range" min="9" max="20" value="${c.s||12}" id="ovs" style="width:100%"></div>
   <div class="set"><p>Độ đặc nền: <span id="ovav">${c.a||80}</span>%</p><input type="range" min="20" max="100" value="${c.a||80}" id="ova" style="width:100%"></div>`};
  const save=u=>{const c=load();c.f=c.f||{};u(c);N.overlaySave(JSON.stringify(c))};
  draw();
- b.onclick=e=>{if(e.target.closest('[data-ovp]')){N.overlayRequest();return}if(e.target.closest('[data-ovt]')){if(N.overlayOn())N.overlayStop();else if(!N.overlayStart()){toast('Chưa có quyền hiển thị trên ứng dụng khác.',1)}setTimeout(draw,400)}};
+ b.onclick=e=>{if(e.target.closest('[data-ovp]')){N.overlayRequest();return}if(e.target.closest('[data-bbt]')){if(N.bubbleOn())N.bubbleStop();else if(!N.bubbleStart())toast('Chưa có quyền hiển thị trên ứng dụng khác.',1);setTimeout(draw,400);return}if(e.target.closest('[data-ovt]')){if(N.overlayOn())N.overlayStop();else if(!N.overlayStart()){toast('Chưa có quyền hiển thị trên ứng dụng khác.',1)}setTimeout(draw,400)}};
  b.onchange=e=>{const k=e.target.dataset.ovf;if(k)save(c=>c.f[k]=e.target.checked?1:0)};
  b.oninput=e=>{if(e.target.id=='ovs'){$('#ovsv').textContent=e.target.value;save(c=>c.s=+e.target.value)}if(e.target.id=='ova'){$('#ovav').textContent=e.target.value;save(c=>c.a=+e.target.value)}};
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&b.isConnected)draw()});

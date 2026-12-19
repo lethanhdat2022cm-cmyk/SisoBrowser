@@ -121,6 +121,26 @@ class OsActivity : AppCompatActivity() {
                 if (u.scheme == "http" || u.scheme == "https") { openOutside(u.toString()); return true }
                 return false
             }
+            // Tiến trình vẽ của WebView bị hệ thống thu hồi hoặc sập: dựng lại Launcher về màn hình chính thay vì làm sập app
+            @android.annotation.SuppressLint("NewApi")
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                val now = System.currentTimeMillis()
+                val n = if (now - prefs.getLong("rpg_t", 0L) < 60_000) prefs.getInt("rpg_n", 0) + 1 else 1
+                prefs.edit().putLong("rpg_t", now).putInt("rpg_n", n)
+                    .putString("last_crash", "giao diện bị dừng").putLong("last_crash_t", now).apply()
+                if (n <= 3) runOnUiThread { try { recreate() } catch (e: Throwable) { } }
+                return true
+            }
+            // Không nạp được trang giao diện: thử lại vài lần
+            override fun onReceivedError(v: WebView, r: WebResourceRequest, err: android.webkit.WebResourceError) {
+                if (!r.isForMainFrame) return
+                val n = prefs.getInt("load_n", 0)
+                if (n < 3) {
+                    prefs.edit().putInt("load_n", n + 1).apply()
+                    v.postDelayed({ try { v.reload() } catch (e: Throwable) { } }, 800)
+                }
+            }
+            override fun onPageFinished(v: WebView, url: String?) { prefs.edit().putInt("load_n", 0).apply() }
         }
         web.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(v: WebView, cb: android.webkit.ValueCallback<Array<android.net.Uri>>, p: WebChromeClient.FileChooserParams): Boolean {
@@ -237,8 +257,30 @@ class OsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        LauncherGuard.install(this)
+        LauncherGuard.pe = pe; LauncherGuard.asHome = asHome; LauncherGuard.visible = true
         hideSystemBars()
         if (pe) refresh()
+        // quay về Launcher = chơi xong: trả lại Không làm phiền, tắt overlay / bong bóng do chế độ chơi game bật
+        if (prefs.getBoolean("gm_on", false) && System.currentTimeMillis() - prefs.getLong("gm_t", 0L) > 4000) gameRestore()
+    }
+
+    override fun onPause() {
+        LauncherGuard.visible = false
+        super.onPause()
+    }
+
+    /** Kết thúc chế độ chơi game: trả lại Không làm phiền như trước, tắt thứ chế độ này đã tự bật. */
+    private fun gameRestore() {
+        if (!prefs.getBoolean("gm_on", false)) return
+        try {
+            val nm = getSystemService(android.app.NotificationManager::class.java)
+            val prev = prefs.getInt("gm_prev", -1)
+            if (prev > 0 && nm.isNotificationPolicyAccessGranted) nm.setInterruptionFilter(prev)
+        } catch (e: Throwable) { }
+        try { if (prefs.getBoolean("gm_ovs", false)) stopService(Intent(this, StatsOverlayService::class.java)) } catch (e: Throwable) { }
+        try { if (prefs.getBoolean("gm_bubs", false)) stopService(Intent(this, FloatingBubbleService::class.java)) } catch (e: Throwable) { }
+        prefs.edit().putBoolean("gm_on", false).putBoolean("gm_ovs", false).putBoolean("gm_bubs", false).apply()
     }
 
     private fun openOutside(url: String) {
@@ -594,6 +636,207 @@ class OsActivity : AppCompatActivity() {
             runOnUiThread { try { startService(Intent(this@OsActivity, StatsOverlayService::class.java).setAction(StatsOverlayService.ACTION_STOP)) } catch (e: Exception) { } }
             prefs.edit().putBoolean("ov_on", false).apply()
         }
+
+        // ---- Tệp thật trong bộ nhớ máy (chỉ đọc) ----
+        private fun fsRoot() = android.os.Environment.getExternalStorageDirectory().canonicalFile
+        private fun inRoot(f: java.io.File): Boolean {
+            val r = fsRoot().path
+            return f.path == r || f.path.startsWith(r + "/")
+        }
+        @JavascriptInterface fun fsAccess(): Boolean =
+            if (Build.VERSION.SDK_INT >= 30) android.os.Environment.isExternalStorageManager()
+            else androidx.core.content.ContextCompat.checkSelfPermission(this@OsActivity, android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        @JavascriptInterface fun fsRequest() {
+            runOnUiThread {
+                try {
+                    if (Build.VERSION.SDK_INT >= 30)
+                        startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:" + packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    else androidx.core.app.ActivityCompat.requestPermissions(this@OsActivity, arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 77)
+                } catch (e: Exception) {
+                    try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (x: Exception) { }
+                }
+            }
+        }
+        @JavascriptInterface fun fsQuick(): String {
+            val a = JSONArray()
+            try {
+                val root = fsRoot()
+                a.put(JSONObject().put("n", "Bộ nhớ trong").put("p", root.path))
+                for (p in listOf("Download" to "Tải xuống", "DCIM" to "Ảnh chụp", "Pictures" to "Hình ảnh", "Documents" to "Tài liệu", "Music" to "Nhạc", "Movies" to "Video")) {
+                    val d = java.io.File(root, p.first)
+                    if (d.isDirectory) a.put(JSONObject().put("n", p.second).put("p", d.path))
+                }
+            } catch (e: Throwable) { }
+            return a.toString()
+        }
+        @JavascriptInterface fun fsList(path: String): String {
+            val o = JSONObject()
+            try {
+                val root = fsRoot()
+                var d = if (path.isBlank()) root else java.io.File(path).canonicalFile
+                if (!inRoot(d) || !d.isDirectory) d = root
+                o.put("path", d.path).put("root", root.path)
+                o.put("parent", if (d.path == root.path) "" else (d.parentFile?.path ?: ""))
+                val arr = JSONArray()
+                val kids = d.listFiles()
+                if (kids == null) o.put("err", "Không đọc được thư mục này")
+                else kids.sortedWith(compareBy<java.io.File>({ !it.isDirectory }, { it.name.lowercase() })).take(1500).forEach { f ->
+                    arr.put(JSONObject().put("n", f.name).put("d", f.isDirectory).put("s", if (f.isFile) f.length() else 0L).put("t", f.lastModified()))
+                }
+                o.put("items", arr)
+            } catch (e: Throwable) { o.put("err", e.message ?: "Lỗi đọc thư mục") }
+            return o.toString()
+        }
+        /** Đọc tối đa 200 KB đầu của tệp văn bản. */
+        @JavascriptInterface fun fsRead(path: String): String {
+            return try {
+                val f = java.io.File(path).canonicalFile
+                if (!inRoot(f) || !f.isFile) return ""
+                f.inputStream().use { s ->
+                    val b = ByteArray(200_000)
+                    val n = s.read(b)
+                    if (n <= 0) "" else String(b, 0, n, Charsets.UTF_8)
+                }
+            } catch (e: Throwable) { "" }
+        }
+        @JavascriptInterface fun fsOpen(path: String): Boolean {
+            return try {
+                val f = java.io.File(path).canonicalFile
+                if (!inRoot(f) || !f.isFile) return false
+                val uri = androidx.core.content.FileProvider.getUriForFile(this@OsActivity, packageName + ".fileprovider", f)
+                val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
+                runOnUiThread {
+                    try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
+                }
+                true
+            } catch (e: Throwable) { false }
+        }
+
+        // ---- lỗi Launcher lần trước (để báo cho người dùng sau khi tự mở lại) ----
+        @JavascriptInterface fun lastCrash(): String {
+            val c = prefs.getString("last_crash", "") ?: ""
+            val t = prefs.getLong("last_crash_t", 0L)
+            if (c.isNotEmpty()) prefs.edit().remove("last_crash").apply()
+            return if (c.isNotEmpty() && System.currentTimeMillis() - t < 600_000) c else ""
+        }
+
+        // ---- hỗ trợ chơi game ----
+        private fun gmCfg(): JSONObject = try { JSONObject(prefs.getString("gm_cfg", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+        private fun strSet(key: String): MutableSet<String> {
+            val s = LinkedHashSet<String>()
+            try { val a = JSONArray(prefs.getString(key, "[]") ?: "[]"); for (i in 0 until a.length()) s.add(a.getString(i)) } catch (e: Exception) { }
+            return s
+        }
+        private fun putSet(key: String, s: Set<String>) { prefs.edit().putString(key, JSONArray(s.toList()).toString()).apply() }
+
+        /** Gói của các game trên máy: tự nhận theo danh mục "Trò chơi" của Android, cộng game bạn tự thêm, trừ game bạn đã ẩn. */
+        @JavascriptInterface fun gameList(): String {
+            val set = LinkedHashSet<String>()
+            try {
+                val q = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                for (r in packageManager.queryIntentActivities(q, 0)) {
+                    val ai = r.activityInfo.applicationInfo
+                    if (Build.VERSION.SDK_INT >= 26 && ai.category == android.content.pm.ApplicationInfo.CATEGORY_GAME) set.add(r.activityInfo.packageName)
+                }
+            } catch (e: Throwable) { }
+            set.addAll(strSet("gm_pins"))
+            set.removeAll(strSet("gm_hide"))
+            return JSONArray(set.toList()).toString()
+        }
+        @JavascriptInterface fun gameSet(pkg: String, on: Boolean) {
+            val pins = strSet("gm_pins"); val hide = strSet("gm_hide")
+            if (on) { pins.add(pkg); hide.remove(pkg) } else { pins.remove(pkg); hide.add(pkg) }
+            putSet("gm_pins", pins); putSet("gm_hide", hide)
+        }
+        @JavascriptInterface fun gameCfg(): String {
+            val c = gmCfg()
+            return JSONObject().put("dnd", c.optInt("dnd", 1)).put("ov", c.optInt("ov", 1)).put("bub", c.optInt("bub", 0))
+                .put("on", prefs.getBoolean("gm_on", false))
+                .put("dndOk", try { getSystemService(android.app.NotificationManager::class.java).isNotificationPolicyAccessGranted } catch (e: Throwable) { false })
+                .put("ovOk", Settings.canDrawOverlays(this@OsActivity)).toString()
+        }
+        @JavascriptInterface fun gameCfgSave(json: String) {
+            try { JSONObject(json); prefs.edit().putString("gm_cfg", json).apply() } catch (e: Exception) { }
+        }
+        @JavascriptInterface fun gameDndRequest() {
+            runOnUiThread { try { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { } }
+        }
+        @JavascriptInterface fun gameStats(): String = prefs.getString("gm_stats", "{}") ?: "{}"
+        /** Mở game và bật chế độ chơi: Không làm phiền (chỉ báo thức), overlay thông số, bong bóng nổi. Về lại Launcher thì tự trả lại như cũ. */
+        @JavascriptInterface fun gameStart(pkg: String): Boolean {
+            val li = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+            val c = gmCfg()
+            runOnUiThread {
+                try {
+                    val canOv = Settings.canDrawOverlays(this@OsActivity)
+                    if (c.optInt("dnd", 1) != 0) {
+                        val nm = getSystemService(android.app.NotificationManager::class.java)
+                        if (nm.isNotificationPolicyAccessGranted) {
+                            if (!prefs.getBoolean("gm_on", false)) prefs.edit().putInt("gm_prev", nm.currentInterruptionFilter).apply()
+                            nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS)
+                        }
+                    }
+                    if (c.optInt("ov", 1) != 0 && canOv && !prefs.getBoolean("ov_on", false)) {
+                        androidx.core.content.ContextCompat.startForegroundService(this@OsActivity, Intent(this@OsActivity, StatsOverlayService::class.java))
+                        prefs.edit().putBoolean("gm_ovs", true).apply()
+                    }
+                    if (c.optInt("bub", 0) != 0 && canOv && !prefs.getBoolean("bub_on", false)) {
+                        androidx.core.content.ContextCompat.startForegroundService(this@OsActivity, Intent(this@OsActivity, FloatingBubbleService::class.java))
+                        prefs.edit().putBoolean("gm_bubs", true).apply()
+                    }
+                    prefs.edit().putBoolean("gm_on", true).putLong("gm_t", System.currentTimeMillis()).apply()
+                    try {
+                        val st = JSONObject(prefs.getString("gm_stats", "{}") ?: "{}")
+                        val en = st.optJSONObject(pkg) ?: JSONObject()
+                        en.put("n", en.optInt("n", 0) + 1).put("t", System.currentTimeMillis())
+                        st.put(pkg, en)
+                        prefs.edit().putString("gm_stats", st.toString()).apply()
+                    } catch (e: Exception) { }
+                    startActivity(li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Throwable) { }
+            }
+            return true
+        }
+        @JavascriptInterface fun gameEnd() { runOnUiThread { gameRestore() } }
+
+        // ---- bong bóng nổi trên app khác ----
+        @JavascriptInterface fun bubbleOn(): Boolean = prefs.getBoolean("bub_on", false)
+        @JavascriptInterface fun bubbleStart(): Boolean {
+            if (!Settings.canDrawOverlays(this@OsActivity)) return false
+            runOnUiThread {
+                try { androidx.core.content.ContextCompat.startForegroundService(this@OsActivity, Intent(this@OsActivity, FloatingBubbleService::class.java)) } catch (e: Exception) { }
+            }
+            prefs.edit().putBoolean("bub_on", true).apply()
+            return true
+        }
+        @JavascriptInterface fun bubbleStop() {
+            runOnUiThread { try { stopService(Intent(this@OsActivity, FloatingBubbleService::class.java)) } catch (e: Exception) { } }
+            prefs.edit().putBoolean("bub_on", false).apply()
+        }
+
+        // ---- thông báo của app khác (cần "Truy cập thông báo") ----
+        @JavascriptInterface fun notifAccess(): Boolean =
+            try { androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this@OsActivity).contains(packageName) } catch (e: Throwable) { false }
+        @JavascriptInterface fun notifs(): String {
+            val a = JSONArray()
+            for (n in SisoMediaListener.snapshot()) {
+                a.put(JSONObject().put("key", n.key).put("pkg", n.pkg).put("app", n.app)
+                    .put("title", n.title).put("text", n.text).put("time", n.time))
+            }
+            return a.toString()
+        }
+        @JavascriptInterface fun notifOpen(key: String) {
+            runOnUiThread {
+                val n = SisoMediaListener.find(key) ?: return@runOnUiThread
+                var done = false
+                try { n.intent?.let { it.send(); done = true } } catch (e: Throwable) { }
+                if (!done) try {
+                    packageManager.getLaunchIntentForPackage(n.pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                } catch (e: Throwable) { }
+            }
+        }
+        @JavascriptInterface fun notifDismiss(key: String) { SisoMediaListener.dismiss(key) }
+        @JavascriptInterface fun notifClear() { SisoMediaListener.dismissAll() }
 
         // ---- khu "hoạt động trực tiếp" của Launcher: nhạc, sạc pin, overlay ----
         private var liveKey = ""
