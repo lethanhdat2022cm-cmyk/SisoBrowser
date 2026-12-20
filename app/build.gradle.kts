@@ -6,6 +6,10 @@ plugins {
 // Khóa Gemini mặc định đóng gói sẵn (tùy chọn): đặt biến môi trường / gradle property GEMINI_API_KEY lúc build.
 // Không bắt buộc: người dùng vẫn dán khóa trong Hỗ trợ game → Huấn luyện viên AI. Đừng ghi khóa thẳng vào file này (repo công khai sẽ bị lộ).
 val geminiDefault: String = (project.findProperty("GEMINI_API_KEY") as String?) ?: System.getenv("GEMINI_API_KEY") ?: ""
+// Hai khóa riêng cho hai luồng (đi / skill). Không đặt thì dùng chung GEMINI_API_KEY.
+fun geminiProp(name: String): String = (project.findProperty(name) as String?) ?: System.getenv(name) ?: ""
+val geminiMove: String = geminiProp("GEMINI_API_KEY_MOVE").ifBlank { geminiDefault }
+val geminiSkill: String = geminiProp("GEMINI_API_KEY_SKILL").ifBlank { geminiDefault }
 
 android {
     namespace = "com.siso.browser"
@@ -15,9 +19,11 @@ android {
         applicationId = "com.siso.browser"
         minSdk = 24
         targetSdk = 34
-        versionCode = 87
-        versionName = "1.17.25"
+        versionCode = 91
+        versionName = "1.17.29"
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiDefault\"")
+        buildConfigField("String", "GEMINI_API_KEY_MOVE", "\"$geminiMove\"")
+        buildConfigField("String", "GEMINI_API_KEY_SKILL", "\"$geminiSkill\"")
     }
     signingConfigs {
         // Khoá ký cố định: các bản build từ GitHub luôn cùng chữ ký nên cài đè lên nhau được.

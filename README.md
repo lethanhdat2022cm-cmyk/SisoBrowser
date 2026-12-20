@@ -384,7 +384,7 @@ Menu ⋮ → **Hỗ trợ game** (◉), hoặc chạm bong bóng điều khiển
 - Màn hình đứng yên thì không gọi Gemini; gặp 429 (hết lượt) tự giãn chu kỳ.
 - **Hai khóa riêng**: một cho hướng đi của địch, một cho hướng skill (mỗi khóa có hạn mức riêng, nên lấy từ hai dự án khác nhau). Chỉ dán một khóa thì dùng chung.
 - Chỉ vẽ hướng của **địch** (không vẽ hướng của mình), **ghi tên địch trên đầu** (đọc từ tên hiện trên game) để khỏi nhầm đồng đội; Gemini được dặn loại đồng đội theo màu đội của game.
-- Khóa Gemini: dán trong app (lưu trên máy). Tùy chọn đóng gói sẵn lúc build bằng biến môi trường/gradle property `GEMINI_API_KEY` (GitHub Actions: Secrets). Đừng ghi khóa vào file trong repo.
+- Khóa Gemini: dán trong app (lưu trên máy). Tùy chọn đóng gói sẵn lúc build bằng biến môi trường/gradle property `GEMINI_API_KEY` (dùng chung) hoặc `GEMINI_API_KEY_MOVE` + `GEMINI_API_KEY_SKILL` (hai khóa riêng cho hai luồng) (GitHub Actions: Secrets). Đừng ghi khóa vào file trong repo.
 - Mã mới: `GeminiCoach.kt` (khóa, gọi Gemini, bám vận tốc), `CoachService.kt` (chụp màn hình, vòng lặp, lớp phủ).
 - **Cảnh báo chung**: khi bám không chắc (mới thấy, game nhanh, camera xoay) chỉ hiện "Có thể có địch gần" giữa trên màn hình, không chỉ vị trí hay hướng. Công tắc "Chỉ cảnh báo chung" tắt hẳn mũi tên hướng địch (hợp game góc nhìn thứ nhất).
 - **Bật thẳng từ menu game, không rời game**: khi Trợ năng Siso Auto Click đang bật (Android 11+), huấn luyện viên chụp màn hình bằng Trợ năng nên **không còn hộp thoại xin quyền ghi màn hình**; menu và viền màn hình giữ nguyên. Lớp phủ mũi tên ẩn tạm ~0,1 giây lúc chụp để Gemini không đọc nhầm nhãn. Nếu chưa bật Trợ năng thì quay về cách cũ (hộp thoại xin quyền), lần này menu không còn bị đóng và tự dựng lại sau khi cấp quyền.

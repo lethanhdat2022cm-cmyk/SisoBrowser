@@ -243,6 +243,9 @@ class GameService : Service() {
         f = f or if (touch) WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         val l = WindowManager.LayoutParams(w, hh, type, f, PixelFormat.TRANSLUCENT)
         l.gravity = Gravity.TOP or Gravity.START
+        // Android 12+: lớp phủ không chạm được mà độ mờ > 0.8 sẽ CHẶN cảm ứng của app khác (Chrome, YouTube...).
+        // Đặt alpha tối đa 0.8 để cảm ứng xuyên qua được.
+        if (!touch) l.alpha = 0.8f
         return l
     }
 
@@ -257,7 +260,7 @@ class GameService : Service() {
         if (p.getBoolean("tb_on", false)) { if (tbar == null) addTopBar() } else removeTopBar()
         if (p.getBoolean("dock_on", false)) { if (dockViews.isEmpty()) addDock() } else removeDock()
         if (p.getBoolean("diag_on", false)) addDiag() else removeDiag()
-        if ((p.getBoolean("hud_on", false) || p.getBoolean("tb_on", false)) && p.getBoolean("heat_on", true)) { if (heat == null) addHeat() } else removeHeat()
+        if ((p.getBoolean("hud_on", false) || p.getBoolean("tb_on", false)) && p.getBoolean("heat_on", false)) { if (heat == null) addHeat() } else removeHeat()
         h.removeCallbacks(tick)
         h.post(tick)
     }
@@ -1246,7 +1249,7 @@ class GameService : Service() {
             chip("Ping Google", host == "8.8.8.8:53") { p.edit().putString("ping_host", "8.8.8.8:53").apply(); openPanel() },
             chip("Ping Cloudflare", host == "1.1.1.1:443") { p.edit().putString("ping_host", "1.1.1.1:443").apply(); openPanel() }
         ))
-        box.addView(row(chip("Viền theo nhiệt độ máy", p.getBoolean("heat_on", true)) { flip("heat_on", true) }))
+        box.addView(row(chip("Viền theo nhiệt độ máy", p.getBoolean("heat_on", false)) { flip("heat_on", false) }))
         stepper(box, "Cỡ chữ", "hud_size", 9, 20, 12, 1)
         stepper(box, "Độ đậm nền", "hud_alpha", 20, 100, 80, 10, "%")
         val rest = p.getInt("rest_min", 0)

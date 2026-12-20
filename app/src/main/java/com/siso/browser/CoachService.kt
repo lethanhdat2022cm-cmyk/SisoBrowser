@@ -455,6 +455,7 @@ class CoachService : Service() {
             setStatus(kind, when (e.code) {
                 429 -> "$tag · hết lượt, chờ…"
                 400, 401, 403 -> "$tag · khóa không hợp lệ (${e.code})"
+                404 -> "$tag · model Gemini không còn (404)"
                 else -> "$tag · lỗi ${e.code}"
             })
             tick[kind] = if (e.code == 429) (tick[kind] * 2).coerceAtMost(30000L) else (tick[kind] + 2000L).coerceAtMost(15000L)

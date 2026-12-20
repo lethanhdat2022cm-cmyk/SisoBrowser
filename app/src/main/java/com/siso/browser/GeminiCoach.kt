@@ -16,7 +16,9 @@ import kotlin.math.hypot
  */
 object Coach {
     // Nếu model bị ngừng, đổi ở đây hoặc lưu "coach_model" trong cấu hình.
-    const val DEFAULT_MODEL = "gemini-2.5-flash"
+    const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
+    /** Thử lần lượt khi model đang dùng trả 404 (đã bị ngừng / đổi tên). */
+    val FALLBACK_MODELS = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite")
     const val MOVE = 0
     const val SKILL = 1
 
@@ -30,18 +32,33 @@ object Coach {
     fun key(c: Context, kind: Int): String {
         val own = savedKey(c, kind)
         if (own.isNotEmpty()) return own
+        val bi = builtIn(kind)
+        if (bi.isNotEmpty()) return bi
         val other = savedKey(c, 1 - kind)
         if (other.isNotEmpty()) return other
         val legacy = sp(c).getString("coach_key", "")?.trim().orEmpty()
         if (legacy.isNotEmpty()) return legacy
-        return BuildConfig.GEMINI_API_KEY.trim()
+        return builtIn(kind)
     }
+
+    /** Khóa đóng gói sẵn lúc build cho từng luồng (rơi về khóa chung nếu không đặt riêng). */
+    fun builtIn(kind: Int): String =
+        (if (kind == MOVE) BuildConfig.GEMINI_API_KEY_MOVE else BuildConfig.GEMINI_API_KEY_SKILL)
+            .trim().ifEmpty { BuildConfig.GEMINI_API_KEY.trim() }
 
     fun hasKey(c: Context) = key(c, MOVE).isNotEmpty()
     fun sameKey(c: Context) = key(c, MOVE) == key(c, SKILL)
 
-    fun model(c: Context): String =
-        sp(c).getString("coach_model", "")?.trim().orEmpty().ifEmpty { DEFAULT_MODEL }
+    /** Model 2.0 / 2.5 Flash / 2.5 Pro đã ngừng: bỏ qua giá trị cũ đã lưu và dùng mặc định. */
+    private fun retired(m: String) = m.startsWith("gemini-2.0") || m.startsWith("gemini-1.") ||
+        (m.startsWith("gemini-2.5") && !m.contains("lite"))
+
+    fun model(c: Context): String {
+        val m = sp(c).getString("coach_model", "")?.trim().orEmpty()
+        return if (m.isEmpty() || retired(m)) DEFAULT_MODEL else m
+    }
+
+    fun saveModel(c: Context, m: String) { sp(c).edit().putString("coach_model", m).apply() }
 }
 
 class GeminiHttpException(val code: Int, msg: String) : Exception(msg)
@@ -71,7 +88,30 @@ object GeminiApi {
 
     /** Gọi đồng bộ, phải chạy trên luồng nền. Trả về chuỗi JSON do model sinh ra. */
     fun analyze(c: Context, jpeg: ByteArray, kind: Int): String {
-        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/${Coach.model(c)}:generateContent")
+        val first = Coach.model(c)
+        try {
+            return analyzeWith(c, jpeg, kind, first)
+        } catch (e: GeminiHttpException) {
+            if (e.code != 404) throw e
+            // model không còn: thử các model dự phòng, cái nào chạy được thì nhớ luôn
+            var last: GeminiHttpException = e
+            for (m in Coach.FALLBACK_MODELS) {
+                if (m == first) continue
+                try {
+                    val r = analyzeWith(c, jpeg, kind, m)
+                    Coach.saveModel(c, m)
+                    return r
+                } catch (e2: GeminiHttpException) {
+                    last = e2
+                    if (e2.code != 404) throw e2
+                }
+            }
+            throw last
+        }
+    }
+
+    private fun analyzeWith(c: Context, jpeg: ByteArray, kind: Int, model: String): String {
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray()
                 .put(JSONObject().put("text", if (kind == Coach.MOVE) MOVE_PROMPT else SKILL_PROMPT))
@@ -94,8 +134,14 @@ object GeminiApi {
             val text = (if (code in 200..299) con.inputStream else con.errorStream)
                 ?.bufferedReader()?.use { it.readText() } ?: ""
             if (code !in 200..299) throw GeminiHttpException(code, text.take(200))
-            return JSONObject(text).getJSONArray("candidates").getJSONObject(0)
-                .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+            val parts = JSONObject(text).getJSONArray("candidates").getJSONObject(0)
+                .getJSONObject("content").getJSONArray("parts")
+            val sb = StringBuilder()
+            for (i in 0 until parts.length()) {
+                val pt = parts.getJSONObject(i)
+                if (!pt.optBoolean("thought", false) && pt.has("text")) sb.append(pt.getString("text"))
+            }
+            return sb.toString()
         } finally {
             try { con.disconnect() } catch (e: Throwable) { }
         }
