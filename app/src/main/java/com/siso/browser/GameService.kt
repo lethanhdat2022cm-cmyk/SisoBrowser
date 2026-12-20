@@ -1228,8 +1228,11 @@ class GameService : Service() {
         trSpeakBtn?.let { removeView(it) }; trSpeakBtn = null
     }
 
+    private var trG: GeminiSpeaker? = null
+
     private fun stopTrSpeech() {
         trSpeaking = false
+        try { trG?.stop() } catch (e: Throwable) { }
         try { trTts?.stop() } catch (e: Throwable) { }
         trSpeakBtn?.text = "🔊"
     }
@@ -1276,6 +1279,7 @@ class GameService : Service() {
     /** Đọc to bản dịch (theo thứ tự trên xuống dưới) bằng giọng tiếng Việt của máy. */
     private fun speakTr(texts: List<String>, retry: Boolean = true) {
         if (texts.isEmpty()) return
+        if (retry && GeminiTts.enabled(this)) { speakTrGemini(texts); return }
         trTtsRetry = retry
         withTrTts { if (!speakTrNow(texts) && retry) {
             // bộ đọc đã hỏng (hay gặp sau khi đổi giọng hoặc máy tắt bộ đọc nền): hủy rồi tạo lại một lần
@@ -1286,8 +1290,39 @@ class GameService : Service() {
     }
     private var trTtsRetry = false
 
+    /** Đọc bản dịch chữ bằng giọng Gemini, lần lượt từng đoạn; lỗi thì đọc lại toàn bộ bằng giọng máy. */
+    private fun speakTrGemini(texts: List<String>) {
+        if (trLayer == null) return
+        val sp = trG ?: GeminiSpeaker(this, android.media.AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).also { trG = it }
+        sp.stop()
+        trSpeaking = true
+        trSpeakBtn?.text = "⏹"
+        var failed = false
+        for ((i, s) in texts.withIndex()) {
+            val last = i == texts.lastIndex
+            sp.speak(s, null, false,
+                onDone = if (last) ({ h.post { onTrSpeechEnd() } }) else null,
+                onFail = { e ->
+                    if (!failed) {
+                        failed = true
+                        h.post {
+                            sp.stop()
+                            toast(if (e is GeminiHttpException && e.code == 429) "Gemini hết lượt đọc, tạm dùng giọng máy" else "Giọng Gemini lỗi, tạm dùng giọng máy")
+                            if (trLayer != null) speakTr(texts, false)
+                        }
+                    }
+                })
+        }
+    }
+
     /** Nghe thử giọng + tốc độ đang chọn (gender = 'M' / 'F' để nghe giọng nam / nữ). */
     private fun speakSample(gender: Char? = null) {
+        if (GeminiTts.enabled(this)) {
+            val sp = trG ?: GeminiSpeaker(this, android.media.AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).also { trG = it }
+            sp.speak("Xin chào, đây là giọng đọc bản dịch.", gender, true,
+                onFail = { h.post { toast("Giọng Gemini lỗi (mạng hoặc khóa Gemini)") } })
+            return
+        }
         withTrTts { t ->
             TtsPrefs.apply(this, t, gender)
             t.speak("Xin chào, đây là giọng đọc bản dịch.", android.speech.tts.TextToSpeech.QUEUE_FLUSH, TtsPrefs.params(this), "trSample")
@@ -1511,8 +1546,12 @@ class GameService : Service() {
         ))
         stepper(box, "Tốc độ đọc", "tts_rate", 50, 200, 100, 10, "%")
         stepper(box, "Âm lượng giọng đọc", "tts_vol", 10, 100, 100, 10, "%")
+        val gem = GeminiTts.enabled(this)
         box.addView(row(
-            chip("Giọng đọc: " + voiceLabel(), false) { cycleTtsVoice() },
+            chip(if (gem) "Nguồn giọng: Gemini (AI)" else "Nguồn giọng: Máy", gem) { GeminiTts.toggleEngine(this); openPanel() }
+        ))
+        box.addView(row(
+            chip("Giọng đọc: " + (if (gem) GeminiTts.label(this, 0) else voiceLabel()), false) { if (gem) { GeminiTts.cycle(this, 0); speakSample(); openPanel() } else cycleTtsVoice() },
             chip("Nghe thử", false) { speakSample() }
         ))
         box.addView(row(
@@ -1520,8 +1559,8 @@ class GameService : Service() {
         ))
         if (p.getBoolean("vt_gender", true)) {
             box.addView(row(
-                chip("Giọng nam: " + voiceLabel(1), false) { cycleTtsVoice(1) },
-                chip("Giọng nữ: " + voiceLabel(2), false) { cycleTtsVoice(2) }
+                chip("Giọng nam: " + (if (gem) GeminiTts.label(this, 1) else voiceLabel(1)), false) { if (gem) { GeminiTts.cycle(this, 1); speakSample('M'); openPanel() } else cycleTtsVoice(1) },
+                chip("Giọng nữ: " + (if (gem) GeminiTts.label(this, 2) else voiceLabel(2)), false) { if (gem) { GeminiTts.cycle(this, 2); speakSample('F'); openPanel() } else cycleTtsVoice(2) }
             ))
         }
         box.addView(row(
@@ -1849,6 +1888,7 @@ class GameService : Service() {
         try { bgExec.shutdown() } catch (e: Throwable) { }
         try { trExec.shutdownNow() } catch (e: Throwable) { }
         removeTr()
+        try { trG?.shutdown() } catch (e: Throwable) { }; trG = null
         try { trTts?.shutdown() } catch (e: Throwable) { }; trTts = null; trTtsReady = false; trTtsCbs.clear()
         closePanel(); removeHud(); removeCross(); removeBubble(); removeEdge(); removeTopBar(); removeDock(); removeDiag(); removeHeat(); removeView(sweepV); sweepV = null
         p.edit().putLong("play_start", 0L).apply()

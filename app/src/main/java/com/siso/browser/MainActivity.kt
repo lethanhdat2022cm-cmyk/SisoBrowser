@@ -2506,7 +2506,15 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         }
     }
 
+    private var vsG: GeminiSpeaker? = null
+
     private fun vsSample(gender: Char? = null) {
+        if (GeminiTts.enabled(this)) {
+            val sp = vsG ?: GeminiSpeaker(this, android.media.AudioAttributes.USAGE_ASSISTANT).also { vsG = it }
+            sp.speak("Xin chào, đây là giọng đọc bản dịch.", gender, true,
+                onFail = { runOnUiThread { toast("Giọng Gemini lỗi (mạng hoặc khóa Gemini)") } })
+            return
+        }
         withVsTts { t ->
             TtsPrefs.apply(this, t, gender)
             t.speak("Xin chào, đây là giọng đọc bản dịch.", android.speech.tts.TextToSpeech.QUEUE_FLUSH, TtsPrefs.params(this), "vsSample")
@@ -2553,9 +2561,12 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             vol.addView(btn("−") { sp.edit().putInt("tts_vol", (sp.getInt("tts_vol", 100) - 10).coerceIn(10, 100)).apply(); render(); vsSample() }, lp())
             vol.addView(btn("+") { sp.edit().putInt("tts_vol", (sp.getInt("tts_vol", 100) + 10).coerceIn(10, 100)).apply(); render(); vsSample() }, lp())
             box.addView(vol)
+            val gem = GeminiTts.enabled(this)
+            row(btn(if (gem) "Nguồn giọng: Gemini (AI)" else "Nguồn giọng: Máy") { GeminiTts.toggleEngine(this); render() })
             row(
-                btn("Giọng đọc: " + TtsPrefs.voiceLabel(this)) {
-                    withVsTts { tt ->
+                btn("Giọng đọc: " + (if (gem) GeminiTts.label(this, 0) else TtsPrefs.voiceLabel(this))) {
+                    if (gem) { GeminiTts.cycle(this, 0); vsSample(); render() }
+                    else withVsTts { tt ->
                         if (!TtsPrefs.cycleVoice(this, tt, 0)) toast("Máy không liệt kê giọng tiếng Việt nào để chọn")
                         else { vsSample(); render() }
                     }
@@ -2564,14 +2575,16 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             )
             if (sp.getBoolean("vt_gender", true)) {
                 row(
-                    btn("Giọng nam: " + TtsPrefs.voiceLabel(this, 1)) {
-                        withVsTts { tt ->
+                    btn("Giọng nam: " + (if (gem) GeminiTts.label(this, 1) else TtsPrefs.voiceLabel(this, 1))) {
+                        if (gem) { GeminiTts.cycle(this, 1); vsSample('M'); render() }
+                        else withVsTts { tt ->
                             if (!TtsPrefs.cycleVoice(this, tt, 1)) toast("Máy không liệt kê giọng tiếng Việt nào để chọn")
                             else { vsSample('M'); render() }
                         }
                     },
-                    btn("Giọng nữ: " + TtsPrefs.voiceLabel(this, 2)) {
-                        withVsTts { tt ->
+                    btn("Giọng nữ: " + (if (gem) GeminiTts.label(this, 2) else TtsPrefs.voiceLabel(this, 2))) {
+                        if (gem) { GeminiTts.cycle(this, 2); vsSample('F'); render() }
+                        else withVsTts { tt ->
                             if (!TtsPrefs.cycleVoice(this, tt, 2)) toast("Máy không liệt kê giọng tiếng Việt nào để chọn")
                             else { vsSample('F'); render() }
                         }
@@ -2585,6 +2598,8 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             .setOnDismissListener {
                 try { vsTts?.stop(); vsTts?.shutdown() } catch (e: Throwable) { }
                 vsTts = null; vsReady = false
+                try { vsG?.shutdown() } catch (e: Throwable) { }
+                vsG = null
             }.show()
     }
 

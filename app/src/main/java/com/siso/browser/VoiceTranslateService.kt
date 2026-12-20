@@ -301,8 +301,29 @@ class VoiceTranslateService : Service() {
     }
 
     /** Đọc to bản dịch bằng giọng tiếng Việt của máy. Phát với usage "trợ năng" để chính tiếng đọc không bị thu lại rồi dịch tiếp. */
+    private var gsp: GeminiSpeaker? = null
+    private var gFailAt = 0L
+
     private fun speak(s: String, g: Char? = null) {
         if (!GameAssist.sp(this).getBoolean("vt_speak", false)) return
+        // nguồn giọng "Gemini": đọc bằng giọng AI; lỗi (mạng / hết lượt) thì đọc câu đó bằng giọng máy
+        if (GeminiTts.enabled(this)) {
+            val sp = gsp ?: GeminiSpeaker(this, AudioAttributes.USAGE_ASSISTANT).also { gsp = it }
+            sp.speak(s, g, sp.backlog() >= 2, onFail = { e ->
+                ui.post {
+                    if (running) {
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (now - gFailAt > 15000L) { gFailAt = now; toast(if (e is GeminiHttpException && e.code == 429) "Gemini hết lượt đọc, tạm dùng giọng máy" else "Giọng Gemini lỗi, tạm dùng giọng máy") }
+                        speakSystem(s, g)
+                    }
+                }
+            })
+            return
+        }
+        speakSystem(s, g)
+    }
+
+    private fun speakSystem(s: String, g: Char? = null) {
         if (tts == null) {
             pendingSpeak = s; pendingGender = g
             tts = android.speech.tts.TextToSpeech(this) { st ->
@@ -356,6 +377,8 @@ class VoiceTranslateService : Service() {
     }
 
     private fun shutdown() {
+        try { gsp?.shutdown() } catch (e: Throwable) { }
+        gsp = null
         try { tts?.stop(); tts?.shutdown() } catch (e: Throwable) { }
         tts = null; ttsReady = false; pendingSpeak = null; ttsQueue.set(0)
         running = false

@@ -8,6 +8,10 @@ tiết kiệm dữ liệu, chọn công cụ tìm kiếm, đặt làm trình duy
 Mới thêm: chế độ đọc, đọc to trang (TTS), lưu trang thành PDF, mở lại tab vừa đóng,
 giữ màn hình sáng, chế độ game (toàn màn hình + khóa xoay), ẩn banner cookie, đếm số quảng cáo/theo dõi đã chặn.
 
+## v1.17.50 — Chọn nguồn giọng đọc: Máy hoặc Gemini
+- Menu ⋮ → "Giọng đọc và tốc độ" và Cài đặt Hỗ trợ game có mục **Nguồn giọng: Máy / Gemini (AI)**. Máy chỉ có một giọng tiếng Việt thì chọn Gemini để có nhiều giọng: 6 giọng nữ, 6 giọng nam (chung, riêng nam, riêng nữ khi bật "Nhận giọng nam/nữ"). Tốc độ và âm lượng áp dụng cho cả hai nguồn.
+- Giọng Gemini cần mạng và tốn lượt Gemini cho mỗi câu, trễ thêm khoảng một giây. Hết lượt hoặc lỗi mạng thì câu đó tự đọc bằng giọng máy. Mặc định vẫn là giọng máy.
+
 ## v1.17.49 — Chỉnh âm lượng giọng đọc
 - Mục "Âm lượng giọng đọc" (10–100%, bước 10) trong Cài đặt Hỗ trợ game và trong menu ⋮ → "Giọng đọc và tốc độ"; dùng chung cho đọc dịch giọng và đọc dịch chữ game, đổi xong có đọc thử. Đây là mức nhỏ hơn so với âm lượng máy; muốn to hơn thì tăng âm lượng của máy.
 
