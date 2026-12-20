@@ -454,7 +454,12 @@ class CoachService : Service() {
         } catch (e: GeminiHttpException) {
             setStatus(kind, when (e.code) {
                 429 -> "$tag · hết lượt, chờ…"
-                400, 401, 403 -> "$tag · khóa không hợp lệ (${e.code})"
+                400, 401, 403 -> {
+                    // lấy mã lý do do Google trả (vd ACCESS_TOKEN_TYPE_UNSUPPORTED, API_KEY_INVALID) để biết khóa sai kiểu gì
+                    val why = Regex("\"(?:reason|status)\":\\s*\"([A-Z_]+)\"").findAll(e.message ?: "")
+                        .map { it.groupValues[1] }.distinct().take(2).joinToString("/")
+                    "$tag · khóa bị từ chối (${e.code}${if (why.isNotEmpty()) " $why" else ""})"
+                }
                 404 -> "$tag · model Gemini không còn (404)"
                 else -> "$tag · lỗi ${e.code}"
             })

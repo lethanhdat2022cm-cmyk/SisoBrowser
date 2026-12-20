@@ -630,7 +630,7 @@ class GameActivity : AppCompatActivity() {
             put(b, text(label, 13f, fg, true), 12)
             val et = EditText(this)
             et.setText(Coach.savedKey(this, kind))
-            et.hint = if (Coach.builtIn(kind).isNotBlank()) "Đang dùng khóa có sẵn. Dán khóa khác để thay" else "Dán khóa Gemini API"
+            et.hint = if (Coach.builtIn(this, kind).isNotBlank()) "Đang dùng khóa có sẵn. Dán khóa khác để thay" else "Dán khóa Gemini API"
             et.setTextColor(fg); et.setHintTextColor(sub); et.textSize = 13f
             et.setSingleLine(true)
             et.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD

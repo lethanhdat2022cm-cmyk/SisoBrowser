@@ -32,19 +32,28 @@ object Coach {
     fun key(c: Context, kind: Int): String {
         val own = savedKey(c, kind)
         if (own.isNotEmpty()) return own
-        val bi = builtIn(kind)
+        val bi = builtIn(c, kind)
         if (bi.isNotEmpty()) return bi
         val other = savedKey(c, 1 - kind)
         if (other.isNotEmpty()) return other
         val legacy = sp(c).getString("coach_key", "")?.trim().orEmpty()
         if (legacy.isNotEmpty()) return legacy
-        return builtIn(kind)
+        return builtIn(c, kind)
     }
 
     /** Khóa đóng gói sẵn lúc build cho từng luồng (rơi về khóa chung nếu không đặt riêng). */
-    fun builtIn(kind: Int): String =
-        (if (kind == MOVE) BuildConfig.GEMINI_API_KEY_MOVE else BuildConfig.GEMINI_API_KEY_SKILL)
-            .trim().ifEmpty { BuildConfig.GEMINI_API_KEY.trim() }
+    fun embeddedIdx(c: Context): Int = sp(c).getInt("emb_idx", 0).coerceIn(0, EmbeddedKeys.VARIANTS.size - 1)
+    fun setEmbeddedIdx(c: Context, i: Int) { sp(c).edit().putInt("emb_idx", i).apply() }
+
+    fun builtIn(c: Context, kind: Int): String =
+        EmbeddedKeys.VARIANTS.getOrNull(embeddedIdx(c))
+            ?: (if (kind == MOVE) BuildConfig.GEMINI_API_KEY_MOVE else BuildConfig.GEMINI_API_KEY_SKILL)
+                .trim().ifEmpty { BuildConfig.GEMINI_API_KEY.trim() }
+
+    /** Đang dùng khóa nhúng sẵn (người dùng chưa dán khóa nào trong app). */
+    fun usingEmbedded(c: Context): Boolean =
+        savedKey(c, MOVE).isEmpty() && savedKey(c, SKILL).isEmpty() &&
+            sp(c).getString("coach_key", "")?.trim().isNullOrEmpty() && EmbeddedKeys.VARIANTS.isNotEmpty()
 
     fun hasKey(c: Context) = key(c, MOVE).isNotEmpty()
     fun sameKey(c: Context) = key(c, MOVE) == key(c, SKILL)
@@ -88,9 +97,29 @@ object GeminiApi {
 
     /** Gọi đồng bộ, phải chạy trên luồng nền. Trả về chuỗi JSON do model sinh ra. */
     fun analyze(c: Context, jpeg: ByteArray, kind: Int): String {
+        try {
+            return analyzeModels(c, jpeg, kind, Coach.key(c, kind))
+        } catch (e: GeminiHttpException) {
+            if (e.code != 401 || !Coach.usingEmbedded(c)) throw e
+            // khóa nhúng bị từ chối: thử các cách đọc I/l còn lại
+            val cur = Coach.embeddedIdx(c)
+            var last: GeminiHttpException = e
+            for (i in EmbeddedKeys.VARIANTS.indices) {
+                if (i == cur) continue
+                try {
+                    val r = analyzeModels(c, jpeg, kind, EmbeddedKeys.VARIANTS[i])
+                    Coach.setEmbeddedIdx(c, i)
+                    return r
+                } catch (e2: GeminiHttpException) { last = e2; if (e2.code != 401) throw e2 }
+            }
+            throw last
+        }
+    }
+
+    private fun analyzeModels(c: Context, jpeg: ByteArray, kind: Int, key: String): String {
         val first = Coach.model(c)
         try {
-            return analyzeWith(c, jpeg, kind, first)
+            return analyzeWith(c, jpeg, kind, first, key)
         } catch (e: GeminiHttpException) {
             if (e.code != 404) throw e
             // model không còn: thử các model dự phòng, cái nào chạy được thì nhớ luôn
@@ -98,7 +127,7 @@ object GeminiApi {
             for (m in Coach.FALLBACK_MODELS) {
                 if (m == first) continue
                 try {
-                    val r = analyzeWith(c, jpeg, kind, m)
+                    val r = analyzeWith(c, jpeg, kind, m, key)
                     Coach.saveModel(c, m)
                     return r
                 } catch (e2: GeminiHttpException) {
@@ -110,7 +139,7 @@ object GeminiApi {
         }
     }
 
-    private fun analyzeWith(c: Context, jpeg: ByteArray, kind: Int, model: String): String {
+    private fun analyzeWith(c: Context, jpeg: ByteArray, kind: Int, model: String, key: String): String {
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray()
@@ -128,12 +157,12 @@ object GeminiApi {
             con.readTimeout = 20000
             con.doOutput = true
             con.setRequestProperty("Content-Type", "application/json")
-            con.setRequestProperty("x-goog-api-key", Coach.key(c, kind))
+            con.setRequestProperty("x-goog-api-key", key)
             con.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = con.responseCode
             val text = (if (code in 200..299) con.inputStream else con.errorStream)
                 ?.bufferedReader()?.use { it.readText() } ?: ""
-            if (code !in 200..299) throw GeminiHttpException(code, text.take(200))
+            if (code !in 200..299) throw GeminiHttpException(code, text.take(800))
             val parts = JSONObject(text).getJSONArray("candidates").getJSONObject(0)
                 .getJSONObject("content").getJSONArray("parts")
             val sb = StringBuilder()
