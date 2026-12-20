@@ -2509,7 +2509,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     private fun vsSample(gender: Char? = null) {
         withVsTts { t ->
             TtsPrefs.apply(this, t, gender)
-            t.speak("Xin chào, đây là giọng đọc bản dịch.", android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "vsSample")
+            t.speak("Xin chào, đây là giọng đọc bản dịch.", android.speech.tts.TextToSpeech.QUEUE_FLUSH, TtsPrefs.params(this), "vsSample")
         }
     }
 
@@ -2545,6 +2545,14 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             rate.addView(btn("−") { sp.edit().putInt("tts_rate", (sp.getInt("tts_rate", 100) - 10).coerceIn(50, 200)).apply(); render() }, lp())
             rate.addView(btn("+") { sp.edit().putInt("tts_rate", (sp.getInt("tts_rate", 100) + 10).coerceIn(50, 200)).apply(); render() }, lp())
             box.addView(rate)
+            val tv = TextView(this)
+            tv.text = "Âm lượng giọng đọc: " + sp.getInt("tts_vol", 100) + "%"
+            tv.setTextColor(fg); tv.textSize = 14f
+            val vol = LinearLayout(this); vol.orientation = LinearLayout.HORIZONTAL; vol.gravity = Gravity.CENTER_VERTICAL
+            vol.addView(tv, LinearLayout.LayoutParams(0, WRAP, 2f))
+            vol.addView(btn("−") { sp.edit().putInt("tts_vol", (sp.getInt("tts_vol", 100) - 10).coerceIn(10, 100)).apply(); render(); vsSample() }, lp())
+            vol.addView(btn("+") { sp.edit().putInt("tts_vol", (sp.getInt("tts_vol", 100) + 10).coerceIn(10, 100)).apply(); render(); vsSample() }, lp())
+            box.addView(vol)
             row(
                 btn("Giọng đọc: " + TtsPrefs.voiceLabel(this)) {
                     withVsTts { tt ->

@@ -267,6 +267,13 @@ internal object TtsPrefs {
         return true
     }
 
+    /** Âm lượng giọng đọc 10..100% (so với âm lượng máy); dùng chung cho mọi nơi đọc bản dịch. */
+    fun volume(c: Context): Float = (GameAssist.sp(c).getInt("tts_vol", 100) / 100f).coerceIn(0.1f, 1f)
+
+    fun params(c: Context): android.os.Bundle = android.os.Bundle().apply {
+        putFloat(android.speech.tts.TextToSpeech.Engine.KEY_PARAM_VOLUME, volume(c))
+    }
+
     fun rate(c: Context): Float = (GameAssist.sp(c).getInt("tts_rate", 100) / 100f).coerceIn(0.5f, 2f)
 
     /**

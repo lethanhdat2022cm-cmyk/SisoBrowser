@@ -307,14 +307,16 @@ class VoiceTranslateService : Service() {
             pendingSpeak = s; pendingGender = g
             tts = android.speech.tts.TextToSpeech(this) { st ->
                 val t = tts
-                if (st != android.speech.tts.TextToSpeech.SUCCESS || t == null) { toast("Máy không có bộ đọc giọng nói"); return@TextToSpeech }
+                if (st != android.speech.tts.TextToSpeech.SUCCESS || t == null) { toast("Máy không có bộ đọc giọng nói"); resetTts(); return@TextToSpeech }
                 val r = t.setLanguage(Locale("vi", "VN"))
                 ttsReady = r != android.speech.tts.TextToSpeech.LANG_MISSING_DATA && r != android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED
-                if (!ttsReady) { toast("Máy chưa có giọng tiếng Việt: cài ở Cài đặt → Chuyển văn bản thành giọng nói"); return@TextToSpeech }
+                if (!ttsReady) { toast("Máy chưa có giọng tiếng Việt: cài ở Cài đặt → Chuyển văn bản thành giọng nói"); resetTts(); return@TextToSpeech }
                 TtsPrefs.apply(this, t)
                 try {
                     t.setAudioAttributes(AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                        // USAGE_ASSISTANT: không nằm trong nhóm bị thu lại (MEDIA / GAME / UNKNOWN) nên tiếng đọc không bị dịch lại,
+                        // và theo thanh âm lượng phương tiện thông thường (luồng "trợ năng" ở nhiều máy có thanh riêng, hay bị 0)
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                 } catch (e: Throwable) { }
                 t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
@@ -322,6 +324,7 @@ class VoiceTranslateService : Service() {
                     override fun onDone(id: String?) { if (ttsQueue.decrementAndGet() < 0) ttsQueue.set(0) }
                     @Deprecated("API cũ, vẫn phải khai báo")
                     override fun onError(id: String?) { if (ttsQueue.decrementAndGet() < 0) ttsQueue.set(0) }
+                    override fun onError(id: String?, errorCode: Int) { if (ttsQueue.decrementAndGet() < 0) ttsQueue.set(0); ui.post { resetTts() } }
                 })
                 pendingSpeak?.let { p -> pendingSpeak = null; val pg = pendingGender; ui.post { speakNow(p, pg) } }
             }
@@ -337,7 +340,19 @@ class VoiceTranslateService : Service() {
         if (mode == android.speech.tts.TextToSpeech.QUEUE_FLUSH) ttsQueue.set(0)
         ttsQueue.incrementAndGet()
         TtsPrefs.apply(this, t, g)
-        t.speak(s, mode, null, "vt" + System.nanoTime())
+        val res = t.speak(s.take(3500), mode, TtsPrefs.params(this), "vt" + System.nanoTime())
+        if (res != android.speech.tts.TextToSpeech.SUCCESS) {
+            // bộ đọc đã chết (máy dọn dịch vụ nền khi đang xem video nặng): tạo lại rồi đọc câu này
+            ttsQueue.set(0); resetTts()
+            if (!retrying) { retrying = true; ui.post { try { speak(s, g) } finally { retrying = false } } }
+            else toast("Bộ đọc của máy không phát được. Kiểm tra Cài đặt → Chuyển văn bản thành giọng nói")
+        }
+    }
+    private var retrying = false
+
+    private fun resetTts() {
+        try { tts?.stop(); tts?.shutdown() } catch (e: Throwable) { }
+        tts = null; ttsReady = false; pendingSpeak = null
     }
 
     private fun shutdown() {

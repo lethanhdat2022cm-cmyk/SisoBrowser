@@ -1264,23 +1264,33 @@ class GameService : Service() {
                 override fun onStart(id: String?) { }
                 override fun onDone(id: String?) { if (id == "trLast") h.post { onTrSpeechEnd() } }
                 @Deprecated("API cũ, vẫn phải khai báo")
-                override fun onError(id: String?) { if (id == "trLast") h.post { onTrSpeechEnd() } }
+                override fun onError(id: String?) {
+                    h.post { if (trTtsRetry) { trTtsRetry = false; toast("Bộ đọc báo lỗi, đang khởi động lại") } }
+                    if (id == "trLast") h.post { onTrSpeechEnd() }
+                }
             })
             h.post { val cbs = ArrayList(trTtsCbs); trTtsCbs.clear(); cbs.forEach { it(tt) } }
         }
     }
 
     /** Đọc to bản dịch (theo thứ tự trên xuống dưới) bằng giọng tiếng Việt của máy. */
-    private fun speakTr(texts: List<String>) {
+    private fun speakTr(texts: List<String>, retry: Boolean = true) {
         if (texts.isEmpty()) return
-        withTrTts { speakTrNow(texts) }
+        trTtsRetry = retry
+        withTrTts { if (!speakTrNow(texts) && retry) {
+            // bộ đọc đã hỏng (hay gặp sau khi đổi giọng hoặc máy tắt bộ đọc nền): hủy rồi tạo lại một lần
+            try { trTts?.shutdown() } catch (e: Throwable) { }
+            trTts = null; trTtsReady = false
+            h.post { speakTr(texts, false) }
+        } }
     }
+    private var trTtsRetry = false
 
     /** Nghe thử giọng + tốc độ đang chọn (gender = 'M' / 'F' để nghe giọng nam / nữ). */
     private fun speakSample(gender: Char? = null) {
         withTrTts { t ->
             TtsPrefs.apply(this, t, gender)
-            t.speak("Xin chào, đây là giọng đọc bản dịch.", android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "trSample")
+            t.speak("Xin chào, đây là giọng đọc bản dịch.", android.speech.tts.TextToSpeech.QUEUE_FLUSH, TtsPrefs.params(this), "trSample")
         }
     }
 
@@ -1306,17 +1316,21 @@ class GameService : Service() {
         }
     }
 
-    private fun speakTrNow(texts: List<String>) {
-        val t = trTts ?: return
-        if (trLayer == null) return
+    private fun speakTrNow(texts: List<String>): Boolean {
+        val t = trTts ?: return false
+        if (trLayer == null) return true
         try { t.stop() } catch (e: Throwable) { }
         TtsPrefs.apply(this, t)
         trSpeaking = true
         trSpeakBtn?.text = "⏹"
+        var ok = true
         for ((i, s) in texts.withIndex()) {
-            t.speak(s, if (i == 0) android.speech.tts.TextToSpeech.QUEUE_FLUSH else android.speech.tts.TextToSpeech.QUEUE_ADD, null,
+            val r = t.speak(s.take(3500), if (i == 0) android.speech.tts.TextToSpeech.QUEUE_FLUSH else android.speech.tts.TextToSpeech.QUEUE_ADD, TtsPrefs.params(this),
                 if (i == texts.lastIndex) "trLast" else "tr$i")
+            if (r != android.speech.tts.TextToSpeech.SUCCESS) ok = false
         }
+        if (!ok) { trSpeaking = false; trSpeakBtn?.text = "🔊" }
+        return ok
     }
 
     /** Đọc xong: để bản dịch thêm vài giây rồi tự ẩn. */
@@ -1496,6 +1510,7 @@ class GameService : Service() {
             chip(if (p.getBoolean("vt_filter", true)) "Lọc nhạc/tiếng ồn: Bật" else "Lọc nhạc/tiếng ồn: Tắt", p.getBoolean("vt_filter", true)) { flip("vt_filter", true) }
         ))
         stepper(box, "Tốc độ đọc", "tts_rate", 50, 200, 100, 10, "%")
+        stepper(box, "Âm lượng giọng đọc", "tts_vol", 10, 100, 100, 10, "%")
         box.addView(row(
             chip("Giọng đọc: " + voiceLabel(), false) { cycleTtsVoice() },
             chip("Nghe thử", false) { speakSample() }
