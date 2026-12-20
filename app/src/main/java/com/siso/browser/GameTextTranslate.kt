@@ -89,7 +89,7 @@ internal object GameTextAi {
 }
 
 /** Kết quả dàn chữ đã tính sẵn (làm trên luồng nền): vùng cửa sổ phủ + từng khung chữ. Toạ độ khung tính theo cả màn hình. */
-internal class TrPrepared(val bounds: Rect, val rects: List<RectF>, val layouts: List<StaticLayout>, val glass: List<Bitmap?>)
+internal class TrPrepared(val bounds: Rect, val rects: List<RectF>, val layouts: List<StaticLayout>, val glass: List<Bitmap?>, val texts: List<String>)
 
 /**
  * Dàn chữ Việt vào đúng chỗ chữ gốc:
@@ -169,7 +169,9 @@ internal object TrLayout {
         }
         if (cur.isEmpty()) bounds.set(0, 0, 1, 1)
         val glass = cur.map { blurRegion(thumb, it, w, h, d) }
-        return TrPrepared(bounds, cur, layouts.map { it!! }, glass)
+        // thứ tự đọc: từ trên xuống dưới (các khung cùng hàng thì trái sang phải)
+        val order = boxes.indices.sortedWith(compareBy({ Math.round(boxes[it].t * 20f) }, { boxes[it].l }))
+        return TrPrepared(bounds, cur, layouts.map { it!! }, glass, order.map { boxes[it].vi })
     }
 
     /** Cắt đúng vùng sau khung từ ảnh chụp rồi làm nhoè mạnh (thu nhỏ liên tiếp, phóng lên có lọc): mỗi điểm ảnh bé phủ ~14dp nên chữ gốc không còn đọc được. */
@@ -235,4 +237,56 @@ internal class TransLayer(c: Context, private val prep: TrPrepared) : View(c) {
             cv.restore()
         }
     }
+}
+
+/** Tốc độ và giọng đọc do người dùng chọn trong menu game; dùng chung cho đọc bản dịch chữ và đọc bản dịch giọng nói. */
+internal object TtsPrefs {
+    // slot 0 = giọng chung, 1 = giọng nam, 2 = giọng nữ (dùng chung cho menu game và menu trình duyệt)
+    fun voiceKeys(slot: Int) = when (slot) {
+        1 -> "tts_voice_m" to "tts_voice_mi"
+        2 -> "tts_voice_f" to "tts_voice_fi"
+        else -> "tts_voice" to "tts_voice_i"
+    }
+
+    fun voiceLabel(c: Context, slot: Int = 0): String {
+        val p = GameAssist.sp(c)
+        val (vk, ik) = voiceKeys(slot)
+        val i = p.getInt(ik, -1)
+        return if (p.getString(vk, "").isNullOrEmpty() || i < 0) (if (slot == 0) "Mặc định" else "Tự chỉnh cao độ") else "Giọng ${i + 1}"
+    }
+
+    /** Chuyển lần lượt Mặc định → Giọng 1 → Giọng 2 … → Mặc định. Trả về false nếu máy không có giọng tiếng Việt nào để chọn. */
+    fun cycleVoice(c: Context, t: android.speech.tts.TextToSpeech, slot: Int): Boolean {
+        val p = GameAssist.sp(c)
+        val (vk, ik) = voiceKeys(slot)
+        val list = viVoices(t)
+        if (list.isEmpty()) return false
+        val next = p.getInt(ik, -1) + 1
+        if (next >= list.size) p.edit().putString(vk, "").putInt(ik, -1).apply()
+        else p.edit().putString(vk, list[next].name).putInt(ik, next).apply()
+        return true
+    }
+
+    fun rate(c: Context): Float = (GameAssist.sp(c).getInt("tts_rate", 100) / 100f).coerceIn(0.5f, 2f)
+
+    /**
+     * Gọi trước mỗi lần đọc để đổi cài đặt có hiệu lực ngay. g = 'M' / 'F' khi biết người nói là nam / nữ:
+     * dùng giọng riêng đã chọn cho giới tính đó; chưa chọn thì dùng giọng chung nhưng hạ (nam) hoặc nâng (nữ) cao độ.
+     */
+    fun apply(c: Context, t: android.speech.tts.TextToSpeech, g: Char? = null) {
+        val sp = GameAssist.sp(c)
+        try { t.setSpeechRate(rate(c)) } catch (e: Throwable) { }
+        val byGender = g != null && sp.getBoolean("vt_gender", true)
+        val own = if (byGender) (sp.getString(if (g == 'M') "tts_voice_m" else "tts_voice_f", "") ?: "") else ""
+        val name = if (own.isNotEmpty()) own else (sp.getString("tts_voice", "") ?: "")
+        try {
+            if (name.isNotEmpty()) t.voices?.firstOrNull { it.name == name }?.let { t.voice = it }
+            else t.setLanguage(java.util.Locale("vi", "VN"))   // về giọng mặc định (lần trước có thể đã đặt giọng khác)
+        } catch (e: Throwable) { }
+        try { t.setPitch(if (byGender && own.isEmpty()) (if (g == 'M') 0.8f else 1.15f) else 1.0f) } catch (e: Throwable) { }
+    }
+
+    /** Các giọng tiếng Việt máy có, xếp theo tên để thứ tự ổn định. */
+    fun viVoices(t: android.speech.tts.TextToSpeech): List<android.speech.tts.Voice> =
+        try { (t.voices ?: emptySet()).filter { it.locale.language == "vi" }.sortedBy { it.name } } catch (e: Throwable) { emptyList() }
 }

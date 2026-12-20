@@ -37,6 +37,47 @@ class ClickerService : AccessibilityService() {
 
     companion object {
         @Volatile var inst: ClickerService? = null
+        private const val SYSTEMUI = "com.android.systemui"
+    }
+
+    // ---------------------------------------------------------------- tự bấm "Bắt đầu ngay" ở hộp thoại thu màn hình/âm thanh của hệ thống
+    @Volatile private var consentUntil = 0L
+
+    /**
+     * Gọi ngay trước khi mở hộp thoại xin quyền thu màn hình/âm thanh (Dịch giọng). Trong ~10 giây, nếu thấy nút xác nhận
+     * của hộp thoại hệ thống (com.android.systemui) thì tự bấm. Chỉ đụng tới đúng hộp thoại đó, không đọc gì khác.
+     */
+    fun armConsent() {
+        consentUntil = SystemClock.uptimeMillis() + 10000L
+        ui.removeCallbacks(consentPoll)
+        ui.postDelayed(consentPoll, 250L)
+    }
+
+    private val consentPoll = object : Runnable {
+        override fun run() {
+            if (SystemClock.uptimeMillis() >= consentUntil) return
+            if (!tryConsent()) ui.postDelayed(this, 250L)
+        }
+    }
+
+    private fun tryConsent(): Boolean {
+        if (SystemClock.uptimeMillis() >= consentUntil) return true
+        val root = try { rootInActiveWindow } catch (e: Throwable) { null } ?: return false
+        try {
+            if (root.packageName?.toString() != SYSTEMUI) return false
+            var btn = root.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull()
+            if (btn == null) {
+                for (t in arrayOf("Bắt đầu ngay", "Start now", "Bắt đầu")) {
+                    btn = root.findAccessibilityNodeInfosByText(t)?.firstOrNull { it.isClickable || it.className?.toString()?.endsWith("Button") == true }
+                    if (btn != null) break
+                }
+            }
+            if (btn != null && btn.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
+                consentUntil = 0L
+                return true
+            }
+        } catch (e: Throwable) { }
+        return false
     }
 
     private class Pt(val act: Act, val end: Boolean, val view: TextView, val lp: WindowManager.LayoutParams)
@@ -116,7 +157,10 @@ class ClickerService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val e = event ?: return
-        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) game.onWindow(e.packageName?.toString(), e.className?.toString())
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            game.onWindow(e.packageName?.toString(), e.className?.toString())
+            if (consentUntil != 0L && e.packageName?.toString() == SYSTEMUI) ui.postDelayed({ tryConsent() }, 120L)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

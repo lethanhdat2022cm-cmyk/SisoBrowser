@@ -76,6 +76,7 @@ class VoiceTranslateService : Service() {
     private var tts: android.speech.tts.TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeak: String? = null
+    private var pendingGender: Char? = null
     private val ttsQueue = AtomicInteger(0)
     private val clearSub = Runnable { lines.clear(); sub?.visibility = android.view.View.GONE }
 
@@ -187,7 +188,8 @@ class VoiceTranslateService : Service() {
                 if (loud) { speech++; quiet = 0 } else quiet++
                 val longEnough = n >= rate * 3 && quiet >= 4    // đủ 3s và lặng 0,4s: hết một câu
                 if (longEnough || n >= rate * 8) {
-                    if (speech >= 5) submit(chunk.copyOf(n), rate)
+                    val eff = maxOf(n - quiet * frame, rate)   // bỏ khoảng lặng cuối câu: bớt giây âm thanh phải trả phí
+                    if (speech >= 5 && (!filterOn() || looksLikeSpeech(chunk, eff, rate))) submit(chunk.copyOf(minOf(n, eff + frame)), rate)
                     n = 0; speech = 0; quiet = 0
                 }
             }
@@ -198,6 +200,37 @@ class VoiceTranslateService : Service() {
         }
     }
 
+    private val GENDER_TAG = Regex("^[\\s\\[(*]*(male|female|m|f)[\\s\\])*]*[|:：]\\s*", RegexOption.IGNORE_CASE)
+
+    private fun filterOn() = GameAssist.sp(this).getBoolean("vt_filter", true)
+
+    /**
+     * Lọc rẻ (không tốn token): tiếng nói có nhiều quãng ngắt giữa các âm tiết và ít "rít"; nhạc nền liền mạch,
+     * tiếng nổ / ồn trắng thì phẳng hoặc rít. Ngưỡng đặt dễ dãi để ít bỏ nhầm lời thoại, chỉ loại những đoạn rõ ràng không phải tiếng nói.
+     */
+    private fun looksLikeSpeech(pcm: ShortArray, n: Int, rate: Int): Boolean {
+        val f = rate / 50   // khung 20ms
+        val cnt = n / f
+        if (cnt < 10) return true
+        val rms = DoubleArray(cnt)
+        var sum = 0.0; var zc = 0L
+        for (k in 0 until cnt) {
+            val o = k * f
+            var s = 0.0
+            for (i in 0 until f) {
+                val x = pcm[o + i].toInt()
+                s += x.toDouble() * x
+                if (i > 0 && (x >= 0) != (pcm[o + i - 1].toInt() >= 0)) zc++
+            }
+            rms[k] = Math.sqrt(s / f); sum += rms[k]
+        }
+        val mean = sum / cnt
+        if (mean <= 0.0) return false
+        val zcr = zc.toDouble() / (cnt.toLong() * f)
+        val dips = rms.count { it < 0.3 * mean } / cnt.toDouble()
+        return zcr < 0.30 && dips >= 0.06
+    }
+
     private fun submit(pcm: ShortArray, rate: Int) {
         if (pending.get() >= 2) return   // Gemini đang chậm: bỏ bớt, ưu tiên cái mới hơn là dồn hàng
         pending.incrementAndGet()
@@ -206,7 +239,16 @@ class VoiceTranslateService : Service() {
             exec.execute {
                 try {
                     val t = VoiceAi.translate(this, wav)
-                    if (t.isNotBlank()) ui.post { if (running) { showLine(t); speak(t) } }
+                    // nhãn giới tính chỉ để chọn giọng đọc, KHÔNG bao giờ hiện lên phụ đề: tách hết mọi kiểu Gemini hay trả ("M|", "F |", "[M]:", "Male|"...)
+                    var g: Char? = null; var text = t.trim()
+                    if (GameAssist.sp(this).getBoolean("vt_gender", true)) {
+                        val m = GENDER_TAG.find(text)
+                        if (m != null) {
+                            g = if (m.groupValues[1].lowercase().startsWith("m")) 'M' else 'F'
+                            text = text.substring(m.range.last + 1).trim()
+                        }
+                    }
+                    if (text.isNotBlank()) ui.post { if (running) { showLine(text); speak(text, g) } }
                 } catch (e: GeminiHttpException) {
                     ui.post { if (running) showLine(if (e.code == 429) "Gemini báo hết lượt, đợi một chút" else "Lỗi Gemini (${e.code})") }
                 } catch (e: Throwable) {
@@ -259,16 +301,17 @@ class VoiceTranslateService : Service() {
     }
 
     /** Đọc to bản dịch bằng giọng tiếng Việt của máy. Phát với usage "trợ năng" để chính tiếng đọc không bị thu lại rồi dịch tiếp. */
-    private fun speak(s: String) {
+    private fun speak(s: String, g: Char? = null) {
         if (!GameAssist.sp(this).getBoolean("vt_speak", false)) return
         if (tts == null) {
-            pendingSpeak = s
+            pendingSpeak = s; pendingGender = g
             tts = android.speech.tts.TextToSpeech(this) { st ->
                 val t = tts
                 if (st != android.speech.tts.TextToSpeech.SUCCESS || t == null) { toast("Máy không có bộ đọc giọng nói"); return@TextToSpeech }
                 val r = t.setLanguage(Locale("vi", "VN"))
                 ttsReady = r != android.speech.tts.TextToSpeech.LANG_MISSING_DATA && r != android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED
                 if (!ttsReady) { toast("Máy chưa có giọng tiếng Việt: cài ở Cài đặt → Chuyển văn bản thành giọng nói"); return@TextToSpeech }
+                TtsPrefs.apply(this, t)
                 try {
                     t.setAudioAttributes(AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
@@ -280,19 +323,20 @@ class VoiceTranslateService : Service() {
                     @Deprecated("API cũ, vẫn phải khai báo")
                     override fun onError(id: String?) { if (ttsQueue.decrementAndGet() < 0) ttsQueue.set(0) }
                 })
-                pendingSpeak?.let { p -> pendingSpeak = null; ui.post { speakNow(p) } }
+                pendingSpeak?.let { p -> pendingSpeak = null; val pg = pendingGender; ui.post { speakNow(p, pg) } }
             }
             return
         }
-        if (ttsReady) speakNow(s)
+        if (ttsReady) speakNow(s, g)
     }
 
-    private fun speakNow(s: String) {
+    private fun speakNow(s: String, g: Char? = null) {
         val t = tts ?: return
         // đọc chậm hơn dịch thì bỏ phần dồn lại, đọc câu mới nhất
         val mode = if (ttsQueue.get() >= 2) android.speech.tts.TextToSpeech.QUEUE_FLUSH else android.speech.tts.TextToSpeech.QUEUE_ADD
         if (mode == android.speech.tts.TextToSpeech.QUEUE_FLUSH) ttsQueue.set(0)
         ttsQueue.incrementAndGet()
+        TtsPrefs.apply(this, t, g)
         t.speak(s, mode, null, "vt" + System.nanoTime())
     }
 
@@ -320,15 +364,16 @@ class VoiceTranslateService : Service() {
 
 /** Gọi Gemini với âm thanh: nghe, nhận dạng và dịch sang tiếng Việt. Chạy trên luồng nền. */
 object VoiceAi {
+    // lời nhắc càng ngắn càng tốt: nó bị tính phí cho MỖI đoạn âm thanh gửi lên
     private const val PROMPT =
-        "You are a live subtitle translator. Listen to the audio and translate everything that is spoken into natural, concise Vietnamese. " +
-        "Output ONLY the Vietnamese translation: no quotes, no notes, no original text, no speaker labels. " +
-        "If the speech is already Vietnamese, output it as is. " +
-        "If there is no clear speech (only music, noise or silence), output nothing at all."
+        "Translate the speech to Vietnamese. Output only the translation. Vietnamese speech: output as is. No clear speech (music, noise, silence): output nothing."
+    // bản có nhận giới tính người nói: chỉ thêm vài token mỗi câu
+    private const val PROMPT_G =
+        "Translate the speech to Vietnamese. Output only G|translation, where G is M if the speaker sounds male, F if female. Vietnamese speech: keep as is. No clear speech (music, noise, silence): output nothing."
 
     fun translate(c: Context, wav: ByteArray): String {
         val parts = JSONArray()
-            .put(JSONObject().put("text", PROMPT))
+            .put(JSONObject().put("text", if (GameAssist.sp(c).getBoolean("vt_gender", true)) PROMPT_G else PROMPT))
             .put(JSONObject().put("inline_data", JSONObject()
                 .put("mime_type", "audio/wav")
                 .put("data", Base64.encodeToString(wav, Base64.NO_WRAP))))
@@ -377,10 +422,27 @@ object VoiceAi {
         }
     }
 
+    // model nào từ chối thinkingBudget thì nhớ lại, lần sau khỏi gọi hai lần
+    private val noThinkCfg = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     private fun call(reqParts: JSONArray, json: Boolean, model: String, key: String): String {
+        if (model in noThinkCfg) return callOnce(reqParts, json, model, key, false)
+        try {
+            return callOnce(reqParts, json, model, key, true)
+        } catch (e: GeminiHttpException) {
+            if (e.code != 400) throw e
+            noThinkCfg.add(model)
+            return callOnce(reqParts, json, model, key, false)
+        }
+    }
+
+    /** lean = giới hạn độ dài trả lời + tắt "suy nghĩ" (token suy nghĩ cũng bị tính phí như token trả lời). */
+    private fun callOnce(reqParts: JSONArray, json: Boolean, model: String, key: String, lean: Boolean): String {
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
         val cfg = JSONObject().put("temperature", if (json) 0.1 else 0.2)
         if (json) cfg.put("responseMimeType", "application/json")
+        cfg.put("maxOutputTokens", if (json) 4096 else 200)
+        if (lean) cfg.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("parts", reqParts)))
             .put("generationConfig", cfg)

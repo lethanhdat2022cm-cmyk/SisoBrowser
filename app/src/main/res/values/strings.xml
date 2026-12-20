@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="clicker_desc">Gửi các thao tác nhấp, vuốt, nhấn giữ theo kịch bản do bạn đặt trong Auto Click và Hỗ trợ game của Siso Browser. Khi bạn bật \"Gán phím\", dịch vụ nhận phím từ bàn phím / tay cầm / phím cứng để đổi thành thao tác chạm đã đặt; chỉ theo dõi phím và tên ứng dụng đang mở, không đọc nội dung màn hình. Cũng theo dõi phím âm lượng để mở Launcher khi bấm cùng lúc Tăng + Giảm.</string>
+    <string name="clicker_desc">Gửi các thao tác nhấp, vuốt, nhấn giữ theo kịch bản do bạn đặt trong Auto Click và Hỗ trợ game của Siso Browser. Khi bạn bật \"Gán phím\", dịch vụ nhận phím từ bàn phím / tay cầm / phím cứng để đổi thành thao tác chạm đã đặt; chỉ theo dõi phím và tên ứng dụng đang mở, không đọc nội dung màn hình (chỉ riêng khi bạn bấm Dịch giọng, dịch vụ tự bấm nút \"Bắt đầu ngay\" của hộp thoại thu âm thanh của hệ thống). Cũng theo dõi phím âm lượng để mở Launcher khi bấm cùng lúc Tăng + Giảm.</string>
     <string name="sc_newtab">Tab mới</string>
     <string name="sc_incognito">Tab ẩn danh</string>
     <string name="sc_bookmarks">Dấu trang</string>

@@ -2479,8 +2479,105 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         if (VoiceTranslateService.running) { VoiceTranslateService.stop(this); toast("Đã tắt dịch giọng"); return }
         if (android.os.Build.VERSION.SDK_INT < 29) { toast("Cần Android 10 trở lên để thu âm thanh đang phát"); return }
         if (!Coach.hasKey(this)) { toast("Chưa có khóa Gemini. Dán khóa ở Hỗ trợ game → Cài đặt → Hỗ trợ (dự đoán)"); return }
-        try { startActivity(Intent(this, VoiceTranslateActivity::class.java)) }
+        try { startActivity(Intent(this, VoiceTranslateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
         catch (e: Exception) { toast("Không mở được hộp thoại xin quyền") }
+    }
+
+    // ---- cài đặt giọng đọc bản dịch: cùng khóa lưu (tts_rate, tts_voice*, vt_gender) với bảng Hỗ trợ game
+    private var vsTts: android.speech.tts.TextToSpeech? = null
+    private var vsReady = false
+
+    private fun withVsTts(cb: (android.speech.tts.TextToSpeech) -> Unit) {
+        val t = vsTts
+        if (t != null && vsReady) { cb(t); return }
+        vsTts?.let { try { it.shutdown() } catch (e: Throwable) { } }
+        vsReady = false
+        vsTts = android.speech.tts.TextToSpeech(this) { st ->
+            val tt = vsTts
+            if (st != android.speech.tts.TextToSpeech.SUCCESS || tt == null) { toast("Máy không có bộ đọc giọng nói"); vsTts = null; return@TextToSpeech }
+            val r = tt.setLanguage(java.util.Locale("vi", "VN"))
+            if (r == android.speech.tts.TextToSpeech.LANG_MISSING_DATA || r == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) {
+                toast("Máy chưa có giọng tiếng Việt: cài ở Cài đặt → Chuyển văn bản thành giọng nói")
+                try { tt.shutdown() } catch (e: Throwable) { }
+                vsTts = null; return@TextToSpeech
+            }
+            vsReady = true
+            cb(tt)
+        }
+    }
+
+    private fun vsSample(gender: Char? = null) {
+        withVsTts { t ->
+            TtsPrefs.apply(this, t, gender)
+            t.speak("Xin chào, đây là giọng đọc bản dịch.", android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "vsSample")
+        }
+    }
+
+    private fun showVoiceSettings() {
+        val sp = GameAssist.sp(this)
+        val d = isDark()
+        val fg = if (d) 0xFFE8ECF5.toInt() else 0xFF1B2030.toInt()
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(20), dp(8), dp(20), dp(4))
+        fun render() {
+            box.removeAllViews()
+            fun btn(text: String, act: () -> Unit): TextView {
+                val b = TextView(this)
+                b.text = text; b.textSize = 14f; b.setTextColor(fg)
+                b.setPadding(dp(12), dp(10), dp(12), dp(10))
+                b.gravity = Gravity.CENTER
+                b.background = GradientDrawable().apply { setColor(if (d) 0x22FFFFFF else 0x14000000); cornerRadius = dp(12).toFloat() }
+                b.setOnClickListener { act() }
+                return b
+            }
+            fun lp() = LinearLayout.LayoutParams(0, WRAP, 1f).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
+            fun row(vararg v: View) {
+                val r = LinearLayout(this); r.orientation = LinearLayout.HORIZONTAL; r.gravity = Gravity.CENTER_VERTICAL
+                v.forEach { r.addView(it, lp()) }
+                box.addView(r)
+            }
+            val t = TextView(this)
+            t.text = "Tốc độ đọc: " + sp.getInt("tts_rate", 100) + "%"
+            t.setTextColor(fg); t.textSize = 14f
+            val rate = LinearLayout(this); rate.orientation = LinearLayout.HORIZONTAL; rate.gravity = Gravity.CENTER_VERTICAL
+            rate.addView(t, LinearLayout.LayoutParams(0, WRAP, 2f))
+            rate.addView(btn("−") { sp.edit().putInt("tts_rate", (sp.getInt("tts_rate", 100) - 10).coerceIn(50, 200)).apply(); render() }, lp())
+            rate.addView(btn("+") { sp.edit().putInt("tts_rate", (sp.getInt("tts_rate", 100) + 10).coerceIn(50, 200)).apply(); render() }, lp())
+            box.addView(rate)
+            row(
+                btn("Giọng đọc: " + TtsPrefs.voiceLabel(this)) {
+                    withVsTts { tt ->
+                        if (!TtsPrefs.cycleVoice(this, tt, 0)) toast("Máy không liệt kê giọng tiếng Việt nào để chọn")
+                        else { vsSample(); render() }
+                    }
+                },
+                btn("Nghe thử") { vsSample() }
+            )
+            if (sp.getBoolean("vt_gender", true)) {
+                row(
+                    btn("Giọng nam: " + TtsPrefs.voiceLabel(this, 1)) {
+                        withVsTts { tt ->
+                            if (!TtsPrefs.cycleVoice(this, tt, 1)) toast("Máy không liệt kê giọng tiếng Việt nào để chọn")
+                            else { vsSample('M'); render() }
+                        }
+                    },
+                    btn("Giọng nữ: " + TtsPrefs.voiceLabel(this, 2)) {
+                        withVsTts { tt ->
+                            if (!TtsPrefs.cycleVoice(this, tt, 2)) toast("Máy không liệt kê giọng tiếng Việt nào để chọn")
+                            else { vsSample('F'); render() }
+                        }
+                    }
+                )
+            }
+        }
+        render()
+        AlertDialog.Builder(this).setTitle("Giọng đọc bản dịch").setView(box)
+            .setPositiveButton("Xong", null)
+            .setOnDismissListener {
+                try { vsTts?.stop(); vsTts?.shutdown() } catch (e: Throwable) { }
+                vsTts = null; vsReady = false
+            }.show()
     }
 
     private fun showMenu(animate: Boolean = true) {
@@ -2712,23 +2809,47 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         val ads = prefs.getBoolean("adblock", true)
         val track = prefs.getBoolean("trackblock", true)
         val autoTr = prefs.getBoolean("autotr", false)
+        val vtSpeak = GameAssist.sp(this).getBoolean("vt_speak", false)
         fun bt(b: Boolean) = if (b) "Bật" else "Tắt"
         body.addView(View(this), LinearLayout.LayoutParams(MATCH, dp(8)))
         circles(body, listOf(
             MenuTile("VPN", "VPN", proxyOn, false, bt(proxyOn)) { showProxy() },
+            MenuTile("⊘", "Chặn QC", ads, true, bt(ads)) { toggle("adblock", true); cur?.web?.reload() },
             MenuTile("◈", "Tiết kiệm", saver, true, bt(saver)) {
                 val v = toggle("noimg", false)
                 tabs.forEach { it.web.settings.blockNetworkImage = v }
                 cur?.web?.reload()
             },
-            MenuTile("⊘", "Chặn QC", ads, true, bt(ads)) { toggle("adblock", true); cur?.web?.reload() },
             MenuTile("⊗", "Theo dõi", track, true, bt(track)) { toggle("trackblock", true); cur?.web?.reload() },
             MenuTile("◐", "Chế độ tối", d, false, if (d) "Tối" else "Sáng") { setNight(if (d) 1 else 2) },
             MenuTile("⇄", "Tự chuyển", autoTr, true, bt(autoTr)) {
                 val v = toggle("autotr", false)
                 toast(if (v) "Đã bật tự động chuyển trang" else "Đã tắt tự động chuyển trang")
             }
-        ), 3)
+        ), 4)
+
+        // ---- 1b) dịch giọng video: cùng các tùy chọn với Hỗ trợ game (chung một bộ cài đặt)
+        label(body, "Dịch giọng video")
+        val vtFilter = GameAssist.sp(this).getBoolean("vt_filter", true)
+        val vtGender = GameAssist.sp(this).getBoolean("vt_gender", true)
+        circles(body, listOf(
+            MenuTile("♬", "Dịch giọng", VoiceTranslateService.running, false, bt(VoiceTranslateService.running)) { toggleVoiceTr() },
+            MenuTile("♪", "Đọc dịch giọng", vtSpeak, true, bt(vtSpeak)) {
+                val sp = GameAssist.sp(this)
+                val v = !sp.getBoolean("vt_speak", false)
+                sp.edit().putBoolean("vt_speak", v).apply()
+                toast(if (v) "Sẽ đọc to bản dịch (nên đeo tai nghe)" else "Đã tắt đọc to")
+            },
+            MenuTile("♫", "Lọc nhạc/ồn", vtFilter, true, bt(vtFilter)) {
+                val sp = GameAssist.sp(this)
+                sp.edit().putBoolean("vt_filter", !sp.getBoolean("vt_filter", true)).apply()
+            },
+            MenuTile("⚥", "Nam/nữ", vtGender, true, bt(vtGender)) {
+                val sp = GameAssist.sp(this)
+                sp.edit().putBoolean("vt_gender", !sp.getBoolean("vt_gender", true)).apply()
+            }
+        ), 4)
+        listRow(body, "♪", "Giọng đọc và tốc độ", "Tốc độ, giọng chung, giọng nam / nữ, nghe thử") { showVoiceSettings() }
 
         // ---- 2) lối tắt rộng 2 cột
         body.addView(View(this), LinearLayout.LayoutParams(MATCH, dp(8)))
@@ -2771,14 +2892,6 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("◎", "Ống kính AI", false) { openLens() },
             MenuTile("≡", "Tóm tắt", false) { askAi("Tóm tắt trang này thành các ý chính ngắn gọn.") },
             MenuTile("文", "Dịch trang", false) { translatePage() },
-            MenuTile("♬", "Dịch giọng", VoiceTranslateService.running) { toggleVoiceTr() },
-            MenuTile("♪", "Đọc bản dịch", GameAssist.sp(this).getBoolean("vt_speak", false), true,
-                if (GameAssist.sp(this).getBoolean("vt_speak", false)) "Bật" else "Tắt") {
-                val sp = GameAssist.sp(this)
-                val v = !sp.getBoolean("vt_speak", false)
-                sp.edit().putBoolean("vt_speak", v).apply()
-                toast(if (v) "Sẽ đọc to bản dịch (nên đeo tai nghe)" else "Đã tắt đọc to")
-            },
             MenuTile("Aa", "Tìm chữ", false) { findInPage() }
         ), 4)
 

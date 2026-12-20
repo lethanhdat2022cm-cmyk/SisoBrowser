@@ -18,6 +18,9 @@ class VoiceTranslateActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        // Màn hình này chỉ để xin quyền: không hiệu ứng chuyển cảnh, và (nhờ taskAffinity riêng trong manifest) không kéo
+        // cửa sổ Siso Browser lên trước khi bấm từ menu Hỗ trợ game, nên game vẫn ở nguyên phía sau.
+        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
         if (VoiceTranslateService.running) { VoiceTranslateService.stop(this); finish(); return }
         if (!android.provider.Settings.canDrawOverlays(this)) {
             // phụ đề là lớp nổi trên app khác nên cần quyền "Hiển thị trên ứng dụng khác"
@@ -48,6 +51,8 @@ class VoiceTranslateActivity : Activity() {
     private fun ask() {
         try {
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            // đã bật Siso Auto Click (Trợ năng) thì tự bấm "Bắt đầu ngay"; chưa bật thì vẫn hiện hộp thoại như cũ
+            ClickerService.inst?.armConsent()
             @Suppress("DEPRECATION")
             startActivityForResult(mpm.createScreenCaptureIntent(), reqCap)
         } catch (e: Throwable) {

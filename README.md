@@ -8,6 +8,12 @@ tiết kiệm dữ liệu, chọn công cụ tìm kiếm, đặt làm trình duy
 Mới thêm: chế độ đọc, đọc to trang (TTS), lưu trang thành PDF, mở lại tab vừa đóng,
 giữ màn hình sáng, chế độ game (toàn màn hình + khóa xoay), ẩn banner cookie, đếm số quảng cáo/theo dõi đã chặn.
 
+## v1.17.47 — Dịch giọng: không cần bấm xác nhận thêm; menu web và game giống nhau
+- Khi đã bật dịch vụ Trợ năng **Siso Auto Click**, bấm **Dịch giọng** (menu ⋮ hoặc Hỗ trợ game) sẽ tự bấm "Bắt đầu ngay" ở hộp thoại thu màn hình/âm thanh của Android. Chỉ tự bấm trong 10 giây sau khi bạn bấm Dịch giọng và chỉ với hộp thoại của hệ thống; chưa bật dịch vụ thì vẫn hiện hộp thoại như cũ.
+- Menu ⋮ có mục **Dịch giọng video** với đủ tùy chọn như Hỗ trợ game: Dịch giọng, Đọc dịch giọng, Lọc nhạc/ồn, Nam/nữ, và "Giọng đọc và tốc độ" (tốc độ, giọng chung, giọng nam / nữ, nghe thử). Hai nơi dùng chung một bộ cài đặt, đổi ở đâu cũng có hiệu lực ở đó. Tên nút đã thống nhất: "Dịch giọng", "Đọc dịch giọng" (đọc bản dịch giọng nói) và "Đọc dịch chữ" (đọc bản dịch chữ game).
+- Bấm Dịch giọng từ menu Hỗ trợ game không còn bị chuyển sang cửa sổ Siso Browser: màn hình xin quyền chạy ở tác vụ riêng, trong suốt, nên game vẫn ở nguyên phía sau.
+- Cần **tắt rồi bật lại** dịch vụ Siso Auto Click trong Cài đặt → Trợ năng một lần sau khi cài bản này (dịch vụ thêm quyền đọc cửa sổ để thấy nút).
+
 ## Build
 - **GitHub Actions**: đẩy repo lên GitHub, vào tab Actions → "Build APK" → tải `SisoBrowser.apk` ở mục Artifacts.
   Đẩy thêm tag `v1.3.0` (hoặc tạo release) thì APK được đính kèm vào mục Releases.

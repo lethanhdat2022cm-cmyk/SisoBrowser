@@ -1007,6 +1007,9 @@ class GameService : Service() {
             tile("文", "Dịch chữ game", trLayer != null) { translateScreen() },
             tile("⏳\uFE0E", timerLabel(), timerEnd > System.currentTimeMillis()) { cycleTimer() }
         ))
+        box.addView(row(
+            tile("🔊", "Đọc dịch chữ", p.getBoolean("tr_speak", true)) { flip("tr_speak", true) }
+        ))
 
         // độ sáng
         if (GameAssist.canWriteSettings(this)) {
@@ -1211,9 +1214,118 @@ class GameService : Service() {
         })
     }
 
+    private var trSpeakBtn: TextView? = null
+    private var trTts: android.speech.tts.TextToSpeech? = null
+    private var trTtsReady = false
+    @Volatile private var trSpeaking = false
+    private var trHide: Runnable? = null
+
     private fun removeTr() {
+        trHide?.let { h.removeCallbacks(it) }; trHide = null
+        stopTrSpeech()
         trLayer?.let { removeView(it) }; trLayer = null
         trClose?.let { removeView(it) }; trClose = null
+        trSpeakBtn?.let { removeView(it) }; trSpeakBtn = null
+    }
+
+    private fun stopTrSpeech() {
+        trSpeaking = false
+        try { trTts?.stop() } catch (e: Throwable) { }
+        trSpeakBtn?.text = "🔊"
+    }
+
+    private val trTtsCbs = ArrayList<(android.speech.tts.TextToSpeech) -> Unit>()
+
+    /** Chạy cb khi bộ đọc đã sẵn sàng (khởi tạo một lần, nhiều yêu cầu đến sớm thì xếp hàng). Phát kiểu "trợ năng": hoà cùng tiếng game, không giành quyền âm thanh. */
+    private fun withTrTts(cb: (android.speech.tts.TextToSpeech) -> Unit) {
+        val t = trTts
+        if (t != null && trTtsReady) { cb(t); return }
+        trTtsCbs.add(cb)
+        if (t != null) return   // đang khởi tạo
+        trTts = android.speech.tts.TextToSpeech(this) { st ->
+            val tt = trTts
+            fun fail(msg: String) {
+                toast(msg); trTtsCbs.clear()
+                try { tt?.shutdown() } catch (e: Throwable) { }
+                trTts = null; trTtsReady = false
+            }
+            if (st != android.speech.tts.TextToSpeech.SUCCESS || tt == null) { fail("Máy không có bộ đọc giọng nói"); return@TextToSpeech }
+            val r = tt.setLanguage(java.util.Locale("vi", "VN"))
+            if (r == android.speech.tts.TextToSpeech.LANG_MISSING_DATA || r == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) {
+                fail("Máy chưa có giọng tiếng Việt: cài ở Cài đặt → Chuyển văn bản thành giọng nói"); return@TextToSpeech
+            }
+            trTtsReady = true
+            try {
+                tt.setAudioAttributes(android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            } catch (e: Throwable) { }
+            tt.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(id: String?) { }
+                override fun onDone(id: String?) { if (id == "trLast") h.post { onTrSpeechEnd() } }
+                @Deprecated("API cũ, vẫn phải khai báo")
+                override fun onError(id: String?) { if (id == "trLast") h.post { onTrSpeechEnd() } }
+            })
+            h.post { val cbs = ArrayList(trTtsCbs); trTtsCbs.clear(); cbs.forEach { it(tt) } }
+        }
+    }
+
+    /** Đọc to bản dịch (theo thứ tự trên xuống dưới) bằng giọng tiếng Việt của máy. */
+    private fun speakTr(texts: List<String>) {
+        if (texts.isEmpty()) return
+        withTrTts { speakTrNow(texts) }
+    }
+
+    /** Nghe thử giọng + tốc độ đang chọn (gender = 'M' / 'F' để nghe giọng nam / nữ). */
+    private fun speakSample(gender: Char? = null) {
+        withTrTts { t ->
+            TtsPrefs.apply(this, t, gender)
+            t.speak("Xin chào, đây là giọng đọc bản dịch.", android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "trSample")
+        }
+    }
+
+    // slot 0 = giọng chung, 1 = giọng nam, 2 = giọng nữ
+    private fun voiceKeys(slot: Int) = TtsPrefs.voiceKeys(slot)
+
+    private fun voiceLabel(slot: Int = 0): String {
+        return TtsPrefs.voiceLabel(this, slot)
+    }
+
+    /** Bấm lần lượt: Mặc định → Giọng 1 → Giọng 2 … → Mặc định; mỗi lần đổi đều đọc thử. */
+    private fun cycleTtsVoice(slot: Int = 0) {
+        val (vk, ik) = voiceKeys(slot)
+        withTrTts { t ->
+            val list = TtsPrefs.viVoices(t)
+            if (list.isEmpty()) { toast("Máy không liệt kê giọng tiếng Việt nào để chọn"); return@withTrTts }
+            if (list.size < 2) toast("Máy chỉ có một giọng tiếng Việt")
+            val next = p.getInt(ik, -1) + 1
+            if (next >= list.size) p.edit().putString(vk, "").putInt(ik, -1).apply()
+            else p.edit().putString(vk, list[next].name).putInt(ik, next).apply()
+            speakSample(when (slot) { 1 -> 'M'; 2 -> 'F'; else -> null })
+            if (panel != null) openPanel()
+        }
+    }
+
+    private fun speakTrNow(texts: List<String>) {
+        val t = trTts ?: return
+        if (trLayer == null) return
+        try { t.stop() } catch (e: Throwable) { }
+        TtsPrefs.apply(this, t)
+        trSpeaking = true
+        trSpeakBtn?.text = "⏹"
+        for ((i, s) in texts.withIndex()) {
+            t.speak(s, if (i == 0) android.speech.tts.TextToSpeech.QUEUE_FLUSH else android.speech.tts.TextToSpeech.QUEUE_ADD, null,
+                if (i == texts.lastIndex) "trLast" else "tr$i")
+        }
+    }
+
+    /** Đọc xong: để bản dịch thêm vài giây rồi tự ẩn. */
+    private fun onTrSpeechEnd() {
+        if (!trSpeaking) return   // do người dùng tự bấm dừng: giữ nguyên bản dịch
+        trSpeaking = false
+        trSpeakBtn?.text = "🔊"
+        val hide = trHide ?: return
+        h.removeCallbacks(hide); h.postDelayed(hide, 3000L)
     }
 
     /** Chụp màn hình bằng Trợ năng (không hộp thoại), nhờ Gemini dịch chữ nước ngoài, vẽ bản dịch đè lên chỗ chữ gốc. */
@@ -1277,7 +1389,24 @@ class GameService : Service() {
         val cl = lp(dp(34), dp(34), true)
         cl.x = resources.displayMetrics.widthPixels - dp(34) - dp(6); cl.y = dp(6)
         try { wm.addView(x, cl); trClose = x } catch (e: Exception) { }
-        h.postDelayed({ if (trLayer === v) removeTr() }, 12000L)   // tự ẩn sau 12 giây
+        // nút 🔊 / ⏹ cạnh nút ✕: đọc lại hoặc dừng đọc
+        val sp = TextView(this)
+        sp.text = "🔊"; sp.textSize = 14f; sp.setTextColor(Color.WHITE); sp.gravity = Gravity.CENTER
+        sp.background = ChamferDrawable(0xCC000000.toInt(), 0, 0f, dp(8).toFloat())
+        sp.setOnClickListener {
+            if (trSpeaking) { stopTrSpeech() } else {
+                trHide?.let { hd -> h.removeCallbacks(hd); h.postDelayed(hd, 60000L) }   // đang nghe thì đừng tự ẩn giữa chừng
+                speakTr(prep.texts)
+            }
+        }
+        val sl = lp(dp(34), dp(34), true)
+        sl.x = cl.x - dp(34) - dp(6); sl.y = dp(6)
+        try { wm.addView(sp, sl); trSpeakBtn = sp } catch (e: Exception) { }
+        val auto = p.getBoolean("tr_speak", true)
+        val hide = Runnable { if (trLayer === v) removeTr() }
+        trHide = hide
+        h.postDelayed(hide, if (auto) 60000L else 12000L)   // tự ẩn sau 12 giây; đang đọc thì đợi đọc xong (tối đa 60 giây)
+        if (auto) speakTr(prep.texts)
     }
 
     private fun toggleVoiceTr() {
@@ -1288,7 +1417,7 @@ class GameService : Service() {
         } else if (!Coach.hasKey(this)) {
             toast("Chưa có khóa Gemini. Dán khóa ở Cài đặt game → Hỗ trợ (dự đoán)")
         } else {
-            try { startActivity(Intent(this, VoiceTranslateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            try { startActivity(Intent(this, VoiceTranslateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
             catch (e: Exception) { toast("Không mở được hộp thoại xin quyền") }
         }
         for (d in longArrayOf(800L, 3000L)) h.postDelayed({ if (panel != null && page == 4) openPanel() }, d)
@@ -1358,11 +1487,28 @@ class GameService : Service() {
             chip(if (CoachService.running) "Hỗ trợ dự đoán: Bật" else "Hỗ trợ dự đoán: Tắt", CoachService.running) { toggleCoach() }
         ))
         box.addView(row(
-            chip(if (VoiceTranslateService.running) "Dịch giọng video: Bật" else "Dịch giọng video: Tắt", VoiceTranslateService.running) { toggleVoiceTr() }
+            chip(if (VoiceTranslateService.running) "Dịch giọng: Bật" else "Dịch giọng: Tắt", VoiceTranslateService.running) { toggleVoiceTr() }
         ))
         box.addView(row(
-            chip(if (p.getBoolean("vt_speak", false)) "Đọc to bản dịch: Bật" else "Đọc to bản dịch: Tắt", p.getBoolean("vt_speak", false)) { flip("vt_speak", false) }
+            chip(if (p.getBoolean("vt_speak", false)) "Đọc dịch giọng: Bật" else "Đọc dịch giọng: Tắt", p.getBoolean("vt_speak", false)) { flip("vt_speak", false) }
         ))
+        box.addView(row(
+            chip(if (p.getBoolean("vt_filter", true)) "Lọc nhạc/tiếng ồn: Bật" else "Lọc nhạc/tiếng ồn: Tắt", p.getBoolean("vt_filter", true)) { flip("vt_filter", true) }
+        ))
+        stepper(box, "Tốc độ đọc", "tts_rate", 50, 200, 100, 10, "%")
+        box.addView(row(
+            chip("Giọng đọc: " + voiceLabel(), false) { cycleTtsVoice() },
+            chip("Nghe thử", false) { speakSample() }
+        ))
+        box.addView(row(
+            chip(if (p.getBoolean("vt_gender", true)) "Nhận giọng nam/nữ: Bật" else "Nhận giọng nam/nữ: Tắt", p.getBoolean("vt_gender", true)) { flip("vt_gender", true) }
+        ))
+        if (p.getBoolean("vt_gender", true)) {
+            box.addView(row(
+                chip("Giọng nam: " + voiceLabel(1), false) { cycleTtsVoice(1) },
+                chip("Giọng nữ: " + voiceLabel(2), false) { cycleTtsVoice(2) }
+            ))
+        }
         box.addView(row(
             chip(if (p.getBoolean("diag_on", false)) "Chẩn đoán nút ảo: Bật" else "Chẩn đoán nút ảo: Tắt", p.getBoolean("diag_on", false)) {
                 if (!p.getBoolean("diag_on", false)) ClickerService.inst?.game?.diagReset()
@@ -1688,6 +1834,7 @@ class GameService : Service() {
         try { bgExec.shutdown() } catch (e: Throwable) { }
         try { trExec.shutdownNow() } catch (e: Throwable) { }
         removeTr()
+        try { trTts?.shutdown() } catch (e: Throwable) { }; trTts = null; trTtsReady = false; trTtsCbs.clear()
         closePanel(); removeHud(); removeCross(); removeBubble(); removeEdge(); removeTopBar(); removeDock(); removeDiag(); removeHeat(); removeView(sweepV); sweepV = null
         p.edit().putLong("play_start", 0L).apply()
         super.onDestroy()
