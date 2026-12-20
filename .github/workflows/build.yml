@@ -47,23 +47,3 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           files: SisoBrowser.apk
-python3 - <<'PY'
-import glob, re
-for p in glob.glob('.github/workflows/*.y*ml'):
-    s = open(p, encoding='utf-8').read()
-        if 'GEMINI_API_KEY_MOVE' in s:
-                print('đã có:', p); continue
-                    add = ("  GEMINI_API_KEY_MOVE: ${{ secrets.GEMINI_API_KEY_MOVE }}\n"
-                               "  GEMINI_API_KEY_SKILL: ${{ secrets.GEMINI_API_KEY_SKILL }}\n")
-                                   m = re.search(r'^env:[ \t]*\n', s, re.M)
-                                       if m:
-                                               s = s[:m.end()] + add + s[m.end():]
-                                                   else:
-                                                           m = re.search(r'^jobs:', s, re.M)
-                                                                   if not m:
-                                                                               print('không thấy jobs:', p); continue
-                                                                                       s = s[:m.start()] + "env:\n" + add + "\n" + s[m.start():]
-                                                                                           open(p, 'w', encoding='utf-8').write(s)
-                                                                                               print('đã sửa:', p)
-                                                                                               PY
-                                                                                               grep -n -B1 -A3 "GEMINI" .github/workflows/*.y*ml
