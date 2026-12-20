@@ -2474,6 +2474,15 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         }
     }
 
+    /** Dịch giọng nói trong video sang tiếng Việt (phụ đề nổi). Dùng chung dịch vụ với menu Hỗ trợ game. */
+    private fun toggleVoiceTr() {
+        if (VoiceTranslateService.running) { VoiceTranslateService.stop(this); toast("Đã tắt dịch giọng"); return }
+        if (android.os.Build.VERSION.SDK_INT < 29) { toast("Cần Android 10 trở lên để thu âm thanh đang phát"); return }
+        if (!Coach.hasKey(this)) { toast("Chưa có khóa Gemini. Dán khóa ở Hỗ trợ game → Cài đặt → Hỗ trợ (dự đoán)"); return }
+        try { startActivity(Intent(this, VoiceTranslateActivity::class.java)) }
+        catch (e: Exception) { toast("Không mở được hộp thoại xin quyền") }
+    }
+
     private fun showMenu(animate: Boolean = true) {
         val t = cur ?: return
         val d = isDark()
@@ -2762,6 +2771,14 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("◎", "Ống kính AI", false) { openLens() },
             MenuTile("≡", "Tóm tắt", false) { askAi("Tóm tắt trang này thành các ý chính ngắn gọn.") },
             MenuTile("文", "Dịch trang", false) { translatePage() },
+            MenuTile("♬", "Dịch giọng", VoiceTranslateService.running) { toggleVoiceTr() },
+            MenuTile("♪", "Đọc bản dịch", GameAssist.sp(this).getBoolean("vt_speak", false), true,
+                if (GameAssist.sp(this).getBoolean("vt_speak", false)) "Bật" else "Tắt") {
+                val sp = GameAssist.sp(this)
+                val v = !sp.getBoolean("vt_speak", false)
+                sp.edit().putBoolean("vt_speak", v).apply()
+                toast(if (v) "Sẽ đọc to bản dịch (nên đeo tai nghe)" else "Đã tắt đọc to")
+            },
             MenuTile("Aa", "Tìm chữ", false) { findInPage() }
         ), 4)
 

@@ -221,6 +221,16 @@
                 android:value="Siso Browser dạng cửa sổ nổi (popup) hiện trên launcher và app khác" />
         </service>
         <service
+            android:name=".VoiceTranslateService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+        <activity
+            android:name=".VoiceTranslateActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
             android:name=".RecordService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />

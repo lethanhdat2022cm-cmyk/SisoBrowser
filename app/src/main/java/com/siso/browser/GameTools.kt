@@ -25,6 +25,20 @@ object GameTools {
 
     private fun am(c: Context) = c.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
 
+    // registerReceiver(null, ...) là một lệnh binder; HUD, thanh trên và bảng gọi nó nhiều lần mỗi giây, nên giữ kết quả ~900ms
+    private var batIntent: Intent? = null
+    private var batIntentAt = 0L
+
+    /** Intent pin (sticky) dùng chung, làm mới tối đa mỗi ~900ms. */
+    fun batSticky(c: Context): Intent? {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - batIntentAt > 900L || batIntent == null) {
+            batIntent = c.applicationContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            batIntentAt = now
+        }
+        return batIntent
+    }
+
     private fun mem(c: Context): ActivityManager.MemoryInfo {
         val mi = ActivityManager.MemoryInfo()
         am(c).getMemoryInfo(mi)
@@ -49,7 +63,7 @@ object GameTools {
 
     /** Pin còn bao nhiêu phần trăm, -1 nếu không đọc được. */
     fun batPct(c: Context): Int {
-        val b = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return -1
+        val b = batSticky(c) ?: return -1
         val lv = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val sc = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
         return if (lv < 0 || sc <= 0) -1 else lv * 100 / sc
@@ -62,7 +76,7 @@ object GameTools {
     class BatInfo(val pct: Int, val charging: Boolean, val full: Boolean, val plug: String, val ma: Double, val nowMah: Double, val fullMah: Double)
 
     fun batInfo(c: Context): BatInfo {
-        val b = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val b = batSticky(c)
         val pct = batPct(c)
         val status = b?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val plugged = b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
@@ -123,7 +137,7 @@ object GameTools {
 
     /** Nhiệt độ pin (°C), null nếu không đọc được. */
     fun batTemp(c: Context): Double? {
-        val b = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
+        val b = batSticky(c) ?: return null
         val t = b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
         return if (t == Int.MIN_VALUE) null else t / 10.0
     }

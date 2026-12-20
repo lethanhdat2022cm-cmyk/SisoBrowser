@@ -44,6 +44,8 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.hypot
 
+private val CPU_DIR_RE = Regex("cpu\\d+")
+
 /**
  * Overlay hỗ trợ chơi game, nổi trên mọi app: thông số (pin, nhiệt, RAM, xung, mạng, ping, FPS, giờ chơi),
  * tâm ảo (không chặn cảm ứng) và bong bóng mở bảng điều khiển nhanh (độ sáng, không làm phiền, macro...).
@@ -170,12 +172,54 @@ class GameService : Service() {
     private var restDone = 0L
     private var cpuT: Double? = null
 
-    private val tick = object : Runnable {
-        override fun run() {
-            try { update() } catch (e: Throwable) { }
-            h.postDelayed(this, 1000)
+    // dịch vụ hệ thống lấy một lần, không gọi getSystemService mỗi giây
+    private val actMgr by lazy { getSystemService(ACTIVITY_SERVICE) as ActivityManager }
+    private val dispMgr by lazy { getSystemService(DISPLAY_SERVICE) as DisplayManager }
+    private val clockFmt by lazy { java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+    private val bgExec by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
+    private var cpuTAt = 0L
+    private var screenOn = true
+
+    // đường dẫn sysfs chỉ dò một lần (trước đây mỗi giây liệt kê thư mục + biên dịch Regex + đọc từng zone trên luồng chính)
+    private val cpuFreqFiles: List<File> by lazy {
+        try {
+            File("/sys/devices/system/cpu").listFiles { f -> CPU_DIR_RE.matches(f.name) }
+                ?.map { File(it, "cpufreq/scaling_cur_freq") } ?: emptyList()
+        } catch (e: Throwable) { emptyList() }
+    }
+    private val cpuTempFiles: List<File> by lazy {
+        try {
+            File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") }?.mapNotNull { z ->
+                val type = File(z, "type").takeIf { it.canRead() }?.readText()?.trim()?.lowercase() ?: return@mapNotNull null
+                val ok = type.contains("cpu") || type.contains("soc") || type.contains("tsens") || type.contains("big") || type.contains("little")
+                if (ok) File(z, "temp") else null
+            } ?: emptyList()
+        } catch (e: Throwable) { emptyList() }
+    }
+
+    private val screenRx = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            if (i?.action == Intent.ACTION_SCREEN_OFF) {
+                screenOn = false; h.removeCallbacks(tick)   // tắt màn hình: không cần đọc số liệu nữa
+            } else if (i?.action == Intent.ACTION_SCREEN_ON) {
+                screenOn = true; h.removeCallbacks(tick); h.post(tick)
+            }
         }
     }
+    private var screenRxOn = false
+
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!screenOn) return
+            try { update() } catch (e: Throwable) { }
+            // có gì đang hiện thì 1 giây/lần; không thì chỉ cần kiểm tra hẹn giờ / nhắc nghỉ / viền nhiệt thưa hơn
+            val busy = hud != null || tbar != null || diagTv != null || panel != null
+            h.postDelayed(this, if (busy) (if (lite()) 2000L else 1000L) else 3000L)
+        }
+    }
+
+    /** Chế độ nhẹ: tắt hiệu ứng động / bóng sáng / đổ màu của overlay để đỡ tốn GPU + pin khi đang chơi. */
+    private fun lite() = p.getBoolean("lite_fx", false)
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun accent() = SisoTheme.accent(this)
@@ -195,6 +239,11 @@ class GameService : Service() {
         super.onCreate()
         inst = this
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        try {
+            val f = IntentFilter(Intent.ACTION_SCREEN_OFF); f.addAction(Intent.ACTION_SCREEN_ON)
+            registerReceiver(screenRx, f); screenRxOn = true
+            screenOn = (getSystemService(POWER_SERVICE) as android.os.PowerManager).isInteractive
+        } catch (e: Throwable) { }
         if (p.getLong("play_start", 0L) == 0L) p.edit().putLong("play_start", System.currentTimeMillis()).apply()
     }
 
@@ -207,6 +256,7 @@ class GameService : Service() {
             ClickerService.inst?.game?.releaseAll()
             PredictService.stop(this)
             CoachService.stop(this)
+            VoiceTranslateService.stop(this)
             stopSelf(); return START_NOT_STICKY
         }
         if (!Settings.canDrawOverlays(this) || !need(this)) { stopSelf(); return START_NOT_STICKY }
@@ -277,14 +327,19 @@ class GameService : Service() {
     /** Viền mảnh quanh màn hình đổi màu theo nhiệt độ máy. Không nhận cảm ứng. */
     private fun addHeat() {
         val v = HeatFrame(this)
+        v.lite = lite()
         val l = lp(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, false)
         l.x = 0; l.y = 0
         try { wm.addView(v, l); heat = v } catch (e: Exception) { }
     }
 
     /** 0 = mát, 1 = rất nóng: lấy mức cao hơn giữa nhiệt pin (33–44°C) và nhiệt CPU (45–70°C). */
+    private fun sampleCpuTemp(now: Long) {
+        if (now - cpuTAt >= 3000L) { cpuTAt = now; cpuT = readCpuTemp() }
+    }
+
     private fun heatLevel(): Float {
-        if (tickN % 3 == 1) cpuT = readCpuTemp()
+        sampleCpuTemp(System.currentTimeMillis())
         val b = GameTools.batTemp(this)?.let { ((it - 33.0) / 11.0).toFloat() } ?: 0f
         val c = cpuT?.let { ((it - 45.0) / 25.0).toFloat() } ?: 0f
         return maxOf(b, c).coerceIn(0f, 1f)
@@ -293,6 +348,7 @@ class GameService : Service() {
     /** Vệt sáng quét ngang màn hình khi dọn xong. */
     private fun showSweep() {
         removeView(sweepV); sweepV = null
+        if (lite()) return
         val v = SweepView(this, accent())
         val l = lp(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, false)
         l.x = 0; l.y = 0
@@ -306,7 +362,7 @@ class GameService : Service() {
         if (pinging || now - lastPingAt < 2000L) return
         pinging = true; lastPingAt = now
         val host = p.getString("ping_host", "8.8.8.8:53") ?: "8.8.8.8:53"
-        Thread { lastPing = GameAssist.pingMs(host); pinging = false }.start()
+        try { bgExec.execute { lastPing = GameAssist.pingMs(host); pinging = false } } catch (e: Throwable) { pinging = false }
     }
 
     /**
@@ -391,9 +447,8 @@ class GameService : Service() {
     private fun cpuGhz(): String? {
         var mx = 0L
         try {
-            val dirs = File("/sys/devices/system/cpu").listFiles { f -> f.name.matches(Regex("cpu\\d+")) } ?: return null
-            for (d in dirs) {
-                val v = File(d, "cpufreq/scaling_cur_freq").takeIf { it.canRead() }?.readText()?.trim()?.toLongOrNull() ?: continue
+            for (f in cpuFreqFiles) {
+                val v = f.takeIf { it.canRead() }?.readText()?.trim()?.toLongOrNull() ?: continue
                 if (v > mx) mx = v
             }
         } catch (e: Exception) { return null }
@@ -403,12 +458,10 @@ class GameService : Service() {
     /** Nhiệt độ CPU nếu máy cho đọc (nhiều máy chặn, khi đó chỉ hiện nhiệt độ pin). */
     private fun readCpuTemp(): Double? {
         try {
-            val zones = File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") } ?: return null
+            if (cpuTempFiles.isEmpty()) return null
             var best: Double? = null
-            for (z in zones) {
-                val type = File(z, "type").takeIf { it.canRead() }?.readText()?.trim()?.lowercase() ?: continue
-                if (!(type.contains("cpu") || type.contains("soc") || type.contains("tsens") || type.contains("big") || type.contains("little"))) continue
-                val raw = File(z, "temp").takeIf { it.canRead() }?.readText()?.trim()?.toDoubleOrNull() ?: continue
+            for (tf in cpuTempFiles) {
+                val raw = tf.takeIf { it.canRead() }?.readText()?.trim()?.toDoubleOrNull() ?: continue
                 val v = if (raw > 1000) raw / 1000.0 else raw
                 if (v in 10.0..120.0 && (best == null || v > best)) best = v
             }
@@ -450,7 +503,7 @@ class GameService : Service() {
         val gb = 1024.0 * 1024 * 1024
         val L = ArrayList<String>()
         if (on("hud_bat") || on("hud_temp")) {
-            val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val b = GameTools.batSticky(this)
             if (b != null) {
                 val lv = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                 val sc = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
@@ -461,14 +514,14 @@ class GameService : Service() {
                 }
                 if (on("hud_temp")) {
                     L.add("Nhiệt pin " + String.format(Locale.US, "%.1f", b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0) + "°C")
-                    if (tickN % 3 == 1) cpuT = readCpuTemp()
+                    sampleCpuTemp(now)
                     cpuT?.let { L.add("Nhiệt CPU " + String.format(Locale.US, "%.0f", it) + "°C") }
                 }
             }
         }
         if (on("hud_ram")) {
             val mi = ActivityManager.MemoryInfo()
-            (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
+            actMgr.getMemoryInfo(mi)
             L.add(String.format(Locale.US, "RAM %.1f/%.1f GB", (mi.totalMem - mi.availMem) / gb, mi.totalMem / gb))
         }
         if (on("hud_cpu")) cpuGhz()?.let { L.add("Xung $it") }
@@ -485,11 +538,11 @@ class GameService : Service() {
             L.add("Ping " + (lastPing?.let { "$it ms" } ?: "--"))
         }
         if (on("hud_fps")) {
-            val d = (getSystemService(DISPLAY_SERVICE) as DisplayManager).getDisplay(0)
+            val d = dispMgr.getDisplay(0)
             if (d != null) L.add("Màn hình " + Math.round(d.refreshRate) + " Hz")
             if (now - GameAssist.webFpsAt < 3000L) L.add("FPS trang web " + GameAssist.webFps)
         }
-        if (on("hud_clock", false)) L.add(java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(java.util.Date(now)))
+        if (on("hud_clock", false)) L.add(clockFmt.format(java.util.Date(now)))
         if (on("hud_play")) L.add("Chơi " + fmtDur(elapsed))
         if (L.isEmpty()) L.add("SISO")
         t.text = L.joinToString("\n")
@@ -708,6 +761,7 @@ class GameService : Service() {
     private fun closePanelAnimated() {
         val v = panel ?: return
         panel = null; panelTitle = null
+        if (lite()) { removeView(v); return }   // chế độ nhẹ: đóng ngay, không hiệu ứng thu nhỏ
         v.pivotX = panelPx; v.pivotY = panelPy
         v.animate().scaleX(0.3f).scaleY(0.3f).alpha(0f).setDuration(150L)
             .withEndAction { removeView(v) }.start()
@@ -798,6 +852,7 @@ class GameService : Service() {
         ClickerService.inst?.game?.releaseAll()
         PredictService.stop(this)
         CoachService.stop(this)
+        VoiceTranslateService.stop(this)
         page = 0
         closePanel()
         applyConfig()
@@ -949,6 +1004,7 @@ class GameService : Service() {
                 if (s == null) toast("Cần bật dịch vụ Siso Auto Click trong Trợ năng")
                 else { closePanel(); s.game.editLayout() }
             },
+            tile("文", "Dịch chữ game", trLayer != null) { translateScreen() },
             tile("⏳\uFE0E", timerLabel(), timerEnd > System.currentTimeMillis()) { cycleTimer() }
         ))
 
@@ -1003,10 +1059,21 @@ class GameService : Service() {
         showPanel(box, bx, by)
     }
 
+    private var qaCache: List<GameTools.QuickApp>? = null
+    private var qaAt = 0L
+
+    /** Mỗi lần bấm một công tắc là bảng dựng lại; danh sách app gần đây (UsageStats + icon) giữ 20 giây thay vì truy vấn lại. */
+    private fun cachedQuickApps(): List<GameTools.QuickApp> {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val c = qaCache
+        if (c != null && now - qaAt < 20000L) return c
+        return GameTools.quickApps(this).also { qaCache = it; qaAt = now }
+    }
+
     /** Đặt bảng lên màn hình: thanh app bên cạnh + nội dung cuộn được. */
     private fun showPanel(box: LinearLayout, bx: Int, by: Int) {
         val dm = resources.displayMetrics
-        val apps = GameTools.quickApps(this)
+        val apps = cachedQuickApps()
         val sideW = if (apps.isEmpty()) 0 else dp(48)
         val w = minOf(dm.widthPixels - dp(16), dp(300) + sideW)
         val outer = LinearLayout(this)
@@ -1034,6 +1101,7 @@ class GameService : Service() {
         // mở bảng: phóng to từ vị trí bong bóng ra (chỉ khi mở mới, không phải dựng lại bảng đang mở)
         panelPx = (bx + dp(23) - l.x).toFloat().coerceIn(0f, w.toFloat())
         panelPy = (by + dp(23) - l.y).toFloat().coerceIn(0f, dp(300).toFloat())
+        if (animNext && lite()) animNext = false
         if (animNext) {
             animNext = false
             outer.pivotX = panelPx; outer.pivotY = panelPy
@@ -1130,6 +1198,102 @@ class GameService : Service() {
         for (d in longArrayOf(800L, 3000L, 7000L)) h.postDelayed({ if (panel != null && page == 4) openPanel() }, d)
     }
 
+    // ---------------------------------------------------------------- dịch chữ trong game (game chỉ hiện chữ, không có giọng)
+
+    private var trLayer: TransLayer? = null
+    @Volatile private var translating = false
+
+    private var trClose: TextView? = null
+    // luồng riêng, ưu tiên thấp: chụp + nén ảnh + chờ Gemini không giành CPU của game và không làm chậm đo ping
+    private val trExec by lazy {
+        java.util.concurrent.Executors.newSingleThreadExecutor(java.util.concurrent.ThreadFactory { r ->
+            Thread { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); r.run() }
+        })
+    }
+
+    private fun removeTr() {
+        trLayer?.let { removeView(it) }; trLayer = null
+        trClose?.let { removeView(it) }; trClose = null
+    }
+
+    /** Chụp màn hình bằng Trợ năng (không hộp thoại), nhờ Gemini dịch chữ nước ngoài, vẽ bản dịch đè lên chỗ chữ gốc. */
+    private fun translateScreen() {
+        if (trLayer != null) { removeTr(); return }
+        if (translating) { toast("Đang dịch, đợi một chút"); return }
+        val s = ClickerService.inst
+        if (Build.VERSION.SDK_INT < 30) { toast("Cần Android 11 trở lên để chụp màn hình bằng Trợ năng"); return }
+        if (s == null) { toast("Cần bật dịch vụ Siso Auto Click trong Trợ năng"); return }
+        if (!Coach.hasKey(this)) { toast("Chưa có khóa Gemini. Dán khóa ở Cài đặt game → Hỗ trợ (dự đoán)"); return }
+        closePanel(); page = 0
+        translating = true
+        toast("Đang dịch chữ trên màn hình…")
+        h.postDelayed({   // đợi bảng menu biến mất khỏi khung hình rồi mới chụp
+            try {
+                s.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, java.util.concurrent.Executor { r -> trExec.execute(r) },
+                    object : android.accessibilityservice.AccessibilityService.TakeScreenshotCallback {
+                        override fun onSuccess(r: android.accessibilityservice.AccessibilityService.ScreenshotResult) {
+                            try {
+                                val hb = r.hardwareBuffer
+                                val hw = android.graphics.Bitmap.wrapHardwareBuffer(hb, r.colorSpace)
+                                val full = hw?.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                                hb.close()
+                                if (full == null) throw IllegalStateException("no bitmap")
+                                val sw = full.width; val sh = full.height
+                                val jpeg = GameTextAi.toJpeg(full)
+                                val thumb = GameTextAi.thumb(full)   // bản nhỏ để làm nền kính mờ
+                                full.recycle()   // ảnh gốc ~10MB: trả ngay, đừng để GC phải dọn lúc đang chơi
+                                val boxes = GameTextAi.translate(this@GameService, jpeg)
+                                // dàn chữ xong ngay trên luồng nền: luồng chính (và game) chỉ việc thêm một cửa sổ nhỏ
+                                val prep = if (boxes.isEmpty()) null else TrLayout.prepare(this@GameService, boxes, sw, sh, thumb)
+                                thumb.recycle()
+                                h.post { translating = false; if (prep == null) toast("Không thấy chữ nước ngoài") else showTr(prep) }
+                            } catch (e: GeminiHttpException) {
+                                h.post { translating = false; toast(if (e.code == 429) "Gemini báo hết lượt, đợi một chút" else "Lỗi Gemini (${e.code})") }
+                            } catch (e: Throwable) {
+                                h.post { translating = false; toast("Không dịch được, thử lại") }
+                            }
+                        }
+                        override fun onFailure(errorCode: Int) {
+                            h.post { translating = false; toast(if (errorCode == 3) "Chụp quá dày, thử lại sau 1 giây" else "Chụp màn hình lỗi ($errorCode)") }
+                        }
+                    })
+            } catch (e: Throwable) { translating = false; toast("Không chụp được màn hình") }
+        }, 350L)
+    }
+
+    private fun showTr(prep: TrPrepared) {
+        removeTr()
+        val v = TransLayer(this, prep)
+        val b = prep.bounds
+        // cửa sổ chỉ rộng bằng vùng có chữ, không nhận chạm: cảm ứng xuyên xuống game
+        val l = lp(b.width().coerceAtLeast(1), b.height().coerceAtLeast(1), false)
+        l.x = b.left; l.y = b.top
+        try { wm.addView(v, l); trLayer = v } catch (e: Exception) { return }
+        // nút ✕ nhỏ ở góc: là cửa sổ riêng, chỉ phần bằng nút này mới nhận chạm
+        val x = TextView(this)
+        x.text = "✕"; x.textSize = 14f; x.setTextColor(Color.WHITE); x.gravity = Gravity.CENTER
+        x.background = ChamferDrawable(0xCC000000.toInt(), 0, 0f, dp(8).toFloat())
+        x.setOnClickListener { removeTr() }
+        val cl = lp(dp(34), dp(34), true)
+        cl.x = resources.displayMetrics.widthPixels - dp(34) - dp(6); cl.y = dp(6)
+        try { wm.addView(x, cl); trClose = x } catch (e: Exception) { }
+        h.postDelayed({ if (trLayer === v) removeTr() }, 12000L)   // tự ẩn sau 12 giây
+    }
+
+    private fun toggleVoiceTr() {
+        if (VoiceTranslateService.running) {
+            VoiceTranslateService.stop(this)
+        } else if (Build.VERSION.SDK_INT < 29) {
+            toast("Cần Android 10 trở lên")
+        } else if (!Coach.hasKey(this)) {
+            toast("Chưa có khóa Gemini. Dán khóa ở Cài đặt game → Hỗ trợ (dự đoán)")
+        } else {
+            try { startActivity(Intent(this, VoiceTranslateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            catch (e: Exception) { toast("Không mở được hộp thoại xin quyền") }
+        }
+        for (d in longArrayOf(800L, 3000L)) h.postDelayed({ if (panel != null && page == 4) openPanel() }, d)
+    }
+
     private fun buildPredictPage(box: LinearLayout) {
         panelTitle?.text = "Dự đoán địch"
         val on = PredictService.running
@@ -1181,6 +1345,9 @@ class GameService : Service() {
     private fun buildSettingsPage(box: LinearLayout) {
         panelTitle?.text = "Cài đặt"
         box.addView(row(
+            chip(if (lite()) "Chế độ nhẹ: Bật" else "Chế độ nhẹ: Tắt", lite()) { flip("lite_fx", false) }
+        ))
+        box.addView(row(
             chip("Cài đặt thông số ›", false) { page = 1; openPanel() },
             chip("Cài đặt tâm ảo ›", false) { page = 2; openPanel() }
         ))
@@ -1189,6 +1356,12 @@ class GameService : Service() {
         ))
         box.addView(row(
             chip(if (CoachService.running) "Hỗ trợ dự đoán: Bật" else "Hỗ trợ dự đoán: Tắt", CoachService.running) { toggleCoach() }
+        ))
+        box.addView(row(
+            chip(if (VoiceTranslateService.running) "Dịch giọng video: Bật" else "Dịch giọng video: Tắt", VoiceTranslateService.running) { toggleVoiceTr() }
+        ))
+        box.addView(row(
+            chip(if (p.getBoolean("vt_speak", false)) "Đọc to bản dịch: Bật" else "Đọc to bản dịch: Tắt", p.getBoolean("vt_speak", false)) { flip("vt_speak", false) }
         ))
         box.addView(row(
             chip(if (p.getBoolean("diag_on", false)) "Chẩn đoán nút ảo: Bật" else "Chẩn đoán nút ảo: Tắt", p.getBoolean("diag_on", false)) {
@@ -1484,20 +1657,22 @@ class GameService : Service() {
             // xoay màn hình: dựng lại thanh cho vừa chiều rộng mới
             removeTopBar(); addTopBar()
         }
-        heat?.setHeat(heatLevel())
+        heat?.let { it.lite = lite(); it.setHeat(heatLevel()) }
+        val lt = lite()
+        sRam?.lite = lt; sBat?.lite = lt; sFps?.lite = lt; gPing?.lite = lt
         if (timerEnd > 0L && now >= timerEnd && !timerNotified) {
             timerNotified = true; timerEnd = 0L; timerMin = 0L
             Toast.makeText(this, "Hết giờ hẹn. Nghỉ tay một chút nhé", Toast.LENGTH_LONG).show()
         }
         val t = tbarTxt ?: return
         if (tbar != null) kickPing(now)
-        val rp = GameTools.ramPct(this)
-        sRam?.push(rp.toFloat(), "$rp%")
-        val bt = GameTools.batPct(this)
-        if (bt >= 0) sBat?.push(bt.toFloat(), "$bt%")
-        val d = (getSystemService(DISPLAY_SERVICE) as DisplayManager).getDisplay(0)
-        val fps = if (now - GameAssist.webFpsAt < 3000L) GameAssist.webFps else (d?.let { Math.round(it.refreshRate) } ?: 0)
-        sFps?.push(fps.toFloat(), fps.toString())
+        sRam?.let { val rp = GameTools.ramPct(this); it.push(rp.toFloat(), "$rp%") }
+        sBat?.let { val bt = GameTools.batPct(this); if (bt >= 0) it.push(bt.toFloat(), "$bt%") }
+        sFps?.let {
+            val d = dispMgr.getDisplay(0)
+            val fps = if (now - GameAssist.webFpsAt < 3000L) GameAssist.webFps else (d?.let { x -> Math.round(x.refreshRate) } ?: 0)
+            it.push(fps.toFloat(), fps.toString())
+        }
         gPing?.set(lastPing)
         val left = timerEnd - now
         val extra = (if (left > 0) "Hẹn " + ((left + 59999L) / 60000L) + "p" else "") +
@@ -1509,6 +1684,10 @@ class GameService : Service() {
     override fun onDestroy() {
         if (inst === this) inst = null
         h.removeCallbacks(tick)
+        if (screenRxOn) { try { unregisterReceiver(screenRx) } catch (e: Throwable) { }; screenRxOn = false }
+        try { bgExec.shutdown() } catch (e: Throwable) { }
+        try { trExec.shutdownNow() } catch (e: Throwable) { }
+        removeTr()
         closePanel(); removeHud(); removeCross(); removeBubble(); removeEdge(); removeTopBar(); removeDock(); removeDiag(); removeHeat(); removeView(sweepV); sweepV = null
         p.edit().putLong("play_start", 0L).apply()
         super.onDestroy()

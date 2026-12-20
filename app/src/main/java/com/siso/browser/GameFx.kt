@@ -132,6 +132,9 @@ internal class SparkCell(c: Context, private val label: String, private val maxV
     }
     private val path = Path()
     private val fp = Path()
+    private var shaderH = -1f
+    var lite = false
+        set(v) { if (field != v) { field = v; line.isAntiAlias = !v; lb.isAntiAlias = !v; tv.isAntiAlias = !v; invalidate() } }
 
     fun push(v: Float, text: String) {
         if (cnt < n) { buf[cnt++] = v } else { System.arraycopy(buf, 1, buf, 0, n - 1); buf[n - 1] = v }
@@ -156,8 +159,11 @@ internal class SparkCell(c: Context, private val label: String, private val maxV
                 if (i == 0) { path.moveTo(x, y); fp.moveTo(x, bot); fp.lineTo(x, y) } else { path.lineTo(x, y); fp.lineTo(x, y) }
             }
             fp.lineTo(w, bot); fp.close()
-            fill.shader = LinearGradient(0f, top, 0f, bot, (lineColor and 0xFFFFFF) or 0x55000000, lineColor and 0xFFFFFF, Shader.TileMode.CLAMP)
-            cv.drawPath(fp, fill)
+            if (!lite && (fill.shader == null || shaderH != h)) {   // shader chỉ phụ thuộc chiều cao: không tạo lại mỗi lần vẽ
+                fill.shader = LinearGradient(0f, top, 0f, bot, (lineColor and 0xFFFFFF) or 0x55000000, lineColor and 0xFFFFFF, Shader.TileMode.CLAMP)
+                shaderH = h
+            }
+            if (!lite) cv.drawPath(fp, fill)   // chế độ nhẹ: bỏ vùng tô gradient, chỉ vẽ đường
             cv.drawPath(path, line)
         }
         val y = dpf(9f)
@@ -171,6 +177,7 @@ internal class PingGauge(c: Context, private val maxV: Float = 200f) : View(c) {
     private var shown = 0f
     private var target = -1
     private var anim: ValueAnimator? = null
+    var lite = false
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dpf(3f); strokeCap = Paint.Cap.BUTT }
     private val needle = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dpf(1.6f); strokeCap = Paint.Cap.ROUND; color = Color.WHITE }
     private val hub = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
@@ -186,6 +193,7 @@ internal class PingGauge(c: Context, private val maxV: Float = 200f) : View(c) {
         target = t
         val to = if (t < 0) 0f else t.toFloat().coerceIn(0f, maxV)
         anim?.cancel()
+        if (lite) { shown = to; invalidate(); return }   // chế độ nhẹ: kim nhảy thẳng tới giá trị, không chạy hoạt ảnh
         anim = ValueAnimator.ofFloat(shown, to).apply {
             duration = 450L; interpolator = DecelerateInterpolator()
             addUpdateListener { shown = it.animatedValue as Float; invalidate() }
@@ -226,6 +234,9 @@ internal class HeatFrame(c: Context) : View(c) {
     private var pulse = 1f
     private var move: ValueAnimator? = null
     private var beat: ValueAnimator? = null
+    private var qPulse = -1
+    private var qShown = -1
+    var lite = false
     private val thick = dpf(2.5f)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = thick }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = thick * 3f }
@@ -236,9 +247,16 @@ internal class HeatFrame(c: Context) : View(c) {
         if (Math.abs(g - goal) < 0.01f) return
         goal = g
         move?.cancel()
+        if (lite) {   // chế độ nhẹ: đổi màu ngay, không nhấp nháy, không vòng sáng
+            shown = g; beat?.cancel(); beat = null; pulse = 1f; invalidate(); return
+        }
         move = ValueAnimator.ofFloat(shown, goal).apply {
             duration = 900L
-            addUpdateListener { shown = it.animatedValue as Float; invalidate() }
+            addUpdateListener {
+                shown = it.animatedValue as Float
+                val q = (shown * 60f).toInt()   // viền toàn màn hình: chỉ vẽ lại khi màu đổi đủ để thấy
+                if (q != qShown) { qShown = q; invalidate() }
+            }
             start()
         }
         // quá nóng thì viền nhấp nháy
@@ -246,7 +264,11 @@ internal class HeatFrame(c: Context) : View(c) {
             if (beat == null) beat = ValueAnimator.ofFloat(0.45f, 1f).apply {
                 duration = 650L; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
                 interpolator = LinearInterpolator()
-                addUpdateListener { pulse = it.animatedValue as Float; invalidate() }
+                addUpdateListener {
+                    pulse = it.animatedValue as Float
+                    val q = (pulse * 10f).toInt()   // ~12 lần/giây thay vì 60, đủ mượt cho nhấp nháy mà không đốt GPU lúc đang chơi
+                    if (q != qPulse) { qPulse = q; invalidate() }
+                }
                 start()
             }
         } else { beat?.cancel(); beat = null; pulse = 1f }
@@ -261,7 +283,7 @@ internal class HeatFrame(c: Context) : View(c) {
         line.color = col; line.alpha = a
         glow.color = col; glow.alpha = a / 4
         val half = thick * 1.6f
-        cv.drawRect(half, half, width - half, height - half, glow)
+        if (!lite) cv.drawRect(half, half, width - half, height - half, glow)
         cv.drawRect(thick / 2f, thick / 2f, width - thick / 2f, height - thick / 2f, line)
     }
 }
