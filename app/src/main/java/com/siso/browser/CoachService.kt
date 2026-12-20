@@ -142,6 +142,7 @@ class CoachService : Service() {
     private val reqCount = IntArray(2)
     private var prevLuma: IntArray? = null
     private var lastMotion = 0L
+    private var lastShot = 0L   // chặn chụp quá dày (Android giới hạn ~1 lần/333ms → lỗi 3)
     private var lastLandscape: Boolean? = null
     private val meTracker = CoachTracker()
     private val enTracker = CoachTracker()
@@ -396,6 +397,7 @@ class CoachService : Service() {
         val s = ClickerService.inst
         if (s == null || Build.VERSION.SDK_INT < 30) { CoachState.statusMove = "AI · cần bật Trợ năng Siso Auto Click"; return }
         val now = SystemClock.uptimeMillis()
+        if (now - lastShot < 700L) return
         val wantMove = p.getBoolean("coach_enemy", true) || p.getBoolean("coach_eta", true) ||
             p.getBoolean("coach_alert", true) || p.getBoolean("coach_alert_only", false)
         val wantSkill = p.getBoolean("coach_skill", true)
@@ -408,6 +410,7 @@ class CoachService : Service() {
         if (due) ui.post { overlay?.visibility = View.INVISIBLE }   // ẩn mũi tên để Gemini không đọc nhầm nhãn của chính mình
         wh?.postDelayed({
             try {
+                lastShot = SystemClock.uptimeMillis()
                 s.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, Executor { r -> wh?.post(r) },
                     object : AccessibilityService.TakeScreenshotCallback {
                         override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
@@ -428,7 +431,7 @@ class CoachService : Service() {
                         }
                         override fun onFailure(errorCode: Int) {
                             ui.post { overlay?.visibility = View.VISIBLE }
-                            CoachState.statusMove = "AI · chụp lỗi ($errorCode)"
+                            if (errorCode != 3) CoachState.statusMove = "AI · chụp lỗi ($errorCode)"   // 3 = chụp quá dày: im lặng thử lại
                             capturingA11y.set(false)
                         }
                     })
