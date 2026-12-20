@@ -28,15 +28,19 @@ object Coach {
     fun savedKey(c: Context, kind: Int): String = sp(c).getString(prefKey(kind), "")?.trim().orEmpty()
     fun saveKey(c: Context, kind: Int, k: String) { sp(c).edit().putString(prefKey(kind), k.trim()).apply() }
 
-    /** Khóa của luồng này; trống thì dùng khóa của luồng kia, rồi tới khóa đóng gói sẵn lúc build (nếu có). */
+    private fun legacyKey(c: Context): String = sp(c).getString("coach_key", "")?.trim().orEmpty()
+
+    /** Người dùng đã tự dán khóa của mình (ở bất kỳ ô nào). Khi đó khóa nhúng sẵn bị tắt hoàn toàn. */
+    fun hasUserKey(c: Context): Boolean =
+        savedKey(c, MOVE).isNotEmpty() || savedKey(c, SKILL).isNotEmpty() || legacyKey(c).isNotEmpty()
+
+    /** Khóa của luồng này: khóa người dùng dán (luồng kia, rồi khóa cũ) luôn thắng; chỉ khi chưa dán gì mới dùng khóa nhúng sẵn. */
     fun key(c: Context, kind: Int): String {
         val own = savedKey(c, kind)
         if (own.isNotEmpty()) return own
-        val bi = builtIn(c, kind)
-        if (bi.isNotEmpty()) return bi
         val other = savedKey(c, 1 - kind)
         if (other.isNotEmpty()) return other
-        val legacy = sp(c).getString("coach_key", "")?.trim().orEmpty()
+        val legacy = legacyKey(c)
         if (legacy.isNotEmpty()) return legacy
         return builtIn(c, kind)
     }
@@ -51,9 +55,7 @@ object Coach {
                 .trim().ifEmpty { BuildConfig.GEMINI_API_KEY.trim() }
 
     /** Đang dùng khóa nhúng sẵn (người dùng chưa dán khóa nào trong app). */
-    fun usingEmbedded(c: Context): Boolean =
-        savedKey(c, MOVE).isEmpty() && savedKey(c, SKILL).isEmpty() &&
-            sp(c).getString("coach_key", "")?.trim().isNullOrEmpty() && EmbeddedKeys.VARIANTS.isNotEmpty()
+    fun usingEmbedded(c: Context): Boolean = !hasUserKey(c) && EmbeddedKeys.VARIANTS.isNotEmpty()
 
     fun hasKey(c: Context) = key(c, MOVE).isNotEmpty()
     fun sameKey(c: Context) = key(c, MOVE) == key(c, SKILL)
@@ -121,18 +123,18 @@ object GeminiApi {
         try {
             return analyzeWith(c, jpeg, kind, first, key)
         } catch (e: GeminiHttpException) {
-            if (e.code != 404) throw e
-            // model không còn: thử các model dự phòng, cái nào chạy được thì nhớ luôn
+            // 404 = model đã ngừng; 500/503/504 = model đang quá tải. Cả hai: thử model dự phòng.
+            if (e.code != 404 && e.code != 500 && e.code != 503 && e.code != 504) throw e
             var last: GeminiHttpException = e
             for (m in Coach.FALLBACK_MODELS) {
                 if (m == first) continue
                 try {
                     val r = analyzeWith(c, jpeg, kind, m, key)
-                    Coach.saveModel(c, m)
+                    if (e.code == 404) Coach.saveModel(c, m)   // quá tải chỉ là tạm thời, không đổi model lâu dài
                     return r
                 } catch (e2: GeminiHttpException) {
                     last = e2
-                    if (e2.code != 404) throw e2
+                    if (e2.code != 404 && e2.code != 500 && e2.code != 503 && e2.code != 504) throw e2
                 }
             }
             throw last

@@ -455,12 +455,16 @@ class CoachService : Service() {
             setStatus(kind, when (e.code) {
                 429 -> "$tag · hết lượt, chờ…"
                 400, 401, 403 -> {
-                    // lấy mã lý do do Google trả (vd ACCESS_TOKEN_TYPE_UNSUPPORTED, API_KEY_INVALID) để biết khóa sai kiểu gì
-                    val why = Regex("\"(?:reason|status)\":\\s*\"([A-Z_]+)\"").findAll(e.message ?: "")
+                    // chỉ 401/403 mới là khóa sai; 400 thường là yêu cầu sai. Hiện mã + lý do + lời nhắn của Google.
+                    val body = e.message ?: ""
+                    val why = Regex("\"(?:reason|status)\":\\s*\"([A-Z_]+)\"").findAll(body)
                         .map { it.groupValues[1] }.distinct().take(2).joinToString("/")
-                    "$tag · khóa bị từ chối (${e.code}${if (why.isNotEmpty()) " $why" else ""})"
+                    val msg = Regex("\"message\":\\s*\"([^\"]{1,70})").find(body)?.groupValues?.get(1) ?: ""
+                    val head = if (e.code == 400) "yêu cầu bị từ chối" else "khóa bị từ chối"
+                    "$tag · $head (${e.code}${if (why.isNotEmpty()) " $why" else ""})${if (msg.isNotEmpty()) " · $msg" else ""}"
                 }
                 404 -> "$tag · model Gemini không còn (404)"
+                500, 503, 504 -> "$tag · Gemini đang quá tải (${e.code}), thử lại…"
                 else -> "$tag · lỗi ${e.code}"
             })
             tick[kind] = if (e.code == 429) (tick[kind] * 2).coerceAtMost(30000L) else (tick[kind] + 2000L).coerceAtMost(15000L)
