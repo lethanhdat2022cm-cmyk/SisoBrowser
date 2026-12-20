@@ -657,6 +657,7 @@ class GameActivity : AppCompatActivity() {
         seek(b, "Vị trí chữ dự đoán (từ trên xuống)", "coach_text_y", 10, 80, 30, { "$it%" }, { })
         swKey(b, "Mũi tên địch", "Chỉ vẽ khi chắc chắn địch tự di chuyển (đã trừ chuyển động của bạn và camera), kèm tên trên đầu", "coach_enemy", true) { }
         swKey(b, "Chỉ cảnh báo chung", "Không vẽ mũi tên, chỉ nhắc \"Có thể có địch gần\"", "coach_alert_only", false) { }
+        swKey(b, "Tự bắt màu địch cho Dự đoán", "Gemini tìm thanh máu địch, app tự lấy màu rồi giao cho Dự đoán hướng đi (cần bật Dự đoán). Không cần chạm lấy màu", "coach_autocolor", true) { }
         swKey(b, "Mũi tên skill", "Hướng bay skill của bạn và của địch, ghi tên người tung", "coach_skill", true) { }
         swKey(b, "Thời gian tới điểm đánh dấu", "Đếm theo tốc độ chạy hiện tại của bạn", "coach_eta", true) { }
         note(b, "Khóa miễn phí có giới hạn số lượt gọi mỗi phút và mỗi ngày (Google có thể đổi). Chụp càng thưa thì dùng được càng lâu; gặp lỗi 429 app tự giãn ra. " +

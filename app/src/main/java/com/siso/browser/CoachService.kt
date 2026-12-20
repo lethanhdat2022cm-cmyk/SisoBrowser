@@ -357,7 +357,7 @@ class CoachService : Service() {
         val cx = CoachMotion.camX; val cy = CoachMotion.camY; val cb = CoachMotion.bad   // vị trí nền lúc chụp
         val ar = bmp.height.toFloat() / bmp.width.coerceAtLeast(1)
         lastCall = now
-        if (dueMove) { busy[0].set(true); lastReq[0] = now; net?.execute { call(Coach.MOVE, jpeg, tCapture, cx, cy, cb, ar) } }
+        if (dueMove) { busy[0].set(true); lastReq[0] = now; net?.execute { call(Coach.MOVE, jpeg, tCapture, cx, cy, cb, ar, bmp) } }
         if (dueSkill) { busy[1].set(true); lastReq[1] = now; net?.execute { call(Coach.SKILL, jpeg, tCapture, cx, cy, cb, ar) } }
     }
 
@@ -406,11 +406,13 @@ class CoachService : Service() {
         val needMotion = wantMove && now - lastMotion >= 500L
         if (!dueMove && !dueSkill && !needMotion) return
         val due = dueMove || dueSkill
+        if (due) ShotGate.coachWant = now + 800L                  // báo Dự đoán nhường lượt chụp
+        if (now - ShotGate.last < ShotGate.MIN_GAP) return        // vừa có dịch vụ khác chụp: đợi vòng sau
         capturingA11y.set(true)
         if (due) ui.post { overlay?.visibility = View.INVISIBLE }   // ẩn mũi tên để Gemini không đọc nhầm nhãn của chính mình
         wh?.postDelayed({
             try {
-                lastShot = SystemClock.uptimeMillis()
+                lastShot = SystemClock.uptimeMillis(); ShotGate.last = lastShot
                 s.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, Executor { r -> wh?.post(r) },
                     object : AccessibilityService.TakeScreenshotCallback {
                         override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
@@ -444,13 +446,13 @@ class CoachService : Service() {
 
     private fun setStatus(kind: Int, s: String) { if (kind == Coach.MOVE) CoachState.statusMove = s else CoachState.statusSkill = s }
 
-    private fun call(kind: Int, jpeg: ByteArray, tCapture: Long, cx: Float, cy: Float, cb: Int, ar: Float) {
+    private fun call(kind: Int, jpeg: ByteArray, tCapture: Long, cx: Float, cy: Float, cb: Int, ar: Float, bmp: Bitmap? = null) {
         val tag = if (kind == Coach.MOVE) "Đi" else "Skill"
         try {
             setStatus(kind, "$tag · đang phân tích…")
             val j = JSONObject(GeminiApi.analyze(this, jpeg, kind))
             reqCount[kind]++
-            if (kind == Coach.MOVE) applyMove(j, tCapture, cx, cy, cb, ar) else applySkills(j, tCapture)
+            if (kind == Coach.MOVE) { applyMove(j, tCapture, cx, cy, cb, ar); try { autoColor(j, bmp) } catch (e: Throwable) { } } else applySkills(j, tCapture)
             tick[kind] = if (kind == Coach.MOVE) baseTick else skillBase()
             val lag = (System.currentTimeMillis() - tCapture) / 1000.0
             setStatus(kind, "$tag · trễ %.1fs · %d lượt".format(lag, reqCount[kind]))
@@ -496,6 +498,71 @@ class CoachService : Service() {
             pt(j.optJSONObject("marker")), cx, cy)
     }
 
+    // ---------------------------------------------------------------- Gemini tìm địch → tự lấy màu cho Dự đoán
+
+    private var autoCand = 0
+    private var autoCandHits = 0
+
+    /**
+     * Gemini chỉ ra thanh máu của địch; ta lấy màu THẬT từ chính ảnh vừa gửi (không tin mã màu do Gemini đoán) rồi ghi vào "pred_col".
+     * Dự đoán hướng đi chạy nhanh trên máy (~20 khung/giây) bằng màu đó, nên không cần người chơi chạm lấy màu nữa.
+     */
+    private fun autoColor(j: JSONObject, bmp: Bitmap?) {
+        if (bmp == null || !PredictService.running || !p.getBoolean("coach_autocolor", true)) return
+        val en = j.optJSONArray("enemies") ?: return
+        for (i in 0 until en.length()) {
+            val b = pt(en.optJSONObject(i)?.optJSONObject("bar")) ?: continue
+            val col = sampleBarColor(bmp, b.x, b.y) ?: continue
+            applyAutoColor(col)
+            return
+        }
+    }
+
+    /** Màu nổi nhất (đậm, sáng) quanh vị trí thanh máu: gom theo ô màu rồi lấy ô đông nhất, vì thanh máu là mảng màu phẳng. */
+    private fun sampleBarColor(bmp: Bitmap, nx: Float, ny: Float): Int? {
+        val w = bmp.width; val h = bmp.height
+        val r = (minOf(w, h) * 0.03f).toInt().coerceIn(4, 40)
+        val cx = (nx * w).toInt().coerceIn(0, w - 1); val cy = (ny * h).toInt().coerceIn(0, h - 1)
+        val x0 = (cx - r).coerceAtLeast(0); val x1 = (cx + r).coerceAtMost(w - 1)
+        val y0 = (cy - r).coerceAtLeast(0); val y1 = (cy + r).coerceAtMost(h - 1)
+        val ww = x1 - x0 + 1; val hh = y1 - y0 + 1
+        if (ww < 2 || hh < 2) return null
+        val px = IntArray(ww * hh)
+        bmp.getPixels(px, 0, ww, x0, y0, ww, hh)
+        val cnt = IntArray(512); val sr = IntArray(512); val sg = IntArray(512); val sb = IntArray(512)
+        for (c in px) {
+            val rr = Color.red(c); val gg = Color.green(c); val bb = Color.blue(c)
+            val mx = maxOf(rr, gg, bb); val mn = minOf(rr, gg, bb)
+            if (mx - mn < 70 || mx < 110) continue          // bỏ xám / tối / nền nhạt
+            val k = ((rr shr 5) shl 6) or ((gg shr 5) shl 3) or (bb shr 5)
+            cnt[k]++; sr[k] += rr; sg[k] += gg; sb[k] += bb
+        }
+        var best = -1; var bc = 0
+        for (k in cnt.indices) if (cnt[k] > bc) { bc = cnt[k]; best = k }
+        if (best < 0 || bc < 6) return null
+        return Color.rgb(sr[best] / bc, sg[best] / bc, sb[best] / bc)
+    }
+
+    private fun colDist(a: Int, b: Int): Int {
+        val dr = Color.red(a) - Color.red(b); val dg = Color.green(a) - Color.green(b); val db = Color.blue(a) - Color.blue(b)
+        return Math.sqrt((dr * dr + dg * dg + db * db).toDouble()).toInt()
+    }
+
+    /** Lần đầu: nhận ngay. Sau đó chỉ đổi màu khi hai lần liên tiếp cùng ra màu mới, để một lần Gemini nhận nhầm đồng đội không làm nhảy màu. */
+    private fun applyAutoColor(col: Int) {
+        if (!p.contains("pred_col")) { setAutoColor(col); return }
+        val cur = p.getInt("pred_col", 0)
+        if (colDist(cur, col) <= 45) { autoCandHits = 0; return }
+        if (autoCandHits > 0 && colDist(autoCand, col) <= 45) autoCandHits++ else { autoCand = col; autoCandHits = 1 }
+        if (autoCandHits >= 2) { setAutoColor(autoCand); autoCandHits = 0 }
+    }
+
+    private fun setAutoColor(col: Int) {
+        p.edit().putInt("pred_col", col).apply()
+        PredictService.refreshArrow(this)
+        PredictService.resetTracks()
+    }
+
     private fun applySkills(j: JSONObject, tCapture: Long) {
         val sk = j.optJSONArray("skills")
         val skills = (0 until (sk?.length() ?: 0)).mapNotNull {
@@ -507,7 +574,7 @@ class CoachService : Service() {
             dx /= n; dy /= n
             CoachSkill(p0.x, p0.y, dx, dy, o.optString("owner") == "enemy", p0.name)
         }
-        CoachState.setSkills(skills, tCapture)
+        CoachState.setSkills(skills, System.currentTimeMillis())   // cửa sổ hiển thị tính từ lúc nhận kết quả (Gemini trễ 1–3s)
     }
 
     // ---------------------------------------------------------------- dọn dẹp
@@ -631,17 +698,18 @@ internal class CoachOverlay(c: Context, private val onRotate: () -> Unit) : View
             if (alertOnly || !showEnemy) { unsure = true; continue }
             val who = if (e.name.isNotEmpty()) e.name else "Địch"
             val spd = hypot(e.vx * w, e.vy * h) / w
-            if (e.state == CoachTrack.MOVING && spd >= 0.03f) {
+            val sureMove = e.state == CoachTrack.MOVING
+            if ((sureMove || e.state == CoachTrack.UNSURE) && spd >= 0.03f) {
                 val e0 = e.at(now, 0); val e1 = e.at(now, ah)
                 val tx = (e1.x * w).coerceIn(0f, w); val ty = (e1.y * h).coerceIn(0f, h)
-                arrow(cv, e0.x * w, e0.y * h, tx, ty, 0xFFFF5050.toInt(), 255)
+                arrow(cv, e0.x * w, e0.y * h, tx, ty, 0xFFFF5050.toInt(), if (sureMove) 255 else 130)   // mờ = ước lượng, chưa chắc
                 labelCenter(cv, who, e0.x * w, e0.y * h - 26f * d, 0xFFFFFFFF.toInt(), 255)   // tên trên đầu, để không nhầm với đồng đội
                 var rel = ""
                 if (m0 != null && m1 != null) {
                     val d0 = hypot((e0.x - m0.x) * w, (e0.y - m0.y) * h); val d1 = hypot((e1.x - m1.x) * w, (e1.y - m1.y) * h)
                     rel = when { d1 < d0 * 0.92f -> " · lại gần"; d1 > d0 * 1.08f -> " · ra xa"; else -> " · đi ngang" }
                 }
-                lines.add(Pair(who + " " + dirName(e.vx * w, e.vy * h) + rel, 0xFFFF9696.toInt()))
+                lines.add(Pair(who + " " + dirName(e.vx * w, e.vy * h) + rel + (if (sureMove) "" else " (ước lượng)"), 0xFFFF9696.toInt()))
             } else {
                 lines.add(Pair(who + if (e.state == CoachTrack.STILL) " đứng yên" else " chưa chắc hướng", 0xFFBBBBBB.toInt()))
             }

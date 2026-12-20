@@ -116,6 +116,9 @@ class PredictService : Service() {
             }
         }
 
+        /** Coach vừa đổi màu địch tự động: bỏ các điểm đang bám theo màu cũ. */
+        fun resetTracks() { inst?.clearReq = true }
+
         fun stop(c: Context) {
             if (!running) return
             try { c.startService(Intent(c, PredictService::class.java).setAction(ACTION_STOP)) } catch (e: Throwable) { }
@@ -153,6 +156,7 @@ class PredictService : Service() {
     private var stack = IntArray(0)
     private var lastProc = 0L
     @Volatile private var pickReq: FloatArray? = null
+    @Volatile private var clearReq = false
 
     private class Trk(var x: Float, var y: Float, var seen: Long) {
         var vx = 0f; var vy = 0f; var hits = 1
@@ -342,10 +346,13 @@ class PredictService : Service() {
         if (s == null || Build.VERSION.SDK_INT < 30) return
         val now = SystemClock.uptimeMillis()
         if (now - lastProc < 45L) return
+        if (now < ShotGate.coachWant) return                         // Coach đang tới lượt gọi Gemini: nhường
+        if (now - ShotGate.last < ShotGate.MIN_GAP) return           // chụp dày hơn ~333ms sẽ bị Android từ chối (lỗi 3)
         capturingA11y.set(true)
         ui.post { overlay?.visibility = View.INVISIBLE }   // ẩn mũi tên của chính mình để không bị nhận nhầm là địch
         wh?.postDelayed({
             try {
+                ShotGate.last = SystemClock.uptimeMillis()
                 s.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, Executor { r -> wh?.post(r) },
                     object : AccessibilityService.TakeScreenshotCallback {
                         override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
@@ -456,6 +463,7 @@ class PredictService : Service() {
             val need = buf.remaining()
             if (frame.size < need) frame = ByteArray(need)
             buf.get(frame, 0, need)
+            if (clearReq) { clearReq = false; tracks.clear() }
             pickReq?.let { pickReq = null; doPick(it[0], it[1], w, h, rs) }
             if (p.contains("pred_col")) process(w, h, rs, now) else overlay?.let { it.items = emptyList(); it.postInvalidate() }
         } catch (e: Throwable) {

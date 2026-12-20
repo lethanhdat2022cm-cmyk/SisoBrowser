@@ -72,19 +72,28 @@ object Coach {
     fun saveModel(c: Context, m: String) { sp(c).edit().putString("coach_model", m).apply() }
 }
 
+/** Cổng chụp màn hình dùng chung (Coach + Dự đoán): Android chỉ cho ~1 lần chụp / 333ms trên toàn hệ thống, chụp dày hơn sẽ lỗi (3). */
+object ShotGate {
+    @Volatile var last = 0L        // lần chụp gần nhất của bất kỳ dịch vụ nào (uptimeMillis)
+    @Volatile var coachWant = 0L   // Coach đang tới lượt gọi Gemini: Dự đoán nhường đến mốc này
+
+    const val MIN_GAP = 400L
+}
+
 class GeminiHttpException(val code: Int, msg: String) : Exception(msg)
 
 object GeminiApi {
     private const val MOVE_PROMPT =
         "You analyze a screenshot of a mobile game. Return ONLY JSON: " +
         "{\"me\":{\"x\":n,\"y\":n}|null," +
-        "\"enemies\":[{\"x\":n,\"y\":n,\"name\":\"...\"}]," +
+        "\"enemies\":[{\"x\":n,\"y\":n,\"name\":\"...\",\"bar\":{\"x\":n,\"y\":n}|null}]," +
         "\"marker\":{\"x\":n,\"y\":n}|null}. " +
         "Coordinates are normalized 0..1 (x from left, y from top), at the center of the character's body. " +
         "'me' is the player's own character. " +
         "'enemies' are ONLY characters of the opposing team that are currently visible. NEVER include teammates: " +
         "decide team membership from the game's own team colors (for example health bars or name colors). " +
         "'name' is the nickname text shown above that character's head, copied exactly as displayed; use an empty string if unreadable. " +
+        "'bar' is the center of that enemy's own health bar (or team-colored ring) drawn above the character, a flat solid team color; use null if it is not visible. " +
         "'marker' is the objective or waypoint marker if present. " +
         "Ignore the HUD and any arrows drawn by an overlay. Use null or an empty list when not visible."
 
@@ -312,26 +321,26 @@ class CoachTracker(private val maxJump: Float = 0.25f) {
                 free.remove(best)
                 val dt = (tCapture - best.t) / 1000f
                 if (dt > 0.2f) {
-                    if (bad == best.cbad) {
-                        // dịch chuyển thật = dịch chuyển trên màn hình trừ phần nền đã trượt
-                        val dx = p.x - best.x - (camX - best.cx)
-                        val dy = p.y - best.y - (camY - best.cy)
-                        val nvx = dx / dt; val nvy = dy / dt
-                        val spd = hypot(nvx, nvy * ar)
-                        if (spd >= moveThr) {
-                            val cons = !best.hasV ||
-                                (best.vx * nvx + best.vy * nvy * ar * ar) > 0.3f * hypot(best.vx, best.vy * ar) * spd
-                            best.sure = if (cons) best.sure + 1 else 1
-                            if (best.hasV) { best.vx = best.vx * 0.4f + nvx * 0.6f; best.vy = best.vy * 0.4f + nvy * 0.6f }
-                            else { best.vx = nvx; best.vy = nvy }
-                            best.hasV = true
-                            best.state = if (best.sure >= 2) CoachTrack.MOVING else CoachTrack.UNSURE
-                        } else {
-                            best.sure = 0; best.vx = 0f; best.vy = 0f; best.hasV = false
-                            best.state = CoachTrack.STILL
-                        }
+                    // nền ước lượng không chắc giữa hai lần chụp: vẫn tính hướng nhưng chỉ cho ra mũi tên mờ (UNSURE), không tăng độ chắc
+                    val reliable = bad == best.cbad
+                    // dịch chuyển thật = dịch chuyển trên màn hình trừ phần nền đã trượt
+                    val dx = p.x - best.x - (camX - best.cx)
+                    val dy = p.y - best.y - (camY - best.cy)
+                    val nvx = dx / dt; val nvy = dy / dt
+                    val spd = hypot(nvx, nvy * ar)
+                    if (spd >= moveThr) {
+                        val cons = !best.hasV ||
+                            (best.vx * nvx + best.vy * nvy * ar * ar) > 0.3f * hypot(best.vx, best.vy * ar) * spd
+                        if (reliable) best.sure = if (cons) best.sure + 1 else 1
+                        else if (!cons) best.sure = 0
+                        if (best.hasV) { best.vx = best.vx * 0.4f + nvx * 0.6f; best.vy = best.vy * 0.4f + nvy * 0.6f }
+                        else { best.vx = nvx; best.vy = nvy }
+                        best.hasV = true
+                        best.state = if (reliable && best.sure >= 2) CoachTrack.MOVING else CoachTrack.UNSURE
+                    } else if (reliable) {
+                        best.sure = 0; best.vx = 0f; best.vy = 0f; best.hasV = false
+                        best.state = CoachTrack.STILL
                     } else {
-                        // giữa hai lần chụp nền ước lượng không chắc: không kết luận
                         best.sure = 0; best.vx = 0f; best.vy = 0f; best.hasV = false
                         best.state = CoachTrack.UNSURE
                     }
