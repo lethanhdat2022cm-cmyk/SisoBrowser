@@ -452,7 +452,7 @@ class CoachService : Service() {
             setStatus(kind, "$tag · đang phân tích…")
             val j = JSONObject(GeminiApi.analyze(this, jpeg, kind))
             reqCount[kind]++
-            if (kind == Coach.MOVE) { applyMove(j, tCapture, cx, cy, cb, ar); try { autoColor(j, bmp) } catch (e: Throwable) { } } else applySkills(j, tCapture)
+            if (kind == Coach.MOVE) { applyMove(j, tCapture, cx, cy, cb, ar); try { autoColor(j, bmp) } catch (e: Throwable) { } } else applySkills(j, tCapture, ar)
             tick[kind] = if (kind == Coach.MOVE) baseTick else skillBase()
             val lag = (System.currentTimeMillis() - tCapture) / 1000.0
             setStatus(kind, "$tag · trễ %.1fs · %d lượt".format(lag, reqCount[kind]))
@@ -563,8 +563,12 @@ class CoachService : Service() {
         PredictService.resetTracks()
     }
 
-    private fun applySkills(j: JSONObject, tCapture: Long) {
+    private fun applySkills(j: JSONObject, tCapture: Long, ar: Float) {
         val sk = j.optJSONArray("skills")
+        // người tung có thể là địch (đang bám) hoặc chính bạn: dùng để tinh chỉnh hướng bay bằng hình học
+        val snap0 = CoachState.snap
+        val enemyPts = snap0.enemies.map { it.at(tCapture, 0) }
+        val mePts = listOfNotNull(snap0.me?.at(tCapture, 0))
         val skills = (0 until (sk?.length() ?: 0)).mapNotNull {
             val o = sk!!.optJSONObject(it) ?: return@mapNotNull null
             val p0 = pt(o) ?: return@mapNotNull null
@@ -572,7 +576,9 @@ class CoachService : Service() {
             val n = hypot(dx, dy)
             if (n < 0.05f) return@mapNotNull null
             dx /= n; dy /= n
-            CoachSkill(p0.x, p0.y, dx, dy, o.optString("owner") == "enemy", p0.name)
+            val enemy = o.optString("owner") == "enemy"
+            val (rx, ry) = try { SkillMath.refine(p0.x, p0.y, dx, dy, if (enemy) enemyPts else mePts, p0.name, ar) } catch (e: Throwable) { Pair(dx, dy) }
+            CoachSkill(p0.x, p0.y, rx, ry, enemy, p0.name)
         }
         CoachState.setSkills(skills, System.currentTimeMillis())   // cửa sổ hiển thị tính từ lúc nhận kết quả (Gemini trễ 1–3s)
     }
@@ -629,6 +635,8 @@ internal class CoachOverlay(c: Context, private val onRotate: () -> Unit) : View
         style = Paint.Style.STROKE; strokeWidth = 3f * d; strokeJoin = Paint.Join.ROUND
     }
     private val path = Path()
+    private val thin = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = 1.5f * d }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * d; color = 0xFFFF5050.toInt() }
 
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); onRotate() }
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); if (ow != 0 || oh != 0) onRotate() }
@@ -657,6 +665,19 @@ internal class CoachOverlay(c: Context, private val onRotate: () -> Unit) : View
         path.lineTo((tx - hl * cos(ang + 0.45)).toFloat(), (ty - hl * sin(ang + 0.45)).toFloat())
         path.close()
         cv.drawPath(path, head)
+    }
+
+    /** 4 hướng lên/xuống/trái/phải (y hướng xuống): chọn trục có thành phần lớn hơn. */
+    private fun dirName4(vx: Float, vy: Float): String =
+        if (Math.abs(vx) >= Math.abs(vy)) (if (vx >= 0f) "phải" else "trái") else (if (vy >= 0f) "xuống" else "lên")
+
+    private fun dirArrow4(vx: Float, vy: Float): String =
+        if (Math.abs(vx) >= Math.abs(vy)) (if (vx >= 0f) "→" else "←") else (if (vy >= 0f) "↓" else "↑")
+
+    private fun dirArrow(vx: Float, vy: Float): String {
+        val a = Math.toDegrees(atan2(vy.toDouble(), vx.toDouble()))
+        val g = arrayOf("→", "↘", "↓", "↙", "←", "↖", "↑", "↗")
+        return g[(((a + 360.0 + 22.5) % 360.0) / 45.0).toInt() % 8]
     }
 
     private fun dirName(vx: Float, vy: Float): String {
@@ -693,38 +714,103 @@ internal class CoachOverlay(c: Context, private val onRotate: () -> Unit) : View
         // Chỉ vẽ mũi tên khi CHẮC CHẮN địch tự di chuyển (đã trừ chuyển động của camera/người chơi).
         // Chưa chắc hoặc đứng yên thì không vẽ gì lên địch, chỉ ghi một dòng ở khối chữ giữa màn hình.
         var unsure = false
+        val ccx = w / 2f; val ccy = h / 2f   // tâm màn hình = chỗ nhân vật của bạn
+        val ps = PredShare.items.filter { now - it.t < 700L }   // kết quả Dự đoán (đo ~20 khung/giây) nếu đang chạy
         if (showEnemy || alertOnly) for (e in s.enemies) {
             if (now - e.t > stale) continue
             if (alertOnly || !showEnemy) { unsure = true; continue }
             val who = if (e.name.isNotEmpty()) e.name else "Địch"
-            val spd = hypot(e.vx * w, e.vy * h) / w
-            val sureMove = e.state == CoachTrack.MOVING
-            if ((sureMove || e.state == CoachTrack.UNSURE) && spd >= 0.03f) {
-                val e0 = e.at(now, 0); val e1 = e.at(now, ah)
-                val tx = (e1.x * w).coerceIn(0f, w); val ty = (e1.y * h).coerceIn(0f, h)
-                arrow(cv, e0.x * w, e0.y * h, tx, ty, 0xFFFF5050.toInt(), if (sureMove) 255 else 130)   // mờ = ước lượng, chưa chắc
-                labelCenter(cv, who, e0.x * w, e0.y * h - 26f * d, 0xFFFFFFFF.toInt(), 255)   // tên trên đầu, để không nhầm với đồng đội
-                var rel = ""
-                if (m0 != null && m1 != null) {
-                    val d0 = hypot((e0.x - m0.x) * w, (e0.y - m0.y) * h); val d1 = hypot((e1.x - m1.x) * w, (e1.y - m1.y) * h)
-                    rel = when { d1 < d0 * 0.92f -> " · lại gần"; d1 > d0 * 1.08f -> " · ra xa"; else -> " · đi ngang" }
-                }
-                lines.add(Pair(who + " " + dirName(e.vx * w, e.vy * h) + rel + (if (sureMove) "" else " (ước lượng)"), 0xFFFF9696.toInt()))
+            val e0 = e.at(now, 0)
+            val ex = e0.x * w; val ey = e0.y * h
+
+            // hướng đi: ưu tiên Dự đoán (nhanh, chính xác hơn); không có thì dùng bám của Coach
+            val pm = ps.minByOrNull { hypot(it.x - e0.x, it.y - e0.y) }?.takeIf { hypot(it.x - e0.x, it.y - e0.y) < 0.15f }
+            val dirTxt: String
+            val dirCol: Int
+            if (pm != null && pm.moving) {
+                dirTxt = dirArrow(pm.dx * w, pm.dy * h) + " " + pm.label; dirCol = 0xFFFF9696.toInt()
+            } else if (pm != null) {
+                dirTxt = "đứng yên"; dirCol = 0xFFBBBBBB.toInt()
             } else {
-                lines.add(Pair(who + if (e.state == CoachTrack.STILL) " đứng yên" else " chưa chắc hướng", 0xFFBBBBBB.toInt()))
+                val spd = hypot(e.vx * w, e.vy * h) / w
+                if ((e.state == CoachTrack.MOVING || e.state == CoachTrack.UNSURE) && spd >= 0.03f) {
+                    var rel = ""
+                    if (m0 != null && m1 != null) {
+                        val e1 = e.at(now, ah)
+                        val d0 = hypot((e0.x - m0.x) * w, (e0.y - m0.y) * h); val d1 = hypot((e1.x - m1.x) * w, (e1.y - m1.y) * h)
+                        rel = when { d1 < d0 * 0.92f -> " · lại gần"; d1 > d0 * 1.08f -> " · ra xa"; else -> " · đi ngang" }
+                    }
+                    dirTxt = dirArrow(e.vx * w, e.vy * h) + " " + dirName(e.vx * w, e.vy * h) + rel +
+                        (if (e.state == CoachTrack.MOVING) "" else " (ước lượng)")
+                    dirCol = 0xFFFF9696.toInt()
+                } else {
+                    dirTxt = if (e.state == CoachTrack.STILL) "đứng yên" else "chưa rõ hướng"; dirCol = 0xFFBBBBBB.toInt()
+                }
             }
+
+            // mũi tên từ TÂM màn hình tới địch; địch ngoài màn hình hoặc quá xa thì dừng sát mép
+            val vdx = ex - ccx; val vdy = ey - ccy
+            val dist = hypot(vdx, vdy)
+            val mg = 16f * d
+            val onScreen = ex >= mg && ex <= w - mg && ey >= mg && ey <= h - mg
+            var tipX = ex; var tipY = ey
+            if (!onScreen) {
+                var k = 1f
+                if (vdx > 0f) k = minOf(k, (w - mg - ccx) / vdx) else if (vdx < 0f) k = minOf(k, (mg - ccx) / vdx)
+                if (vdy > 0f) k = minOf(k, (h - mg - ccy) / vdy) else if (vdy < 0f) k = minOf(k, (mg - ccy) / vdy)
+                tipX = ccx + vdx * k; tipY = ccy + vdy * k
+            } else if (dist > 1f) {
+                val k = ((dist - 20f * d) / dist).coerceAtLeast(0f)   // dừng trước địch một đoạn, không che nhân vật
+                tipX = ccx + vdx * k; tipY = ccy + vdy * k
+                cv.drawCircle(ex, ey, 16f * d, ring)
+            }
+            if (hypot(tipX - ccx, tipY - ccy) > 30f * d) arrow(cv, ccx, ccy, tipX, tipY, 0xFFFF5050.toInt(), 255)
+
+            // tên + hướng đi: ngay chỗ địch (hoặc sát mép màn hình nếu địch ở xa), không đè lên mũi tên
+            val ax = if (onScreen) ex else tipX; val ay = if (onScreen) ey else tipY
+            val ly = if (ay - 26f * d < 16f * d) ay + 30f * d else ay - 26f * d
+            labelCenter(cv, who, ax, ly.coerceIn(16f * d, h - 30f * d), 0xFFFFFFFF.toInt(), 255)
+            labelCenter(cv, dirTxt, ax, (ly + 13f * d).coerceIn(28f * d, h - 18f * d), dirCol, 255)
+
+            // và gom một dòng ở khối chữ giữa màn hình
+            lines.add(Pair(who + " " + dirTxt, dirCol))
         }
 
         if (unsure && alertOnly)
             labelCenter(cv, "Có thể có địch gần", w / 2f, 30f * d, 0xFFFFB44D.toInt(), 255)
 
         if (showSkill && now - s.skillsAt < 3000L) for (k in s.skills) {
-            val len = 0.18f * w
             val col = if (k.enemy) 0xFFFFA028.toInt() else 0xFF50C8FF.toInt()
-            val x = k.x * w; val y = k.y * h
-            arrow(cv, x, y, (x + k.dx * len).coerceIn(0f, w), (y + k.dy * len).coerceIn(0f, h), col, 230)
-            val tag = if (k.enemy) "Skill " + (if (k.name.isNotEmpty()) k.name else "địch") else "Skill của bạn"
-            lines.add(Pair(tag, col))
+            val sx = k.x * w; val sy = k.y * h
+            val who = if (k.enemy) "Skill " + (if (k.name.isNotEmpty()) k.name else "địch") else "Skill của bạn"
+
+            // đường bay kéo dài tới mép màn hình (đạn bay thẳng)
+            var tMax = Float.MAX_VALUE
+            if (k.dx > 1e-4f) tMax = minOf(tMax, (w - sx) / k.dx) else if (k.dx < -1e-4f) tMax = minOf(tMax, -sx / k.dx)
+            if (k.dy > 1e-4f) tMax = minOf(tMax, (h - sy) / k.dy) else if (k.dy < -1e-4f) tMax = minOf(tMax, -sy / k.dy)
+            if (tMax == Float.MAX_VALUE) tMax = 0f
+
+            // người chơi: vị trí đang bám, không có thì tâm màn hình
+            val px = if (m0 != null) (m0.x * w).coerceIn(0f, w) else w / 2f
+            val py = if (m0 != null) (m0.y * h).coerceIn(0f, h) else h / 2f
+            val th = if (k.enemy) SkillMath.threat(sx, sy, k.dx, k.dy, px, py, 0.07f * minOf(w, h), 1.5f * w) else null
+            val danger = th != null && th.hit
+
+            thin.color = if (danger) 0xFFFF3030.toInt() else col
+            thin.alpha = if (danger) 230 else 140
+            cv.drawLine(sx, sy, sx + k.dx * tMax, sy + k.dy * tMax, thin)
+            val len = 0.18f * w
+            arrow(cv, sx, sy, (sx + k.dx * len).coerceIn(0f, w), (sy + k.dy * len).coerceIn(0f, h), if (danger) 0xFFFF3030.toInt() else col, 230)
+
+            val flight = dirArrow(k.dx, k.dy) + " " + dirName(k.dx, k.dy)
+            if (danger) {
+                // hướng né: đi ra xa đường bay (vuông góc), nói bằng lên/xuống/trái/phải
+                val nxd = th!!.nx; val nyd = th.ny
+                arrow(cv, px, py, (px + nxd * 44f * d).coerceIn(0f, w), (py + nyd * 44f * d).coerceIn(0f, h), 0xFF5CFF8A.toInt(), 255)
+                lines.add(0, Pair("NÉ " + dirArrow4(nxd, nyd) + " " + dirName4(nxd, nyd) + " · " + who + " bay " + flight, 0xFFFFE066.toInt()))
+            } else {
+                lines.add(Pair(who + " " + flight + if (k.enemy) " · không trúng bạn" else "", col))
+            }
         }
 
         if (lines.isNotEmpty()) {

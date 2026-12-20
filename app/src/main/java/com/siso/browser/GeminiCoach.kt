@@ -80,6 +80,53 @@ object ShotGate {
     const val MIN_GAP = 400L
 }
 
+/** Một điểm địch do Dự đoán đang bám (toạ độ 0..1; dx,dy = quãng sẽ đi trong "nhìn trước", cùng đơn vị). Coach dùng để ghi hướng đi chính xác hơn. */
+class PredPt(val x: Float, val y: Float, val dx: Float, val dy: Float, val moving: Boolean, val label: String, val t: Long)
+
+object PredShare {
+    @Volatile var items: List<PredPt> = emptyList()
+}
+
+/**
+ * Tính hướng bay của chiêu bằng hình học (đạn bay thẳng):
+ *  1) refine: đạn đi theo đường thẳng từ NGƯỜI TUNG tới viên đạn, nên hướng ≈ (đạn − người tung); trộn với hướng Gemini báo để bớt sai.
+ *  2) threat: khoảng cách từ người chơi tới ĐƯỜNG THẲNG bay = |D × R| (tích có hướng), vị trí dọc đường = D · R (tích vô hướng).
+ *     Trúng khi D · R > 0 (đang bay tới) và |D × R| < bán kính va chạm. Hướng né = phần của R vuông góc với D (đi ra xa đường bay).
+ * Mọi toạ độ ở đây là điểm ảnh (cùng tỉ lệ hai trục), D là vector đơn vị.
+ */
+object SkillMath {
+    /** casters: toạ độ chuẩn hoá 0..1; ar = cao/rộng màn hình để đổi về cùng tỉ lệ. Trả về hướng đơn vị (dx, dy). */
+    fun refine(sx: Float, sy: Float, dx: Float, dy: Float, casters: List<CoachPt>, name: String, ar: Float): Pair<Float, Float> {
+        if (casters.isEmpty()) return Pair(dx, dy)
+        val c = (if (name.isNotEmpty()) casters.firstOrNull { it.name == name } else null)
+            ?: casters.minByOrNull { hypot(sx - it.x, (sy - it.y) * ar) } ?: return Pair(dx, dy)
+        val vx = sx - c.x; val vy = (sy - c.y) * ar
+        val n = hypot(vx, vy)
+        if (n < 0.05f) return Pair(dx, dy)             // đạn còn dính người tung: hướng suy ra chưa tin được
+        val ux = vx / n; val uy = vy / n
+        if (dx * ux + dy * uy < 0.77f) return Pair(dx, dy)   // lệch quá ~40°: nhiều khả năng bắt nhầm người tung, giữ hướng Gemini
+        val rx = dx + ux; val ry = dy + uy
+        val rn = hypot(rx, ry)
+        if (rn < 1e-3f) return Pair(dx, dy)
+        return Pair(rx / rn, ry / rn)
+    }
+
+    /** hit: chiêu đang bay tới và đường bay lướt qua vòng va chạm quanh người chơi. (nx, ny): hướng né (đơn vị, ra xa đường bay). */
+    class Threat(val hit: Boolean, val along: Float, val perp: Float, val nx: Float, val ny: Float)
+
+    fun threat(sx: Float, sy: Float, dx: Float, dy: Float, mx: Float, my: Float, rHit: Float, maxAlong: Float): Threat {
+        val rx = mx - sx; val ry = my - sy
+        val along = dx * rx + dy * ry                      // D · R
+        val cross = dx * ry - dy * rx                      // D × R
+        val perp = Math.abs(cross)
+        val px = rx - dx * along; val py = ry - dy * along // phần của R vuông góc với đường bay
+        val pl = hypot(px, py)
+        val nx = if (pl > 1e-3f) px / pl else -dy
+        val ny = if (pl > 1e-3f) py / pl else dx
+        return Threat(along > 0f && along < maxAlong && perp < rHit, along, perp, nx, ny)
+    }
+}
+
 class GeminiHttpException(val code: Int, msg: String) : Exception(msg)
 
 object GeminiApi {

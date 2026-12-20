@@ -554,6 +554,8 @@ class PredictService : Service() {
             val rel = when { d1 < d0 * 0.92f -> "lại gần"; d1 > d0 * 1.08f -> "ra xa"; else -> "đi ngang" }
             items.add(PredItem(t.x, t.y, px, py, true, dirName(t.vx, t.vy) + " · " + rel))
         }
+        val tNow = System.currentTimeMillis()
+        PredShare.items = items.map { PredPt(it.x / w, it.y / h, (it.px - it.x) / w, (it.py - it.y) / h, it.moving, it.label, tNow) }
         overlay?.let { it.fw = w; it.fh = h; it.items = items; it.postInvalidate() }
     }
 
@@ -566,6 +568,7 @@ class PredictService : Service() {
     // ---------------------------------------------------------------- dọn dẹp
 
     private fun finish(quiet: Boolean = false) {
+        PredShare.items = emptyList()
         val was = running
         running = false
         a11yMode = false
