@@ -822,7 +822,7 @@ class GameService : Service() {
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         box.setPadding(dp(10), dp(8), dp(10), dp(10))
-        box.background = ChamferDrawable(0xF2151A2A.toInt(), accent(), dp(1).toFloat(), dp(16).toFloat())
+        box.background = ChamferDrawable(0xF2151A2A.toInt(), 0, 0f, dp(16).toFloat())
 
         val head = LinearLayout(this)
         head.orientation = LinearLayout.HORIZONTAL
@@ -858,7 +858,7 @@ class GameService : Service() {
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
         card.setPadding(dp(8), dp(6), dp(8), dp(8))
-        card.background = chamfer(0xFF1C2238.toInt(), 0x335A6A9A, 1, 12)
+        card.background = chamfer(0xFF1C2238.toInt(), 0, 0, 12)
         val ct = TextView(this)
         ct.text = "Hiển thị"; ct.textSize = 13f; ct.setTextColor(Color.WHITE); ct.gravity = Gravity.END
         ct.setTypeface(ct.typeface, Typeface.BOLD)
@@ -1096,7 +1096,12 @@ class GameService : Service() {
     private fun togglePredict() {
         if (PredictService.running) {
             PredictService.stop(this)
+        } else if (PredictService.a11yReady()) {
+            // Đã bật Trợ năng Siso Auto Click: chụp bằng Trợ năng, bật thẳng, không rời game
+            try { ContextCompat.startForegroundService(this, Intent(this, PredictService::class.java).setAction(PredictService.ACTION_START_A11Y)) }
+            catch (e: Exception) { toast("Không bật được dự đoán") }
         } else {
+            toast("Bật Trợ năng Siso Auto Click để bật thẳng, không cần rời game")
             try { startActivity(Intent(this, PredictActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             catch (e: Exception) { toast("Không mở được hộp thoại xin quyền") }
         }
@@ -1133,6 +1138,23 @@ class GameService : Service() {
         ))
         stepper(box, "Nhìn trước", "pred_ms", 200, 1500, 600, 100, " ms")
         stepper(box, "Độ nhạy màu", "pred_tol", 30, 140, 70, 10)
+        val arrowIdx = p.getInt("pred_arrow_idx", -1)
+        box.addView(row(chip("Màu mũi tên: Tự động", arrowIdx < 0) {
+            p.edit().putInt("pred_arrow_idx", -1).apply(); PredictService.refreshArrow(this); openPanel()
+        }))
+        val arrowDots = LinearLayout(this)
+        arrowDots.orientation = LinearLayout.HORIZONTAL
+        arrowDots.gravity = Gravity.CENTER
+        PredictService.ARROW_COLORS.forEachIndexed { i, col ->
+            val d = View(this)
+            d.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(col)
+                setStroke(dp(if (i == arrowIdx) 3 else 1), if (i == arrowIdx) Color.WHITE else 0x55888888)
+            }
+            d.setOnClickListener { p.edit().putInt("pred_arrow_idx", i).apply(); PredictService.refreshArrow(this); openPanel() }
+            arrowDots.addView(d, LinearLayout.LayoutParams(dp(30), dp(30)).apply { setMargins(dp(5), dp(6), dp(5), dp(6)) })
+        }
+        box.addView(arrowDots)
         val hint = TextView(this)
         hint.setTextColor(0xFFB8C2E0.toInt()); hint.textSize = 11f
         hint.text = "Chỉ đoán được địch đang hiện trên màn hình: app chỉ nhìn ảnh màn hình, không đọc dữ liệu game. " +

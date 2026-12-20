@@ -654,8 +654,8 @@ class GameActivity : AppCompatActivity() {
         seek(b, "Báo trước", "coach_ahead", 1000, 6000, 3000, { "%.1f giây".format(it / 1000f) }, { })
         seek(b, "Chụp mỗi", "coach_tick", 1500, 10000, 3000, { "%.1f giây".format(it / 1000f) }, { })
         seek(b, "Vị trí chữ dự đoán (từ trên xuống)", "coach_text_y", 10, 80, 30, { "$it%" }, { })
-        swKey(b, "Mũi tên địch", "Hướng di chuyển của địch đang hiện trên màn hình, kèm tên trên đầu (không vẽ hướng của bạn)", "coach_enemy", true) { }
-        swKey(b, "Chỉ cảnh báo chung", "Không vẽ mũi tên, chỉ nhắc \"Có thể có địch gần\". Tắt thì mọi địch được dự đoán đều có mũi tên chỉ", "coach_alert_only", false) { }
+        swKey(b, "Mũi tên địch", "Chỉ vẽ khi chắc chắn địch tự di chuyển (đã trừ chuyển động của bạn và camera), kèm tên trên đầu", "coach_enemy", true) { }
+        swKey(b, "Chỉ cảnh báo chung", "Không vẽ mũi tên, chỉ nhắc \"Có thể có địch gần\"", "coach_alert_only", false) { }
         swKey(b, "Mũi tên skill", "Hướng bay skill của bạn và của địch, ghi tên người tung", "coach_skill", true) { }
         swKey(b, "Thời gian tới điểm đánh dấu", "Đếm theo tốc độ chạy hiện tại của bạn", "coach_eta", true) { }
         note(b, "Khóa miễn phí có giới hạn số lượt gọi mỗi phút và mỗi ngày (Google có thể đổi). Chụp càng thưa thì dùng được càng lâu; gặp lỗi 429 app tự giãn ra. " +

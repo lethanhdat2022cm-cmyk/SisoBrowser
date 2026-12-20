@@ -15,8 +15,8 @@ android {
         applicationId = "com.siso.browser"
         minSdk = 24
         targetSdk = 34
-        versionCode = 85
-        versionName = "1.17.23"
+        versionCode = 87
+        versionName = "1.17.25"
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiDefault\"")
     }
     signingConfigs {

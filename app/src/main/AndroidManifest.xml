@@ -233,7 +233,11 @@
         <service
             android:name=".PredictService"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
+            android:foregroundServiceType="mediaProjection|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Dự đoán hướng địch: chụp màn hình game bằng Trợ năng, vẽ mũi tên nhắc" />
+        </service>
         <activity
             android:name=".PredictActivity"
             android:exported="false"

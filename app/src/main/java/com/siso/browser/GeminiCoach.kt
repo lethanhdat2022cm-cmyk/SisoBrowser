@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
@@ -103,13 +104,22 @@ object GeminiApi {
 
 class CoachPt(val x: Float, val y: Float, val name: String = "")
 
-/** Ảnh chụp bất biến một đối tượng đang bám (toạ độ chuẩn hoá 0..1, thời điểm = lúc CHỤP ảnh). */
-class CoachTrack(val x: Float, val y: Float, val t: Long, val vx: Float, val vy: Float, val hits: Int, val name: String) {
-    /** Vị trí tại thời điểm now + ahead: đã bù độ trễ gọi Gemini. */
+/**
+ * Ảnh chụp bất biến một đối tượng đang bám (toạ độ chuẩn hoá 0..1, thời điểm = lúc CHỤP ảnh).
+ * (vx, vy) là vận tốc so với NỀN (đã trừ chuyển động của camera/người chơi), nên chỉ khác 0 khi chính đối tượng di chuyển.
+ * state: UNSURE = chưa chắc hướng, STILL = đứng yên, MOVING = chắc chắn đang di chuyển (mới được vẽ mũi tên).
+ */
+class CoachTrack(
+    val x: Float, val y: Float, val t: Long, val vx: Float, val vy: Float, val hits: Int,
+    val name: String, val cx: Float, val cy: Float, val state: Int
+) {
+    /** Vị trí trên màn hình tại now + ahead: bù độ trễ gọi Gemini và bù phần nền đã trượt từ lúc chụp tới giờ. */
     fun at(now: Long, ahead: Long): CoachPt {
         val dt = (now - t + ahead) / 1000f
-        return CoachPt(x + vx * dt, y + vy * dt, name)
+        return CoachPt(x + vx * dt + (CoachMotion.camX - cx), y + vy * dt + (CoachMotion.camY - cy), name)
     }
+
+    companion object { const val UNSURE = 0; const val STILL = 1; const val MOVING = 2 }
 }
 
 class CoachSkill(val x: Float, val y: Float, val dx: Float, val dy: Float, val enemy: Boolean, val name: String)
@@ -118,6 +128,8 @@ class CoachSnap(
     val me: CoachTrack? = null,
     val enemies: List<CoachTrack> = emptyList(),
     val marker: CoachPt? = null,
+    val capCamX: Float = 0f,
+    val capCamY: Float = 0f,
     val skills: List<CoachSkill> = emptyList(),
     val skillsAt: Long = 0L
 )
@@ -128,14 +140,14 @@ object CoachState {
     @Volatile var statusSkill: String = ""
     val status: String get() = listOf(statusMove, statusSkill).filter { it.isNotEmpty() }.joinToString("  |  ")
 
-    @Synchronized fun setMove(me: CoachTrack?, enemies: List<CoachTrack>, marker: CoachPt?) {
+    @Synchronized fun setMove(me: CoachTrack?, enemies: List<CoachTrack>, marker: CoachPt?, camX: Float, camY: Float) {
         val o = snap
-        snap = CoachSnap(me, enemies, marker, o.skills, o.skillsAt)
+        snap = CoachSnap(me, enemies, marker, camX, camY, o.skills, o.skillsAt)
     }
 
     @Synchronized fun setSkills(skills: List<CoachSkill>, at: Long) {
         val o = snap
-        snap = CoachSnap(o.me, o.enemies, o.marker, skills, at)
+        snap = CoachSnap(o.me, o.enemies, o.marker, o.capCamX, o.capCamY, skills, at)
     }
 
     @Synchronized fun clear() {
@@ -143,42 +155,118 @@ object CoachState {
     }
 }
 
-/** Ghép đối tượng giữa các lần nhận diện (ưu tiên cùng tên, rồi điểm gần nhất) và tính vận tốc (EMA). Không còn trên màn hình thì bỏ. */
+/**
+ * Ước lượng chuyển động chung của nền giữa hai khung hình liên tiếp (tịnh tiến), để biết phần nào do camera/người chơi di chuyển.
+ * camX/camY: tổng độ trượt của nền trên màn hình tính từ lúc bật (đơn vị: bề rộng / chiều cao màn hình).
+ * bad: số lần ước lượng không chắc (nền phẳng, camera quay nhanh, cảnh thay đổi mạnh). Giữa hai lần chụp mà bad đổi thì không kết luận hướng.
+ */
+object CoachMotion {
+    private const val GW = 64
+    private const val GH = 36
+    private const val RX = 10
+    private const val RY = 7
+
+    @Volatile var camX = 0f
+    @Volatile var camY = 0f
+    @Volatile var bad = 0
+    private var prev: IntArray? = null
+
+    @Synchronized fun reset() { prev = null; camX = 0f; camY = 0f; bad = 0 }
+
+    /** cur: lưới độ sáng GW x GH của khung hiện tại. */
+    @Synchronized fun feed(cur: IntArray) {
+        val pv = prev
+        prev = cur
+        if (pv == null || cur.size != GW * GH || pv.size != cur.size) return
+        val x0 = 12; val x1 = 52; val y0 = 8; val y1 = 28      // chỉ so vùng giữa, bỏ rìa nơi hay có nút bấm đứng yên
+        var zero = 0
+        var best = Int.MAX_VALUE; var bsx = 0; var bsy = 0
+        var sum = 0L; var n = 0
+        for (sy in -RY..RY) for (sx in -RX..RX) {
+            var c = 0
+            for (y in y0 until y1) {
+                val row = y * GW; val prow = (y - sy) * GW
+                for (x in x0 until x1) c += abs(cur[row + x] - pv[prow + x - sx])
+            }
+            if (sx == 0 && sy == 0) zero = c
+            if (c < best) { best = c; bsx = sx; bsy = sy }
+            sum += c; n++
+        }
+        val cnt = ((x1 - x0) * (y1 - y0)).toFloat()
+        val zeroMean = zero / cnt
+        val bestMean = best / cnt
+        val avgMean = sum.toFloat() / n / cnt
+        when {
+            zeroMean < 3f -> { }   // cảnh gần như đứng yên: nền không dịch
+            bestMean < 20f && bestMean < avgMean * 0.6f && abs(bsx) < RX && abs(bsy) < RY -> {
+                camX += bsx / GW.toFloat(); camY += bsy / GH.toFloat()
+            }
+            else -> bad++          // không chắc: không đoán bừa
+        }
+    }
+}
+
+/** Ghép đối tượng giữa các lần nhận diện (ưu tiên cùng tên, rồi điểm gần nhất) và tính vận tốc so với nền. Không còn trên màn hình thì bỏ. */
 class CoachTracker(private val maxJump: Float = 0.25f) {
-    private class T(var x: Float, var y: Float, var t: Long, var name: String) { var vx = 0f; var vy = 0f; var hits = 1 }
+    private class T(var x: Float, var y: Float, var t: Long, var name: String, var cx: Float, var cy: Float, var cbad: Int) {
+        var vx = 0f; var vy = 0f; var hits = 1; var sure = 0; var hasV = false
+        var state = CoachTrack.UNSURE
+    }
     private val list = ArrayList<T>()
+    private val moveThr = 0.03f   // bề rộng màn hình / giây, so với nền
 
-    fun clear() = list.clear()
+    @Synchronized fun clear() = list.clear()
 
-    fun update(points: List<CoachPt>, tCapture: Long): List<CoachTrack> {
+    @Synchronized fun update(points: List<CoachPt>, tCapture: Long, camX: Float, camY: Float, bad: Int, ar: Float): List<CoachTrack> {
         val free = ArrayList(list)
         val next = ArrayList<T>()
+        fun dist(t: T, p: CoachPt) = hypot(t.x + (camX - t.cx) - p.x, t.y + (camY - t.cy) - p.y)
         for (p in points) {
             var best: T? = null
             if (p.name.isNotEmpty()) {
-                best = free.filter { it.name == p.name }.minByOrNull { hypot(it.x - p.x, it.y - p.y) }
-                if (best != null && hypot(best.x - p.x, best.y - p.y) >= maxJump * 2) best = null
+                best = free.filter { it.name == p.name }.minByOrNull { dist(it, p) }
+                if (best != null && dist(best, p) >= maxJump * 2) best = null
             }
             if (best == null) {
-                best = free.minByOrNull { hypot(it.x - p.x, it.y - p.y) }
-                if (best != null && hypot(best.x - p.x, best.y - p.y) >= maxJump) best = null
+                best = free.minByOrNull { dist(it, p) }
+                if (best != null && dist(best, p) >= maxJump) best = null
             }
             if (best != null) {
                 free.remove(best)
                 val dt = (tCapture - best.t) / 1000f
                 if (dt > 0.2f) {
-                    val nvx = (p.x - best.x) / dt
-                    val nvy = (p.y - best.y) / dt
-                    if (best.hits == 1) { best.vx = nvx; best.vy = nvy }
-                    else { best.vx = best.vx * 0.4f + nvx * 0.6f; best.vy = best.vy * 0.4f + nvy * 0.6f }
+                    if (bad == best.cbad) {
+                        // dịch chuyển thật = dịch chuyển trên màn hình trừ phần nền đã trượt
+                        val dx = p.x - best.x - (camX - best.cx)
+                        val dy = p.y - best.y - (camY - best.cy)
+                        val nvx = dx / dt; val nvy = dy / dt
+                        val spd = hypot(nvx, nvy * ar)
+                        if (spd >= moveThr) {
+                            val cons = !best.hasV ||
+                                (best.vx * nvx + best.vy * nvy * ar * ar) > 0.3f * hypot(best.vx, best.vy * ar) * spd
+                            best.sure = if (cons) best.sure + 1 else 1
+                            if (best.hasV) { best.vx = best.vx * 0.4f + nvx * 0.6f; best.vy = best.vy * 0.4f + nvy * 0.6f }
+                            else { best.vx = nvx; best.vy = nvy }
+                            best.hasV = true
+                            best.state = if (best.sure >= 2) CoachTrack.MOVING else CoachTrack.UNSURE
+                        } else {
+                            best.sure = 0; best.vx = 0f; best.vy = 0f; best.hasV = false
+                            best.state = CoachTrack.STILL
+                        }
+                    } else {
+                        // giữa hai lần chụp nền ước lượng không chắc: không kết luận
+                        best.sure = 0; best.vx = 0f; best.vy = 0f; best.hasV = false
+                        best.state = CoachTrack.UNSURE
+                    }
                     best.hits++
                 }
                 best.x = p.x; best.y = p.y; best.t = tCapture
+                best.cx = camX; best.cy = camY; best.cbad = bad
                 if (p.name.isNotEmpty()) best.name = p.name
                 next.add(best)
-            } else next.add(T(p.x, p.y, tCapture, p.name))
+            } else next.add(T(p.x, p.y, tCapture, p.name, camX, camY, bad))
         }
         list.clear(); list.addAll(next)
-        return next.map { CoachTrack(it.x, it.y, it.t, it.vx, it.vy, it.hits, it.name) }
+        return next.map { CoachTrack(it.x, it.y, it.t, it.vx, it.vy, it.hits, it.name, it.cx, it.cy, it.state) }
     }
 }

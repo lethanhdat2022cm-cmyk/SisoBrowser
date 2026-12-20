@@ -141,6 +141,8 @@ class CoachService : Service() {
     private var lastCall = 0L
     private val reqCount = IntArray(2)
     private var prevLuma: IntArray? = null
+    private var lastMotion = 0L
+    private var lastLandscape: Boolean? = null
     private val meTracker = CoachTracker()
     private val enTracker = CoachTracker()
 
@@ -231,7 +233,7 @@ class CoachService : Service() {
             val r = newReader()
             vd = mp.createVirtualDisplay("siso-coach", fw, fh, resources.displayMetrics.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, null)
-            CoachState.clear()
+            CoachState.clear(); CoachMotion.reset()
             CoachState.statusMove = "AI · chờ khung hình"
             addOverlay()
             running = true
@@ -255,7 +257,7 @@ class CoachService : Service() {
         if (fs[0] == fw && fs[1] == fh) return
         fw = fs[0]; fh = fs[1]
         val old = reader
-        wh?.post { prevLuma = null; meTracker.clear(); enTracker.clear() }
+        wh?.post { prevLuma = null; meTracker.clear(); enTracker.clear(); CoachMotion.reset() }
         val r = newReader()
         try { vd?.resize(fw, fh, resources.displayMetrics.densityDpi); vd?.surface = r.surface } catch (e: Throwable) { }
         try { old?.setOnImageAvailableListener(null, null); old?.close() } catch (e: Throwable) { }
@@ -299,7 +301,8 @@ class CoachService : Service() {
             val wantSkill = p.getBoolean("coach_skill", true)
             val dueMove = wantMove && !busy[0].get() && now - lastReq[0] >= tick[0]
             val dueSkill = wantSkill && !busy[1].get() && now - lastReq[1] >= tick[1]
-            if (!dueMove && !dueSkill) return
+            val needMotion = wantMove && now - lastMotion >= 200L
+            if (!dueMove && !dueSkill && !needMotion) return
 
             val pl = img.planes[0]
             val w = img.width; val h = img.height
@@ -307,11 +310,26 @@ class CoachService : Service() {
             val full = Bitmap.createBitmap(rowPx, h, Bitmap.Config.ARGB_8888)
             full.copyPixelsFromBuffer(pl.buffer)
             val bmp = if (rowPx != w) Bitmap.createBitmap(full, 0, 0, w, h) else full
-            handleBitmap(bmp, now, dueMove, dueSkill)
+            if (needMotion) { lastMotion = now; motionStep(bmp) }
+            if (dueMove || dueSkill) handleBitmap(bmp, now, dueMove, dueSkill)
         } catch (e: Throwable) {
         } finally {
             try { img.close() } catch (e: Throwable) { }
         }
+    }
+
+    /** Cập nhật ước lượng chuyển động nền từ một khung hình (chạy trên luồng nền). */
+    private fun motionStep(bmp: Bitmap) {
+        val land = bmp.width >= bmp.height
+        if (lastLandscape != null && lastLandscape != land) {   // xoay màn hình: bỏ hết dữ liệu cũ
+            meTracker.clear(); enTracker.clear(); CoachMotion.reset(); prevLuma = null
+        }
+        lastLandscape = land
+        var g = bmp
+        while (g.width / 2 >= 64 && g.height / 2 >= 36) g = Bitmap.createScaledBitmap(g, g.width / 2, g.height / 2, true)
+        g = Bitmap.createScaledBitmap(g, 64, 36, true)
+        val px = IntArray(64 * 36); g.getPixels(px, 0, 64, 0, 0, 64, 36)
+        CoachMotion.feed(IntArray(px.size) { val c = px[it]; (Color.red(c) * 3 + Color.green(c) * 6 + Color.blue(c)) / 10 })
     }
 
     /** Dùng chung cho cả hai cách chụp: bỏ qua khi màn hình đứng yên, nén JPEG rồi gửi Gemini theo từng luồng đang tới hạn. */
@@ -335,9 +353,11 @@ class CoachService : Service() {
         bmp.compress(Bitmap.CompressFormat.JPEG, 75, bos)
         val jpeg = bos.toByteArray()
         val tCapture = System.currentTimeMillis()    // mốc để bù độ trễ
+        val cx = CoachMotion.camX; val cy = CoachMotion.camY; val cb = CoachMotion.bad   // vị trí nền lúc chụp
+        val ar = bmp.height.toFloat() / bmp.width.coerceAtLeast(1)
         lastCall = now
-        if (dueMove) { busy[0].set(true); lastReq[0] = now; net?.execute { call(Coach.MOVE, jpeg, tCapture) } }
-        if (dueSkill) { busy[1].set(true); lastReq[1] = now; net?.execute { call(Coach.SKILL, jpeg, tCapture) } }
+        if (dueMove) { busy[0].set(true); lastReq[0] = now; net?.execute { call(Coach.MOVE, jpeg, tCapture, cx, cy, cb, ar) } }
+        if (dueSkill) { busy[1].set(true); lastReq[1] = now; net?.execute { call(Coach.SKILL, jpeg, tCapture, cx, cy, cb, ar) } }
     }
 
     // ---------------------------------------------------------------- chụp bằng Trợ năng (không hộp thoại xin quyền)
@@ -350,7 +370,7 @@ class CoachService : Service() {
             val ht = HandlerThread("siso-coach"); ht.start()
             worker = ht; wh = Handler(ht.looper)
             net = Executors.newFixedThreadPool(2)
-            CoachState.clear()
+            CoachState.clear(); CoachMotion.reset()
             CoachState.statusMove = "AI · chờ khung hình"
             a11yMode = true
             addOverlay(secure = false)   // chụp bằng Trợ năng không chấp nhận cửa sổ FLAG_SECURE nên lớp phủ được ẩn tạm lúc chụp
@@ -381,9 +401,11 @@ class CoachService : Service() {
         val wantSkill = p.getBoolean("coach_skill", true)
         val dueMove = wantMove && !busy[0].get() && now - lastReq[0] >= tick[0]
         val dueSkill = wantSkill && !busy[1].get() && now - lastReq[1] >= tick[1]
-        if (!dueMove && !dueSkill) return
+        val needMotion = wantMove && now - lastMotion >= 500L
+        if (!dueMove && !dueSkill && !needMotion) return
+        val due = dueMove || dueSkill
         capturingA11y.set(true)
-        ui.post { overlay?.visibility = View.INVISIBLE }          // ẩn mũi tên để Gemini không đọc nhầm nhãn của chính mình
+        if (due) ui.post { overlay?.visibility = View.INVISIBLE }   // ẩn mũi tên để Gemini không đọc nhầm nhãn của chính mình
         wh?.postDelayed({
             try {
                 s.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, Executor { r -> wh?.post(r) },
@@ -398,7 +420,8 @@ class CoachService : Service() {
                                 if (full != null) {
                                     val f = 720f / minOf(full.width, full.height).coerceAtLeast(1)
                                     val small = Bitmap.createScaledBitmap(full, (full.width * f).toInt().coerceAtLeast(64), (full.height * f).toInt().coerceAtLeast(64), true)
-                                    handleBitmap(small, SystemClock.uptimeMillis(), dueMove, dueSkill)
+                                    if (needMotion || due) { lastMotion = SystemClock.uptimeMillis(); motionStep(small) }
+                                    if (due) handleBitmap(small, SystemClock.uptimeMillis(), dueMove, dueSkill)
                                 }
                             } catch (e: Throwable) {
                             } finally { capturingA11y.set(false) }
@@ -413,18 +436,18 @@ class CoachService : Service() {
                 ui.post { overlay?.visibility = View.VISIBLE }
                 capturingA11y.set(false)
             }
-        }, 120)
+        }, if (due) 120L else 0L)
     }
 
     private fun setStatus(kind: Int, s: String) { if (kind == Coach.MOVE) CoachState.statusMove = s else CoachState.statusSkill = s }
 
-    private fun call(kind: Int, jpeg: ByteArray, tCapture: Long) {
+    private fun call(kind: Int, jpeg: ByteArray, tCapture: Long, cx: Float, cy: Float, cb: Int, ar: Float) {
         val tag = if (kind == Coach.MOVE) "Đi" else "Skill"
         try {
             setStatus(kind, "$tag · đang phân tích…")
             val j = JSONObject(GeminiApi.analyze(this, jpeg, kind))
             reqCount[kind]++
-            if (kind == Coach.MOVE) applyMove(j, tCapture) else applySkills(j, tCapture)
+            if (kind == Coach.MOVE) applyMove(j, tCapture, cx, cy, cb, ar) else applySkills(j, tCapture)
             tick[kind] = if (kind == Coach.MOVE) baseTick else skillBase()
             val lag = (System.currentTimeMillis() - tCapture) / 1000.0
             setStatus(kind, "$tag · trễ %.1fs · %d lượt".format(lag, reqCount[kind]))
@@ -450,14 +473,14 @@ class CoachService : Service() {
         return CoachPt(x.toFloat().coerceIn(0f, 1f), y.toFloat().coerceIn(0f, 1f), o.optString("name", "").trim().take(24))
     }
 
-    private fun applyMove(j: JSONObject, tCapture: Long) {
+    private fun applyMove(j: JSONObject, tCapture: Long, cx: Float, cy: Float, cb: Int, ar: Float) {
         val meP = pt(j.optJSONObject("me"))
         val en = j.optJSONArray("enemies")
         val enP = (0 until (en?.length() ?: 0)).mapNotNull { pt(en!!.optJSONObject(it)) }
         CoachState.setMove(
-            meTracker.update(listOfNotNull(meP), tCapture).firstOrNull(),
-            enTracker.update(enP, tCapture),
-            pt(j.optJSONObject("marker")))
+            meTracker.update(listOfNotNull(meP), tCapture, cx, cy, cb, ar).firstOrNull(),
+            enTracker.update(enP, tCapture, cx, cy, cb, ar),
+            pt(j.optJSONObject("marker")), cx, cy)
     }
 
     private fun applySkills(j: JSONObject, tCapture: Long) {
@@ -570,34 +593,36 @@ internal class CoachOverlay(c: Context, private val onRotate: () -> Unit) : View
         val stale = 9000L   // dữ liệu cũ quá thì thôi không vẽ
         val lines = ArrayList<Pair<String, Int>>()   // chữ dự đoán gom về giữa màn hình cho dễ đọc
 
-        label(cv, CoachState.status, w - 8f * d, 12f * d, Color.WHITE, 150, true)
+        labelCenter(cv, CoachState.status, w / 2f, h - 36f * d, Color.WHITE, 150)
 
         val me = s.me?.takeIf { now - it.t < stale }
         val m0 = me?.at(now, 0); val m1 = me?.at(now, ah)
-        val meSpeed = if (me != null) hypot(me.vx * w, me.vy * h) / w else 0f   // đơn vị: bề rộng màn hình / giây
+        // chỉ tin vận tốc của mình khi chắc chắn đang di chuyển (đã trừ chuyển động camera)
+        val meSpeed = if (me != null && me.state == CoachTrack.MOVING) hypot(me.vx * w, me.vy * h) / w else 0f
 
         if (me != null && m0 != null && m1 != null) {
-            val alpha = if (me.hits >= 3) 255 else 120
             val mk = s.marker
             if (showEta && mk != null && meSpeed > 0.03f) {
-                val eta = hypot((mk.x - m0.x) * w, (mk.y - m0.y) * h) / (meSpeed * w)
+                // điểm đánh dấu gắn với nền nên trượt theo nền từ lúc chụp tới giờ
+                val mx = mk.x + CoachMotion.camX - s.capCamX; val my = mk.y + CoachMotion.camY - s.capCamY
+                val eta = hypot((mx - m0.x) * w, (my - m0.y) * h) / (meSpeed * w)
                 if (eta < 60f) lines.add(Pair("Tới nơi ~%.1fs".format(eta), 0xFFFFEB78.toInt()))
             }
         }
 
-        // Mọi địch được dự đoán đều có mũi tên chỉ: có hướng đi thì mũi tên hướng đi, chưa rõ hướng hoặc đứng yên thì mũi tên chỉ xuống đầu
+        // Chỉ vẽ mũi tên khi CHẮC CHẮN địch tự di chuyển (đã trừ chuyển động của camera/người chơi).
+        // Chưa chắc hoặc đứng yên thì không vẽ gì lên địch, chỉ ghi một dòng ở khối chữ giữa màn hình.
         var unsure = false
         if (showEnemy || alertOnly) for (e in s.enemies) {
             if (now - e.t > stale) continue
             if (alertOnly || !showEnemy) { unsure = true; continue }
-            val e0 = e.at(now, 0); val e1 = e.at(now, ah)
             val who = if (e.name.isNotEmpty()) e.name else "Địch"
             val spd = hypot(e.vx * w, e.vy * h) / w
-            if (e.hits >= 2 && spd >= 0.03f) {
-                val alpha = if (e.hits >= 3) 255 else 150   // mờ khi mới có hai lần nhận diện, hướng còn chưa chắc
+            if (e.state == CoachTrack.MOVING && spd >= 0.03f) {
+                val e0 = e.at(now, 0); val e1 = e.at(now, ah)
                 val tx = (e1.x * w).coerceIn(0f, w); val ty = (e1.y * h).coerceIn(0f, h)
-                arrow(cv, e0.x * w, e0.y * h, tx, ty, 0xFFFF5050.toInt(), alpha)
-                labelCenter(cv, who, e0.x * w, e0.y * h - 26f * d, 0xFFFFFFFF.toInt(), alpha)   // tên trên đầu, để không nhầm với đồng đội
+                arrow(cv, e0.x * w, e0.y * h, tx, ty, 0xFFFF5050.toInt(), 255)
+                labelCenter(cv, who, e0.x * w, e0.y * h - 26f * d, 0xFFFFFFFF.toInt(), 255)   // tên trên đầu, để không nhầm với đồng đội
                 var rel = ""
                 if (m0 != null && m1 != null) {
                     val d0 = hypot((e0.x - m0.x) * w, (e0.y - m0.y) * h); val d1 = hypot((e1.x - m1.x) * w, (e1.y - m1.y) * h)
@@ -605,10 +630,7 @@ internal class CoachOverlay(c: Context, private val onRotate: () -> Unit) : View
                 }
                 lines.add(Pair(who + " " + dirName(e.vx * w, e.vy * h) + rel, 0xFFFF9696.toInt()))
             } else {
-                val ex = (e0.x * w).coerceIn(0f, w); val ey = e0.y * h
-                arrow(cv, ex, ey - 46f * d, ex, ey - 22f * d, 0xFFFF5050.toInt(), 255)
-                labelCenter(cv, who, ex, ey - 52f * d, 0xFFFFFFFF.toInt(), 255)
-                lines.add(Pair(who + if (e.hits >= 2) " đứng yên" else " chưa rõ hướng", 0xFFFF9696.toInt()))
+                lines.add(Pair(who + if (e.state == CoachTrack.STILL) " đứng yên" else " chưa chắc hướng", 0xFFBBBBBB.toInt()))
             }
         }
 

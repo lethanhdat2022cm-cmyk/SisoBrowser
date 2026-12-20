@@ -1,5 +1,6 @@
 package com.siso.browser
 
+import android.accessibilityservice.AccessibilityService
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
@@ -10,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -35,6 +37,9 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import java.nio.ByteBuffer
+import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -47,6 +52,13 @@ class PredictActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         if (PredictService.running) { PredictService.stop(this); finish(); return }
+        if (PredictService.a11yReady()) {
+            // Chụp bằng Trợ năng: không cần hộp thoại xin quyền ghi màn hình, bật thẳng không rời game
+            try {
+                ContextCompat.startForegroundService(this, Intent(this, PredictService::class.java).setAction(PredictService.ACTION_START_A11Y))
+            } catch (e: Throwable) { Toast.makeText(this, "Không bật được dự đoán", Toast.LENGTH_LONG).show() }
+            finish(); return
+        }
         try {
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             @Suppress("DEPRECATION")
@@ -81,12 +93,28 @@ internal class PredItem(val x: Float, val y: Float, val px: Float, val py: Float
 class PredictService : Service() {
     companion object {
         const val ACTION_START = "com.siso.browser.PRED_START"
+        const val ACTION_START_A11Y = "com.siso.browser.PRED_START_A11Y"
         const val ACTION_STOP = "com.siso.browser.PRED_STOP"
         const val CHAN = "siso_pred"
         const val NOTIF = 4110
 
+        /** Các màu mũi tên cho người dùng tự chọn. pref "pred_arrow_idx" = -1 nghĩa là tự động (chọn màu tương phản nhất với màu địch). */
+        val ARROW_COLORS = intArrayOf(0xFFFFE600.toInt(), 0xFF00E5FF.toInt(), 0xFFFF2DFF.toInt(), 0xFF7CFF3A.toInt(), 0xFFFFFFFF.toInt(), 0xFFFF3B30.toInt())
+
         @Volatile var running = false
         @Volatile private var inst: PredictService? = null
+
+        /** Chụp màn hình bằng dịch vụ Trợ năng (Android 11+, đã bật Siso Auto Click): không cần hộp thoại xin quyền, không rời game. */
+        fun a11yReady(): Boolean = Build.VERSION.SDK_INT >= 30 && ClickerService.inst != null
+
+        /** Gọi sau khi đổi "pred_arrow_idx" từ bảng cài đặt để overlay đang chạy đổi màu ngay, không cần tắt bật lại. */
+        fun refreshArrow(c: Context) {
+            val s = inst ?: return
+            s.ui.post {
+                s.overlay?.arrowColor = s.resolvedArrowColor(s.p.getInt("pred_col", 0))
+                s.overlay?.postInvalidate()
+            }
+        }
 
         fun stop(c: Context) {
             if (!running) return
@@ -116,6 +144,8 @@ class PredictService : Service() {
     private var calib: View? = null
     private var fw = 0
     private var fh = 0
+    private var a11yMode = false
+    private val capturingA11y = AtomicBoolean(false)
 
     // ---- bộ đệm xử lý (chỉ dùng trên luồng nền)
     private var frame = ByteArray(0)
@@ -143,6 +173,13 @@ class PredictService : Service() {
                     stopForeground(true); stopSelf()
                 }
             }
+            ACTION_START_A11Y -> {
+                startFg(false)
+                if (!beginA11y()) {
+                    toast("Không bật được dự đoán")
+                    stopForeground(true); stopSelf()
+                }
+            }
             else -> finish()
         }
         return START_NOT_STICKY
@@ -151,7 +188,7 @@ class PredictService : Service() {
     private fun toast(s: String) { ui.post { Toast.makeText(this, s, Toast.LENGTH_LONG).show() } }
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun startFg() {
+    private fun startFg(projectionMode: Boolean = true) {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26)
             nm.createNotificationChannel(NotificationChannel(CHAN, "Dự đoán hướng địch", NotificationManager.IMPORTANCE_LOW))
@@ -163,8 +200,13 @@ class PredictService : Service() {
             .setContentText("Chạm Tắt để dừng")
             .addAction(0, "Tắt", stop)
             .setOngoing(true).build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        else startForeground(NOTIF, n)
+        if (projectionMode) {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            else startForeground(NOTIF, n)
+        } else {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(NOTIF, n)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -220,6 +262,7 @@ class PredictService : Service() {
 
     /** Xoay màn hình: tạo lại khung hình đúng kích thước mới. */
     private fun rebuildCapture() {
+        if (a11yMode) return   // chế độ Trợ năng tự lấy đúng kích thước ở mỗi lần chụp, không cần dựng lại VirtualDisplay
         val fs = frameSize()
         if (fs[0] == fw && fs[1] == fh) return
         fw = fs[0]; fh = fs[1]
@@ -245,7 +288,7 @@ class PredictService : Service() {
     private fun addOverlay() {
         val v = PredictOverlay(this) { ui.post { rebuildCapture() } }
         v.status = if (p.contains("pred_col")) "DỰ ĐOÁN" else "Chưa chọn màu địch"
-        v.arrowColor = arrowColorFor(p.getInt("pred_col", 0))
+        v.arrowColor = resolvedArrowColor(p.getInt("pred_col", 0))
         try { wm.addView(v, overlayLp(false)); overlay = v } catch (e: Exception) { }
     }
 
@@ -256,6 +299,87 @@ class PredictService : Service() {
             val dr = Color.red(c) - Color.red(target); val dg = Color.green(c) - Color.green(target); val db = Color.blue(c) - Color.blue(target)
             dr * dr + dg * dg + db * db
         } ?: cands[0]
+    }
+
+    /** Màu mũi tên người dùng tự chọn trong cài đặt; "pred_arrow_idx" vắng hoặc -1 thì tự động chọn theo màu địch. */
+    private fun resolvedArrowColor(target: Int): Int {
+        val idx = p.getInt("pred_arrow_idx", -1)
+        return if (idx in ARROW_COLORS.indices) ARROW_COLORS[idx] else arrowColorFor(target)
+    }
+
+    // ---------------------------------------------------------------- chụp bằng Trợ năng (không hộp thoại xin quyền, không rời game)
+
+    private fun beginA11y(): Boolean {
+        return try {
+            wm = getSystemService(WINDOW_SERVICE) as WindowManager
+            val fs = frameSize(); fw = fs[0]; fh = fs[1]
+            val ht = HandlerThread("siso-predict"); ht.start()
+            worker = ht; wh = Handler(ht.looper)
+            a11yMode = true
+            addOverlay()
+            inst = this
+            running = true
+            if (!p.contains("pred_col")) ui.postDelayed({ startCalib() }, 700L)
+            wh?.postDelayed(a11yLoop, 400)
+            true
+        } catch (e: Throwable) {
+            finish(quiet = true)
+            false
+        }
+    }
+
+    private val a11yLoop = object : Runnable {
+        override fun run() {
+            if (!running || !a11yMode) return
+            try { a11yTick() } catch (e: Throwable) { capturingA11y.set(false) }
+            wh?.postDelayed(this, 120)
+        }
+    }
+
+    private fun a11yTick() {
+        if (capturingA11y.get()) return
+        val s = ClickerService.inst
+        if (s == null || Build.VERSION.SDK_INT < 30) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastProc < 45L) return
+        capturingA11y.set(true)
+        ui.post { overlay?.visibility = View.INVISIBLE }   // ẩn mũi tên của chính mình để không bị nhận nhầm là địch
+        wh?.postDelayed({
+            try {
+                s.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, Executor { r -> wh?.post(r) },
+                    object : AccessibilityService.TakeScreenshotCallback {
+                        override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
+                            ui.post { overlay?.visibility = View.VISIBLE }
+                            try {
+                                val hb = r.hardwareBuffer
+                                val full = Bitmap.wrapHardwareBuffer(hb, r.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
+                                hb.close()
+                                if (full != null) onA11yBitmap(full, now)
+                            } catch (e: Throwable) {
+                            } finally { capturingA11y.set(false) }
+                        }
+                        override fun onFailure(errorCode: Int) {
+                            ui.post { overlay?.visibility = View.VISIBLE }
+                            capturingA11y.set(false)
+                        }
+                    })
+            } catch (e: Throwable) { capturingA11y.set(false) }
+        }, 16)
+    }
+
+    /** Thu nhỏ ảnh chụp bằng Trợ năng về đúng khổ dùng chung với process()/doPick(), rồi xử lý như một khung hình bình thường. */
+    private fun onA11yBitmap(full: Bitmap, now: Long) {
+        val fs = frameSize()
+        if (fs[0] != fw || fs[1] != fh) { fw = fs[0]; fh = fs[1]; tracks.clear() }
+        val small = if (full.width == fw && full.height == fh) full else Bitmap.createScaledBitmap(full, fw, fh, true)
+        val rs = fw * 4
+        val need = rs * fh
+        if (frame.size < need) frame = ByteArray(need)
+        val buf = ByteBuffer.wrap(frame, 0, need)
+        small.copyPixelsToBuffer(buf)
+        lastProc = now
+        pickReq?.let { pickReq = null; doPick(it[0], it[1], fw, fh, rs) }
+        if (p.contains("pred_col")) process(fw, fh, rs, now) else overlay?.let { it.items = emptyList(); it.postInvalidate() }
     }
 
     // ---------------------------------------------------------------- chọn màu địch
@@ -310,7 +434,7 @@ class PredictService : Service() {
         p.edit().putInt("pred_col", col).apply()
         tracks.clear()
         ui.post {
-            overlay?.arrowColor = arrowColorFor(col)
+            overlay?.arrowColor = resolvedArrowColor(col)
             overlay?.status = "DỰ ĐOÁN"
             overlay?.postInvalidate()
             Toast.makeText(this, "Đã lấy màu địch. Địch phải đang hiện trên màn hình thì mới bám được", Toast.LENGTH_LONG).show()
@@ -436,6 +560,7 @@ class PredictService : Service() {
     private fun finish(quiet: Boolean = false) {
         val was = running
         running = false
+        a11yMode = false
         inst = null
         endCalib()
         overlay?.let { try { wm.removeView(it) } catch (e: Exception) { } }
@@ -448,6 +573,7 @@ class PredictService : Service() {
         projection = null
         try { reader?.close() } catch (e: Throwable) { }
         reader = null
+        wh?.removeCallbacksAndMessages(null)
         try { worker?.quitSafely() } catch (e: Throwable) { }
         worker = null; wh = null
         if (was && !quiet) toast("Đã tắt dự đoán")
@@ -495,9 +621,13 @@ internal class PredictOverlay(c: Context, private val onRotate: () -> Unit) : Vi
         val sx = w / fw.coerceAtLeast(1); val sy = h / fh.coerceAtLeast(1)
         val col = arrowColor
         line.color = col; head.color = col; ring.color = col; ring.alpha = 170
-        // dòng trạng thái rất nhỏ ở góc trên bên phải
+        // dòng trạng thái rất nhỏ, canh giữa, gần mép dưới màn hình
         txt.alpha = 150; txtBg.alpha = 90
-        label(cv, status, w - 8f * d, 12f * d, true)
+        val stw = txt.measureText(status)
+        val stx = (w - stw) / 2f
+        val sty = h - 36f * d
+        cv.drawText(status, stx, sty, txtBg)
+        cv.drawText(status, stx, sty, txt)
         txt.alpha = 255; txtBg.alpha = 255
         for (it in items) {
             val x = it.x * sx; val y = it.y * sy
