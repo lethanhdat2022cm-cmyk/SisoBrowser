@@ -26,7 +26,6 @@ import android.os.Looper
 import android.util.Base64
 import android.view.Gravity
 import android.view.WindowManager
-import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import org.json.JSONArray

@@ -691,6 +691,7 @@ class OsActivity : AppCompatActivity() {
                 "term" -> Intent(this@OsActivity, TerminalActivity::class.java)
                 "clicker" -> Intent(this@OsActivity, ClickerActivity::class.java)
                 "filemgr" -> Intent(this@OsActivity, FileManagerActivity::class.java)
+                "media" -> Intent(this@OsActivity, MediaLibraryActivity::class.java)
                 "clean" -> Intent(this@OsActivity, CleanActivity::class.java)
                 "adscan" -> Intent(this@OsActivity, AdScanActivity::class.java)
                 "browser" -> Intent(this@OsActivity, MainActivity::class.java)
@@ -799,6 +800,40 @@ class OsActivity : AppCompatActivity() {
                 }
             } catch (e: Throwable) { "" }
         }
+        // ---- sửa đổi tệp: chỉ trong bộ nhớ máy, trả về false nếu không làm được
+        private fun target(path: String): java.io.File? {
+            val f = java.io.File(path).canonicalFile
+            return if (inRoot(f) && f.path != fsRoot().canonicalPath) f else null
+        }
+        private fun goodName(n: String) = n.isNotBlank() && !n.contains('/') && n != "." && n != ".."
+
+        @JavascriptInterface fun fsWrite(path: String, text: String): Boolean = try {
+            val f = target(path)!!
+            // tệp lớn hơn phần đã đọc, hoặc không phải UTF-8, mà ghi đè thì mất dữ liệu
+            if (f.exists()) {
+                require(f.isFile && f.length() <= 200_000)
+                Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(f.readBytes()))
+            }
+            f.writeText(text)
+            true
+        } catch (e: Throwable) { false }
+
+        @JavascriptInterface fun fsNew(dir: String, name: String, folder: Boolean): Boolean = try {
+            val f = target(dir + "/" + name)!!
+            require(goodName(name) && !f.exists())
+            if (folder) f.mkdir() else f.createNewFile()
+        } catch (e: Throwable) { false }
+
+        @JavascriptInterface fun fsRename(path: String, name: String): Boolean = try {
+            val f = target(path)!!
+            val to = java.io.File(f.parentFile, name)
+            require(goodName(name) && !to.exists())
+            f.renameTo(to)
+        } catch (e: Throwable) { false }
+
+        /** Chỉ xóa tệp và thư mục rỗng, tránh mất cả cây thư mục vì một lần chạm. */
+        @JavascriptInterface fun fsDelete(path: String): Boolean = try { target(path)!!.delete() } catch (e: Throwable) { false }
+
         @JavascriptInterface fun fsOpen(path: String): Boolean {
             return try {
                 val f = java.io.File(path).canonicalFile
