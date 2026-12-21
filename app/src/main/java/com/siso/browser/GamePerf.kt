@@ -150,7 +150,7 @@ object GamePerf {
                 val ai = try { pm.getApplicationInfo(pkg, 0) } catch (e: Throwable) { return@forEachIndexed }
                 if ((ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0) return@forEachIndexed
                 val mb = (infos.getOrNull(idx)?.totalPss ?: 0) / 1024L
-                out.add(RamApp(pkg, pm.getApplicationLabel(ai).toString(), try { pm.getApplicationIcon(ai) } catch (e: Throwable) { null }, mb))
+                out.add(RamApp(pkg, pm.getApplicationLabel(ai).toString(), try { MonoIcon.of(c, pm.getApplicationIcon(ai)) } catch (e: Throwable) { null }, mb))
             }
         } catch (e: Throwable) { }
         return out.distinctBy { it.pkg }.sortedByDescending { it.mb }
