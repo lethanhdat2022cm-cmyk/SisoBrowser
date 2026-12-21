@@ -27,7 +27,6 @@ import android.widget.RadioButton
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
@@ -614,7 +613,7 @@ class ClickerActivity : AppCompatActivity() {
     private fun scriptsPage() {
         add(text("Kịch bản", 24f, fg, true), 0)
         val list = st.scripts()
-        if (list.isEmpty()) add(text("Chưa có kịch bản nào. Đặt điểm nhấp rồi bấm ▣ trên thanh để lưu.", 12f, sub), 8)
+        if (list.isEmpty()) add(text("Chưa có kịch bản nào. Đặt điểm nhấp rồi bấm 💾 trên thanh để lưu.", 12f, sub), 8)
         else add(text("Chạm để chọn, nhấn giữ để xóa.", 12f, sub), 2)
         for (s in list) {
             val on = s.name == st.current
@@ -780,7 +779,7 @@ class ClickerActivity : AppCompatActivity() {
             // thanh điều khiển
             val bs = dp(st.int("barSize", 40)).toFloat()
             val dark = st.bool("barDark", false)
-            val glyphs = arrayOf("▶︎", "▣", "◐", "⚙︎", "✥", "⌂")
+            val glyphs = arrayOf("▶︎", "💾", "◐", "⚙︎", "✥", "⌂")
             val bw = bs + dp(8)
             val bh = glyphs.size * bs + dp(12)
             val sc = min(1f, (h - dp(20)) / bh)

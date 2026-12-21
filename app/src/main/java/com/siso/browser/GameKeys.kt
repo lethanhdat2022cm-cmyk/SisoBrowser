@@ -20,7 +20,6 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.RequiresApi
 import java.util.IdentityHashMap
@@ -784,13 +783,13 @@ class GameKeys(private val svc: ClickerService) {
         val m = selMarker
         val b = m?.bind
         if (m == null || b == null || b.type != KeyBind.VBTN || b.follow) {
-            toast("Chạm chọn một nút ảo (nút thường, không phải cần) trước, rồi bấm ＋ Điểm gốc"); return
+            toast("Chạm chọn một nút ảo (nút thường, không phải cần) trước, rồi bấm Điểm gốc"); return
         }
         if (b.extra.size >= KeyBind.MAX_EXTRA) { toast("Tối đa ${KeyBind.MAX_EXTRA + 1} điểm cho một nút"); return }
         pickPoint("Chạm vào điểm thứ ${b.extra.size + 2} của game (chạm cùng lúc với nút này)") { x, y ->
             b.extra.add(floatArrayOf(x, y))
             addMarker(b, true, b.extra.size - 1)
-            toast("Đã thêm điểm gốc ${b.extra.size + 1}. Kéo để chỉnh, ✕ để xoá riêng điểm đó, rồi bấm Lưu")
+            toast("Đã thêm điểm gốc ${b.extra.size + 1}. Kéo để chỉnh, nút X để xoá riêng điểm đó, rồi bấm Lưu")
         }
     }
 
@@ -940,7 +939,7 @@ class GameKeys(private val svc: ClickerService) {
         list.filter { it.type != KeyBind.MACRO }.forEach { addMarker(it, false); if (it.type == KeyBind.VBTN) { addMarker(it, true); it.extra.indices.forEach { i -> addMarker(it, true, i) } } }
         addEditBar()
         refreshVirtual()   // ẩn các nút ảo thật trong lúc chỉnh
-        toast(if (list.isEmpty()) "Bấm ＋ Nút dời rồi chạm 2 lần: nút gốc của game, rồi chỗ muốn đặt. Xong bấm Lưu" else "Kéo nút để chỉnh lại. Chạm nút để đổi phím, ✕ để xoá. Xong bấm Lưu")
+        toast(if (list.isEmpty()) "Bấm Nút dời rồi chạm 2 lần: nút gốc của game, rồi chỗ muốn đặt. Xong bấm Lưu" else "Kéo nút để chỉnh lại. Chạm nút để đổi phím, nút X để xoá. Xong bấm Lưu")
     }
 
     private fun addEditBar() {

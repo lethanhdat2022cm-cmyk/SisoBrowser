@@ -25,7 +25,6 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
@@ -84,7 +83,7 @@ class Lens(private val a: Activity, private val host: Host) {
         head.gravity = Gravity.CENTER_VERTICAL
         head.setPadding(dp(16), dp(8), dp(6), dp(6))
         val ttl = TextView(a)
-        ttl.text = "◎ Ống kính AI"
+        ttl.text = "📷 Ống kính AI"
         ttl.textSize = 17f
         ttl.setTextColor(fg)
         ttl.setTypeface(ttl.typeface, android.graphics.Typeface.BOLD)
