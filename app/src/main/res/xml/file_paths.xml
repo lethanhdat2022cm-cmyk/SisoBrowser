@@ -6,4 +6,6 @@
     <cache-path name="lens" path="lens/" />
     <!-- mở tệp thật từ app Tệp của SISO OS bằng app khác (chỉ đọc) -->
     <external-path name="ext" path="." />
+    <!-- Quản lý tệp (FileManagerActivity): mở/chia sẻ tệp ở thẻ nhớ và các thư mục khác -->
+    <root-path name="root" path="." />
 </paths>

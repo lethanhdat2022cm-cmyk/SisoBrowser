@@ -8,6 +8,14 @@ tiết kiệm dữ liệu, chọn công cụ tìm kiếm, đặt làm trình duy
 Mới thêm: chế độ đọc, đọc to trang (TTS), lưu trang thành PDF, mở lại tab vừa đóng,
 giữ màn hình sáng, chế độ game (toàn màn hình + khóa xoay), ẩn banner cookie, đếm số quảng cáo/theo dõi đã chặn.
 
+## v1.18.0 — Quản lý tệp và kho lưu trữ (kiểu RS Duyệt tập tin + ZArchiver)
+- Menu ⋮ → **Quản lý tệp** (cũng có nút "Quản lý tệp" trong hộp Tải xuống, mở thẳng thư mục Tải xuống/SisoBrowser). Lần đầu cần cấp quyền truy cập tệp.
+- Duyệt bộ nhớ trong và thẻ nhớ, đường dẫn bấm được, sắp xếp (tên, dung lượng, ngày, loại, đảo chiều), hiện/ẩn tệp ẩn, đánh dấu thư mục yêu thích, kéo xuống để làm mới, tìm theo tên trong cả thư mục con.
+- Nhấn giữ để chọn nhiều mục: sao chép, cắt, dán, xóa, đổi tên, chia sẻ, thông tin (dung lượng, MD5/SHA-1/SHA-256). Tạo thư mục / tệp văn bản mới. Việc dài có hộp tiến trình và nút Hủy.
+- **Nén**: ZIP (4 mức nén), TAR.GZ, TAR. **Xem và giải nén**: ZIP, JAR, APK, TAR, TAR.GZ, GZ; duyệt thư mục bên trong, mở thử từng tệp, giải nén tất cả hoặc riêng một thư mục, chọn nơi giải nén. Có chặn đường dẫn "../" thoát khỏi thư mục đích.
+- Tệp văn bản mở bằng Siso Code (sửa và lưu thẳng vào tệp gốc), tệp khác mở bằng ứng dụng hệ thống, APK bấm để cài.
+- Chưa hỗ trợ: 7z, RAR, BZ2, XZ và ZIP có mật khẩu (cần thêm thư viện ngoài).
+
 ## v1.17.50 — Chọn nguồn giọng đọc: Máy hoặc Gemini
 - Menu ⋮ → "Giọng đọc và tốc độ" và Cài đặt Hỗ trợ game có mục **Nguồn giọng: Máy / Gemini (AI)**. Máy chỉ có một giọng tiếng Việt thì chọn Gemini để có nhiều giọng: 6 giọng nữ, 6 giọng nam (chung, riêng nam, riêng nữ khi bật "Nhận giọng nam/nữ"). Tốc độ và âm lượng áp dụng cho cả hai nguồn.
 - Giọng Gemini cần mạng và tốn lượt Gemini cho mỗi câu, trễ thêm khoảng một giây. Hết lượt hoặc lỗi mạng thì câu đó tự đọc bằng giọng máy. Mặc định vẫn là giọng máy.

@@ -99,16 +99,28 @@ object GameAssist {
 
     // ---------------------------------------------------------------- Ping (thời gian kết nối TCP, không cần quyền đặc biệt)
 
+    private val pingHist = ArrayList<Int>()
+
     fun pingMs(hostPort: String): Int? {
         val i = hostPort.lastIndexOf(':')
         val host = if (i > 0) hostPort.substring(0, i) else hostPort
         val port = if (i > 0) hostPort.substring(i + 1).toIntOrNull() ?: 443 else 443
         val s = Socket()
-        return try {
+        val ms = try {
             val t0 = System.nanoTime()
             s.connect(InetSocketAddress(host, port), 1500)
             ((System.nanoTime() - t0) / 1_000_000L).toInt()
         } catch (e: Exception) { null } finally { try { s.close() } catch (e: Exception) { } }
+        if (ms != null) synchronized(pingHist) { pingHist.add(ms); while (pingHist.size > 8) pingHist.removeAt(0) }
+        return ms
+    }
+
+    /** Độ giật mạng (jitter, ms): trung bình chênh lệch giữa các lần đo ping gần nhất. null nếu chưa đủ dữ liệu. */
+    fun pingJitterMs(): Int? = synchronized(pingHist) {
+        if (pingHist.size < 2) return null
+        var sum = 0
+        for (k in 1 until pingHist.size) sum += Math.abs(pingHist[k] - pingHist[k - 1])
+        sum / (pingHist.size - 1)
     }
 
     // ---------------------------------------------------------------- Thiết bị kết nối

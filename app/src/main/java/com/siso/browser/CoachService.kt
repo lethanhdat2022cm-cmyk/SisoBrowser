@@ -384,11 +384,14 @@ class CoachService : Service() {
         }
     }
 
+    /** "Siso nhẹ nhất" (lite_fx) đang bật: hạ tần suất cập nhật để đỡ tốn CPU/RAM lúc chơi. */
+    private fun liteMul() = if (GameAssist.sp(this).getBoolean("lite_fx", false)) 2L else 1L
+
     private val a11yLoop = object : Runnable {
         override fun run() {
             if (!running || !a11yMode) return
             try { a11yTick() } catch (e: Throwable) { capturingA11y.set(false) }
-            wh?.postDelayed(this, 300)
+            wh?.postDelayed(this, 300 * liteMul())
         }
     }
 

@@ -682,6 +682,7 @@ class OsActivity : AppCompatActivity() {
                 "studio" -> Intent(this@OsActivity, StudioActivity::class.java)
                 "term" -> Intent(this@OsActivity, TerminalActivity::class.java)
                 "clicker" -> Intent(this@OsActivity, ClickerActivity::class.java)
+                "filemgr" -> Intent(this@OsActivity, FileManagerActivity::class.java)
                 "browser" -> Intent(this@OsActivity, MainActivity::class.java)
                 "newtab", "incognito", "bookmarks", "history", "reading", "downloads", "offline",
                 "store", "code", "html", "settings", "appearance" ->

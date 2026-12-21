@@ -1192,6 +1192,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 val u = r.url
                 if (u.host == "siso.home" && u.path == "/go") { loadInput(u.getQueryParameter("q") ?: ""); return true }
                 if (u.host == "siso.home" && u.path == "/lens") { openLens(); return true }
+                if (u.host == "siso.home" && u.path == "/files") { startActivity(Intent(this@MainActivity, FileManagerActivity::class.java)); return true }
                 if (u.host == "siso.home" && u.path == "/add") { addDial(); return true }
                 if (u.host == "siso.home" && u.path == "/del") { delDial(u.getQueryParameter("i")?.toIntOrNull() ?: -1); return true }
                 val sc = u.scheme ?: return false
@@ -2879,6 +2880,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         wide(body, listOf(
             MenuTile("☆", "Dấu trang", false) { showList(bookmarks, "Dấu trang (giữ để xóa)") },
             MenuTile("↓", "Tải xuống", false) { openDownloads() },
+            MenuTile("▣", "Quản lý tệp", false) { startActivity(Intent(this, FileManagerActivity::class.java)) },
             MenuTile("↺", "Lịch sử", false) { showList(history, "Lịch sử") },
             MenuTile("☰", "Danh sách đọc", false) { showList(readingList, "Danh sách đọc (giữ để xóa)") },
             MenuTile("◆", "SISO Store", false) { newTab(STORE_URL, false) },
@@ -3082,6 +3084,10 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         b.setNeutralButton("Mở thư mục Tải xuống") { _, _ ->
             try { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             catch (e: Exception) { toast("Không mở được mục Tải xuống") }
+        }
+        b.setPositiveButton("Quản lý tệp") { _, _ ->
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "SisoBrowser")
+            startActivity(Intent(this, FileManagerActivity::class.java).putExtra(FileManagerActivity.EXTRA_PATH, (if (dir.isDirectory) dir else dir.parentFile)?.path))
         }
         b.setNegativeButton("Đóng", null).show()
     }

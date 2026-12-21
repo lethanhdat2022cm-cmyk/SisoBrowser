@@ -7,6 +7,7 @@ object HomePage {
             fun esc(x: String) = x.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
             tiles.append("<a href=\"").append(esc(d.third)).append("\" ontouchstart=\"dn(").append(i).append(")\" ontouchend=\"up()\" ontouchmove=\"up()\" onclick=\"if(lp){lp=0;return false}\"><i>").append(if (d.third.contains("soitrangstore.netlify.app")) "<img src=\"https://siso.home/logo\" alt=\"\">" else esc(d.first)).append("</i>").append(esc(d.second)).append("</a>")
         }
+        tiles.append("<a href=\"https://siso.home/files\"><i>▣</i>Tệp</a>")
         tiles.append("<a href=\"https://siso.home/add\"><i>＋</i>Thêm</a>")
         val fg = if (hasBg) "#ffffff" else if (dark) "#E8ECF5" else "#1B2030"
         val field = if (hasBg) "rgba(0,0,0,.42)" else if (dark) "rgba(255,255,255,.12)" else "#F1F3F4"

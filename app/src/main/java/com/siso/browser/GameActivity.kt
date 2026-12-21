@@ -454,6 +454,18 @@ class GameActivity : AppCompatActivity() {
         swKey(b, "Dọn app chạy nền", "Tắt tiến trình nền của các app cài thêm để nhường RAM, game đang chơi không bị đóng", "opt_ram", true)
         swKey(b, "Xoá bộ nhớ đệm của Siso", "Giải phóng dung lượng, giảm tải bộ nhớ", "opt_cache", true)
         swKey(b, "Bật Không làm phiền", "Chặn thông báo chen vào làm giật game (cần cấp quyền Không làm phiền)", "opt_dnd", false)
+        swc(b, "Khoá Wi-Fi độ trễ thấp khi chơi", "Giữ Wi-Fi ở chế độ low latency (Android 10+), giảm ping và giật mạng. Áp dụng trong lúc Hỗ trợ game đang bật",
+            p.getBoolean("opt_wifi_lock", false)) { v ->
+            p.edit().putBoolean("opt_wifi_lock", v).apply()
+            if (v) GamePerf.acquireWifiLock(this) else GamePerf.releaseWifiLock()
+            true
+        }
+        swKey(b, "Chống nóng máy chủ động",
+            "Khi máy bắt đầu nóng, tự tắt bớt việc nặng ở nền (ghi hình, dịch giọng, bong bóng nổi) trước khi hệ thống ép giảm xung",
+            "opt_thermal", true)
+        swKey(b, "Siso nhẹ nhất",
+            "Hạ tần suất cập nhật của overlay, dịch giọng và dự đoán, tắt hiệu ứng động, để đỡ tốn CPU/RAM lúc chơi",
+            "lite_fx", false)
         val result = text("", 12f, sub)
         val go = button("⚡  TỐI ƯU NGAY", true) { }
         go.setOnClickListener {
@@ -486,12 +498,77 @@ class GameActivity : AppCompatActivity() {
         note(b, "Android không cho đóng game đang mở ở nền trước, và chỉ xoá được cache của chính Siso, không xoá cache app khác.")
     }
 
+    /** Dọn RAM chọn lọc: hiện danh sách app đang ngốn RAM để tự chọn tắt, cộng danh sách "an toàn" không bao giờ tắt. */
+    private fun ramPickerSection() {
+        section("Dọn RAM chọn lọc")
+        val b = box()
+        note(b, "Hiện app đang chạy nền ăn nhiều RAM nhất để bạn tự chọn tắt. App trong danh sách an toàn không bao giờ bị tắt.")
+        buttons(b,
+            button("Chọn app để tắt", true) { ramPickDialog() },
+            button("Danh sách an toàn", false) { ramSafeDialog() }
+        )
+    }
+
+    private fun ramPickDialog() {
+        val apps = GamePerf.ramHogs(this)
+        if (apps.isEmpty()) { toast("Không có app nền nào đang ăn nhiều RAM"); return }
+        val labels = apps.map { "${it.label}  ·  ${it.mb} MB" }.toTypedArray()
+        val checked = BooleanArray(apps.size) { true }
+        AlertDialog.Builder(this).setTitle("Chọn app để tắt")
+            .setMultiChoiceItems(labels, checked) { _, i, v -> checked[i] = v }
+            .setPositiveButton("Tắt đã chọn") { _, _ ->
+                val pick = apps.filterIndexed { i, _ -> checked[i] }.map { it.pkg }
+                val n = GamePerf.cleanPicked(this, pick)
+                toast("Đã dọn $n app")
+            }.setNegativeButton("Hủy", null).show()
+    }
+
+    private fun ramSafeDialog() {
+        val apps = GamePerf.ramHogs(this, includeSafe = true)
+        if (apps.isEmpty()) { toast("Chưa có app nền nào để thêm vào danh sách an toàn"); return }
+        val labels = apps.map { it.label }.toTypedArray()
+        val checked = BooleanArray(apps.size) { GamePerf.isSafe(this, apps[it].pkg) }
+        AlertDialog.Builder(this).setTitle("Danh sách an toàn (không bao giờ tắt)")
+            .setMultiChoiceItems(labels, checked) { _, i, v -> GamePerf.setSafe(this, apps[i].pkg, v) }
+            .setPositiveButton("Xong", null).show()
+    }
+
+    /** Khoá tần số quét màn hình + tắt animation hệ thống. Cần quyền WRITE_SECURE_SETTINGS, cấp một lần qua ADB (không cần root). */
+    private fun secureSection() {
+        section("Khoá tần số quét & tắt animation hệ thống")
+        val b = box()
+        val granted = GamePerf.hasSecureSettings(this)
+        if (!granted) {
+            note(b, "Cần cấp quyền một lần qua máy tính (bật gỡ lỗi USB trên điện thoại), chạy lệnh:")
+            val cmd = text(GamePerf.ADB_GRANT_CMD, 12f, accent, true)
+            cmd.setPadding(dp(10), dp(8), dp(10), dp(8))
+            cmd.background = bgOf(sel, 10)
+            put(b, cmd, 8)
+            buttons(b, button("Sao chép lệnh", false) {
+                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("adb", GamePerf.ADB_GRANT_CMD))
+                toast("Đã sao chép lệnh ADB")
+            }, button("Đã cấp quyền, tải lại", true) { build() })
+        } else {
+            swc(b, "Khoá tần số quét thấp nhất", "Giữ màn hình ở Hz thấp nhất máy hỗ trợ để đỡ tốn pin/GPU",
+                p.getBoolean("secure_refresh_lock", false)) { v ->
+                if (GamePerf.lockRefreshRate(this, v)) { p.edit().putBoolean("secure_refresh_lock", v).apply(); true } else false
+            }
+            swc(b, "Tắt hiệu ứng chuyển cảnh hệ thống", "Tắt animation mở/đóng app, chuyển màn hình của hệ thống (không phải của Siso)",
+                p.getBoolean("secure_anim_off", false)) { v ->
+                if (GamePerf.setSystemAnimations(this, v)) { p.edit().putBoolean("secure_anim_off", v).apply(); true } else false
+            }
+        }
+    }
+
     private fun build() {
         body.removeAllViews()
         hero()
         storageCard()
         batteryCard()
         optimizeSection()
+        ramPickerSection()
+        secureSection()
 
         // bong bóng
         val top = box()

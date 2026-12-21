@@ -171,6 +171,8 @@ class GameService : Service() {
     private var tickN = 0
     private var restDone = 0L
     private var cpuT: Double? = null
+    private var thermalL: android.os.PowerManager.OnThermalStatusChangedListener? = null
+    private var hotNow = false
 
     // dịch vụ hệ thống lấy một lần, không gọi getSystemService mỗi giây
     private val actMgr by lazy { getSystemService(ACTIVITY_SERVICE) as ActivityManager }
@@ -245,6 +247,24 @@ class GameService : Service() {
             screenOn = (getSystemService(POWER_SERVICE) as android.os.PowerManager).isInteractive
         } catch (e: Throwable) { }
         if (p.getLong("play_start", 0L) == 0L) p.edit().putLong("play_start", System.currentTimeMillis()).apply()
+        GamePerf.acquireWifiLock(this)
+        thermalL = GamePerf.registerThermalGuard(this) { hot -> h.post { onThermalChange(hot) } }
+    }
+
+    /**
+     * Máy bắt đầu nóng (THERMAL_STATUS_MODERATE trở lên): chủ động tắt các việc nặng nền (ghi hình, dịch giọng,
+     * bong bóng nổi) TRƯỚC khi Android tự ép giảm xung, và tự bật Chế độ nhẹ. Hạ nhiệt lại thì chỉ tắt báo, không tự bật lại
+     * những gì người dùng đã tắt để tránh giật lại giữa chừng.
+     */
+    private fun onThermalChange(hot: Boolean) {
+        if (hot == hotNow) return
+        hotNow = hot
+        if (!hot) return
+        try { RecordService.stop(this) } catch (e: Throwable) { }
+        try { VoiceTranslateService.stop(this) } catch (e: Throwable) { }
+        try { if (p.getBoolean("bubble_on", false)) { p.edit().putBoolean("bubble_on", false).apply(); removeBubble() } } catch (e: Throwable) { }
+        if (!p.getBoolean("lite_fx", false)) p.edit().putBoolean("lite_fx", true).apply()
+        try { Toast.makeText(this, "Máy đang nóng: Siso đã tắt bớt tính năng nền để hạ nhiệt", Toast.LENGTH_SHORT).show() } catch (e: Throwable) { }
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
@@ -535,7 +555,8 @@ class GameService : Service() {
         }
         if (on("hud_ping")) {
             kickPing(now)
-            L.add("Ping " + (lastPing?.let { "$it ms" } ?: "--"))
+            val j = GameAssist.pingJitterMs()
+            L.add("Ping " + (lastPing?.let { "$it ms" } ?: "--") + (j?.let { " (giật ${it}ms)" } ?: ""))
         }
         if (on("hud_fps")) {
             val d = dispMgr.getDisplay(0)
@@ -1884,6 +1905,8 @@ class GameService : Service() {
     override fun onDestroy() {
         if (inst === this) inst = null
         h.removeCallbacks(tick)
+        GamePerf.unregisterThermalGuard(this, thermalL); thermalL = null
+        GamePerf.releaseWifiLock()
         if (screenRxOn) { try { unregisterReceiver(screenRx) } catch (e: Throwable) { }; screenRxOn = false }
         try { bgExec.shutdown() } catch (e: Throwable) { }
         try { trExec.shutdownNow() } catch (e: Throwable) { }

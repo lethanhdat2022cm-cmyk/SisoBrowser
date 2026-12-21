@@ -367,7 +367,7 @@ const APPS={
  siso:{n:'SISO',t:'SO',w:780,h:560},
  sb:{n:'Siso Hub',t:'SB',w:560,h:560},
  ov:{n:'Overlay thông số',t:'OV',w:440,h:520,nopin:true},
- nb:{n:'Trình duyệt',t:'SB',nat:'browser',nopin:true},ns:{n:'Siso Studio',t:'ST',nat:'studio',nopin:true},nc:{n:'Trình code',t:'</>',nat:'code',nopin:true},na:{n:'Auto Click',t:'AC',nat:'clicker',nopin:true},nt:{n:'Siso Terminal',t:'>_',nat:'term',nopin:true},
+ nb:{n:'Trình duyệt',t:'SB',nat:'browser',nopin:true},ns:{n:'Siso Studio',t:'ST',nat:'studio',nopin:true},nc:{n:'Trình code',t:'</>',nat:'code',nopin:true},na:{n:'Auto Click',t:'AC',nat:'clicker',nopin:true},nf:{n:'Quản lý tệp',t:'QL',nat:'filemgr',nopin:true},nt:{n:'Siso Terminal',t:'>_',nat:'term',nopin:true},
  games:{n:'SISO Game Center',t:'GC',w:600,h:440},
  perf:{n:'SISO Performance',t:'PF',w:520,h:420},
  flex:{n:'SISO Flex',t:'FX',w:520,h:380},
@@ -899,7 +899,7 @@ const m2h=$('.m2h');m2h.onpointerdown=e=>{const dx=e.clientX-m2.offsetLeft,dy=e.
 setInterval(()=>{const c=$('#m2c');c&&(c.textContent=new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'}))},10000);
 const SISO_URL='/',SISO_HOST=(typeof location!='undefined'&&location.host)||'soitrangstore.netlify.app';
 const CORE=['sb','siso','files','games'];var SISO_MODE=(window.SisoNative?SisoNative.mode():(new URLSearchParams(location.search).get('m')||'pc'));st.compact=SISO_MODE=='pe';
-function drawIcons(){$('#icons').innerHTML=(st.compact?(SISO_MODE=='pe'?['nb','sb','ns','nc','na','siso','apps','games','files','trash']:['nb','sb','siso','pc','trash','games']):['nb','sb','ns','nc','na','siso','pc','trash','games','gm','files','perf','flex','set','drv']).map(k=>`<button class="ic" data-o="${k}">${tile(k)}<span class="lb">${APPS[k].n.replace('SISO ','')}</span></button>`).join('');applyLay();trUpd()}
+function drawIcons(){$('#icons').innerHTML=(st.compact?(SISO_MODE=='pe'?['nb','sb','ns','nc','na','nf','siso','apps','games','files','trash']:['nb','sb','siso','pc','trash','games']):['nb','sb','ns','nc','na','nf','siso','pc','trash','games','gm','files','perf','flex','set','drv']).map(k=>`<button class="ic" data-o="${k}">${tile(k)}<span class="lb">${APPS[k].n.replace('SISO ','')}</span></button>`).join('');applyLay();trUpd()}
 function topWin(){return Object.entries(wins).filter(([,w])=>!w.classList.contains('hide')).sort((a,b)=>a[1].style.zIndex-b[1].style.zIndex).pop()}
 function snap(d){const t=topWin();if(!t)return;const w=t[1],P=w.parentElement,W=P.clientWidth,H=P.clientHeight-(P.id=='wins'?48:30);
  if(d=='u')w.classList.add('max');else if(d=='d'){if(w.classList.contains('max'))w.classList.remove('max');else{w.classList.add('hide');renderBar()}}
@@ -1166,7 +1166,7 @@ UI.ov=function(b){
 };
 UI.sb=function(b){
  const G=[['Trình duyệt',[['browser','⌂','Mở trình duyệt'],['newtab','+','Tab mới'],['incognito','◐','Tab ẩn danh'],['bookmarks','☆','Dấu trang'],['history','↺','Lịch sử'],['downloads','↓','Tải xuống'],['reading','☰','Danh sách đọc'],['offline','⇩','Trang ngoại tuyến'],['store','◆','SISO Store']]],
-  ['Công cụ',[['studio','◈','Siso Studio'],['code','&lt;/&gt;','Trình code'],['html','✐','Xem/sửa HTML trang'],['term','$','Terminal'],['clicker','◎','Auto Click'],['overlay','▣','Overlay thông số']]],
+  ['Công cụ',[['studio','◈','Siso Studio'],['code','&lt;/&gt;','Trình code'],['html','✐','Xem/sửa HTML trang'],['term','$','Terminal'],['clicker','◎','Auto Click'],['filemgr','▣','Quản lý tệp'],['overlay','▣','Overlay thông số']]],
   ['Tùy chỉnh',[['appearance','✎','Hình thức'],['settings','⚙︎','Cài đặt trình duyệt']]]];
  b.innerHTML='<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px"><span class="tile" style="width:44px;height:44px;background:#f2f2ee url('+SISO_IMG+') center/cover no-repeat"></span><div><b style="font-size:16px">Siso Browser</b><small style="display:block;color:var(--mut)">Mở thẳng các tính năng của trình duyệt từ launcher</small></div></div>'
   +'<input id="sbq" placeholder="Tìm tính năng" style="width:100%;margin-bottom:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit">'
