@@ -19,8 +19,8 @@ android {
         applicationId = "com.siso.browser"
         minSdk = 24
         targetSdk = 34
-        versionCode = 114
-        versionName = "1.19.0"
+        versionCode = 116
+        versionName = "1.21.0"
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiDefault\"")
         buildConfigField("String", "GEMINI_API_KEY_MOVE", "\"$geminiMove\"")
         buildConfigField("String", "GEMINI_API_KEY_SKILL", "\"$geminiSkill\"")

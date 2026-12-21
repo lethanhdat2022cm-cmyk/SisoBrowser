@@ -367,14 +367,14 @@ const APPS={
  siso:{n:'SISO',t:'SO',w:780,h:560},
  sb:{n:'Siso Hub',t:'SB',w:560,h:560},
  ov:{n:'Overlay thông số',t:'OV',w:440,h:520,nopin:true},
- nb:{n:'Trình duyệt',t:'SB',nat:'browser',nopin:true},ns:{n:'Siso Studio',t:'ST',nat:'studio',nopin:true},nc:{n:'Trình code',t:'</>',nat:'code',nopin:true},na:{n:'Auto Click',t:'AC',nat:'clicker',nopin:true},nf:{n:'Quản lý tệp',t:'QL',nat:'filemgr',nopin:true},vs:{n:'Quét virus QC',t:'QV',nat:'adscan',nopin:true},up:{n:'Cập nhật phần mềm',t:'UP',nat:'update',nopin:true},nt:{n:'Siso Terminal',t:'>_',nat:'term',nopin:true},
+ nb:{n:'Trình duyệt',t:'SB',nat:'browser',nopin:true},ns:{n:'Siso Studio',t:'ST',nat:'studio',nopin:true},nc:{n:'Trình code',t:'</>',nat:'code',nopin:true},na:{n:'Auto Click',t:'AC',nat:'clicker',nopin:true},nf:{n:'Quản lý tệp',t:'QL',nat:'filemgr',nopin:true},vs:{n:'Quét virus QC',t:'QV',nat:'adscan',nopin:true},up:{n:'Cập nhật phần mềm',t:'UP',nat:'update',nopin:true},cl:{n:'Dọn rác',t:'DR',nat:'clean',nopin:true},nt:{n:'Siso Terminal',t:'>_',nat:'term',nopin:true},
  games:{n:'SISO Game Center',t:'GC',w:600,h:440},
  perf:{n:'SISO Performance',t:'PF',w:520,h:420},
  flex:{n:'SISO Flex',t:'FX',w:520,h:380},
  set:{n:'Cài đặt',t:'DS',w:540,h:640},
  lc:{n:'Cài đặt Launcher',t:'LC',w:500,h:540,nopin:true},about:{n:'Giới thiệu SISO OS',t:'i',w:460,h:400,nopin:true},
  term:{n:'Terminal',t:'>_',w:520,h:340,dev:true},
- files:{n:'Tệp',t:'Tệp',w:660,h:420},note:{n:'Ghi chú',t:'Aa',w:420,h:340,nopin:true},drv:{n:'SISO Driver',t:'DR',w:500,h:400},gm:{n:'Gaming Hub',t:'GM',w:560,h:540},pc:{n:'Máy tính này',t:'PC',w:600,h:500,nopin:true},trash:{n:'Thùng rác',t:'TR',w:480,h:380,nopin:true},disp:{n:'Cài đặt màn hình',t:'MH',w:540,h:580,nopin:true},keys:{n:'Phím tắt',t:'KB',w:480,h:540,nopin:true},lay:{n:'Bố cục màn hình',t:'BC',w:480,h:660,nopin:true}};
+ files:{n:'Tệp',t:'Tệp',w:660,h:420},note:{n:'Ghi chú',t:'Aa',w:420,h:340,nopin:true},drv:{n:'SISO Driver',t:'DR',w:500,h:400},gm:{n:'Gaming Hub',t:'GM',w:560,h:540},pc:{n:'Máy của tôi',t:'PC',w:600,h:500,nopin:true},trash:{n:'Thùng rác',t:'TR',w:480,h:380,nopin:true},disp:{n:'Cài đặt màn hình',t:'MH',w:540,h:580,nopin:true},keys:{n:'Phím tắt',t:'KB',w:480,h:540,nopin:true},lay:{n:'Bố cục màn hình',t:'BC',w:480,h:660,nopin:true}};
 const wins={};let z=10,cnt=0,restore=null;
 
 const hist=[];function toast(m,warn){hist.unshift(m);hist.length=Math.min(hist.length,4);if(st.dnd&&!warn)return;const t=document.createElement('div');t.className='t glass';if(warn)t.style.borderColor='#ef6a62';t.textContent=m;$('#toast').append(t);setTimeout(()=>t.remove(),4200)}
@@ -403,6 +403,7 @@ ICO.nc=['#0ea5e9','#1d4ed8','<path d="M8.5 8l-4 4 4 4M15.5 8l4 4-4 4M13.5 6l-3 1
 ICO.na=['#22c55e','#0d9488','<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.2" fill="#fff"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/>'];
 ICO.nt=['#111827','#6e5bff','<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M7.5 10l3 2.5-3 2.5M13 15h4"/>'];
 ICO.nf=ICO.files;
+ICO.cl=['#14b8a6','#0f766e','<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>'];
 ICO.up=['#0067c0','#003e92','<path d="M20 11a8 8 0 0 0-14-5L4 8M4 4v4h4M4 13a8 8 0 0 0 14 5l2-2M20 20v-4h-4"/>'];
 ICO.vs=['#0f9d58','#06693a','<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>'];
 ICO.gm=['#22d3ee','#6366f1','<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>'];
@@ -551,9 +552,11 @@ siso(b){b.style.padding='0';b.style.display='flex';b.style.flexDirection='column
  b.onclick=e=>{if(e.target.closest('[data-rl]')){const f=b.querySelector('#sf');f.src=f.src}else if(e.target.closest('[data-nt]'))window.open(SISO_URL,'_blank','noopener')}},
 pc(b){const DR=DEV?[['C:','Bộ nhớ trong',DEV.sTotal,DEV.sUsed,'Ổ hệ thống']]:[['C:','SISO OS (ext4)',128,14.2,'Ổ hệ thống'],['D:','Game (NTFS)',500,212,'Chỉ đọc, Fast Startup bật'],['E:','USB (exFAT)',32,6.4,'Ổ di động']].filter(d=>d[0]!='E:'||usbOn());
  b.innerHTML=`<div class="card" style="display:flex;gap:14px;align-items:center;margin-bottom:12px"><span class="lgm mk" style="width:64px"></span><div><b style="font-size:18px">SISO-PC</b><small style="display:block;color:var(--mut)">SISO OS · bản xem thử</small></div></div>
+<div class="set" id="pcf" hidden><p>Thư mục</p><div class="pcf"></div></div>
 <div class="set"><p>Ổ đĩa và thiết bị</p>${DR.map(d=>`<div class="row" data-d style="cursor:pointer"><span class="tile" style="width:38px;height:38px;font-size:11px">${d[0]}</span><div class="grow"><b>${d[1]}</b><small>${d[4]} · ${(d[2]-d[3]).toFixed(1)} GB trống / ${d[2]} GB</small><div class="bar"><i style="width:${d[3]/d[2]*100}%"></i></div></div></div>`).join('')}</div>
 <div class="set"><p>Thông tin hệ thống</p><div class="card" id="pci"></div></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-go="files">Mở Tệp</button><button class="btn" data-go="perf">Hiệu năng</button><button class="btn" data-go="drv">Driver</button><button class="btn" data-go="about">Giới thiệu</button></div>`;
+ myFolders(b);
  const info=b.querySelector('#pci'),draw=()=>{const s=Math.floor((Date.now()-T0)/1000),R=DEV?devRows(s):[['Tên thiết bị','SISO-PC'],['Bộ xử lý','6 nhân / 12 luồng (dữ liệu mẫu)'],['Card đồ họa','AMD Radeon RX 580 8GB · amdgpu'],['RAM',st.ram.toFixed(1)+' GB đang dùng / 8 GB'],['Màn hình',os.clientWidth+'×'+os.clientHeight+' · '+G.hz+' Hz'],['Nhiệt độ',Math.round(st.tmp)+'°C'],['Chế độ',st.flex+' · '+st.mode],['Hệ điều hành','SISO OS (Linux, mô phỏng)'],['Thời gian hoạt động',Math.floor(s/3600)+'g '+Math.floor(s%3600/60)+'p '+s%60+'s']];
   info.innerHTML=R.map(r=>`<div style="display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)"><span style="color:var(--mut)">${r[0]}</span><span style="text-align:right">${r[1]}</span></div>`).join('')};draw();
  clearInterval(UI.pcT);UI.pcT=setInterval(()=>{if(!b.isConnected)clearInterval(UI.pcT);else draw()},1000);
@@ -685,7 +688,12 @@ function nPoll(){const N=window.SisoNative;if(!N||!N.notifAccess||document.hidde
 if(window.SisoNative&&window.SisoNative.notifAccess){setInterval(nPoll,2500);setTimeout(nPoll,800)}
 
 /* ===== Tệp thật trong bộ nhớ máy (chỉ đọc) ===== */
-function realFiles(b){const N=window.SisoNative;let path='',data=null,quick=[];
+// các thư mục người dùng, giống mục "Thư mục" trong This PC
+function myFolders(b){let q=[];try{q=JSON.parse(SisoNative.fsQuick()).slice(1)}catch(e){}if(!q.length)return;
+ const box=b.querySelector('#pcf');box.hidden=false;
+ q.forEach(f=>{const x=document.createElement('button');x.className='btn';x.textContent='📁 '+f.n;
+  x.onclick=e=>{e.stopPropagation();window.fsStart=f.p;if(wins.files)close('files');open('files')};box.lastElementChild.append(x)})}
+function realFiles(b){const N=window.SisoNative;let path='',data=null,quick=[],back=[],L=[],sel=-1,by=0,dir=1;
  const TXT=/\.(txt|md|json|log|csv|xml|html?|css|js|ts|kt|java|py|ini|conf|ya?ml|cfg|properties|gradle|sh|sql|srt|vtt)$/i;
  const sz=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(0)+' KB':n<1073741824?(n/1048576).toFixed(1)+' MB':(n/1073741824).toFixed(2)+' GB';
  const dt=t=>{try{return new Date(t).toLocaleDateString('vi-VN')}catch(e){return''}};
@@ -694,24 +702,40 @@ function realFiles(b){const N=window.SisoNative;let path='',data=null,quick=[];
   if(!b.isConnected&&!b.parentNode)return;
   let ok=false;try{ok=N.fsAccess()}catch(e){}
   if(!ok){b.innerHTML='<div class="card"><b>Cần cấp quyền truy cập tệp</b><small style="display:block;color:var(--mut);margin:4px 0 8px">Để app Tệp hiện các tệp thật trong bộ nhớ máy. Chỉ đọc, SISO không sửa hay xóa tệp của bạn. Bật "Cho phép quản lý mọi tệp" cho Siso Browser rồi quay lại đây.</small><button class="btn sel" data-fsr="1">Cấp quyền</button></div>';return}
-  const L=(data&&data.items)||[],rootP=(data&&data.root)||'';
-  const rel=path&&rootP&&path.indexOf(rootP)==0?path.slice(rootP.length):'';
-  b.innerHTML='<div class="crumb card" style="display:flex;gap:8px;align-items:center">'+(data&&data.parent?'<button class="btn" data-up="1" aria-label="Lên thư mục cha">‹</button>':'')+'<span style="overflow-wrap:anywhere">Bộ nhớ trong'+nEsc(rel.split('/').join(' › '))+'</span></div><div class="fm"><nav><small style="color:var(--mut);padding:4px 10px">Truy cập nhanh</small>'+quick.map((q,i)=>'<button class="'+(q.p==path?'sel':'')+'" data-q="'+i+'">'+nEsc(q.n)+'</button>').join('')+'</nav><div>'+
-   (data&&data.err?'<div class="card" style="margin-bottom:8px">'+nEsc(data.err)+'</div>':'')+
-   (L.length?L.map((f,i)=>'<div class="row" data-i="'+i+'" style="cursor:pointer"><span class="tile" style="width:34px;height:34px;font-size:10px">'+(f.d?'DIR':nEsc((f.n.split('.').pop()||'').slice(0,4).toUpperCase()))+'</span><div class="grow" style="min-width:0"><b style="overflow-wrap:anywhere">'+nEsc(f.n)+'</b><small>'+(f.d?'Thư mục':sz(f.s))+' · '+dt(f.t)+'</small></div></div>').join(''):(data&&data.err?'':'<small style="color:var(--mut)">Thư mục trống</small>'))+
-   '</div></div>'};
- b.onclick=e=>{
-  if(e.target.closest('[data-fsr]')){N.fsRequest();return}
-  if(e.target.closest('[data-up]')){load(data.parent);return}
-  const q=e.target.closest('[data-q]');if(q){load(quick[+q.dataset.q].p);return}
-  const r=e.target.closest('[data-i]');if(!r||!data)return;const f=data.items[+r.dataset.i];if(!f)return;const full=path+'/'+f.n;
-  if(f.d){load(full);return}
+  const rootP=(data&&data.root)||'',rel=path&&rootP&&path.indexOf(rootP)==0?path.slice(rootP.length):'';
+  const ext=f=>f.d?'':(f.n.indexOf('.')>0?f.n.split('.').pop():'').toUpperCase();
+  const key=[f=>f.n.toLowerCase(),f=>f.t,f=>ext(f),f=>f.s][by];
+  L=((data&&data.items)||[]).slice().sort((x,y)=>(y.d?1:0)-(x.d?1:0)||(key(x)>key(y)?1:key(x)<key(y)?-1:0)*dir);
+  sel=-1;
+  const ico=f=>f.d?'<svg viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" fill="#f5b731"/><path d="M2 10h20v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" fill="#ffd666"/></svg>':'<svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5z" fill="#fff" stroke="#8a93a6"/><path d="M14 2v5h5M8 12h8M8 15h8M8 18h5" fill="none" stroke="#3b82f6"/></svg>';
+  b.innerHTML='<div class="ex"><div class="ex-bar"><button data-back="1" aria-label="Quay lại"'+(back.length?'':' disabled')+'>←</button><button data-up="1" aria-label="Lên thư mục cha"'+(data&&data.parent?'':' disabled')+'>↑</button><button data-re="1" aria-label="Làm mới">⟳</button><div class="ex-path">💻 Bộ nhớ trong'+nEsc(rel.split('/').join(' › '))+'</div><input class="ex-q" placeholder="Tìm trong thư mục" aria-label="Tìm trong thư mục"></div>'+
+   '<div class="ex-cmd"><button data-open="1">Mở</button><button data-fm="1">Sao chép, nén… (Quản lý tệp)</button></div>'+
+   '<div class="ex-main"><nav>'+quick.map((q,i)=>'<button class="'+(q.p==path?'sel':'')+'" data-q="'+i+'">'+nEsc(q.n)+'</button>').join('')+'</nav><div class="ex-list"><div class="ex-row ex-head">'+['Tên','Ngày sửa','Loại','Kích thước'].map((t,i)=>'<button data-s="'+i+'">'+t+(by==i?(dir>0?' ▴':' ▾'):'')+'</button>').join('')+'</div>'+
+   (data&&data.err?'<p>'+nEsc(data.err)+'</p>':'')+
+   (L.length?L.map((f,i)=>'<div class="ex-row" data-i="'+i+'"><span>'+ico(f)+'<b>'+nEsc(f.n)+'</b></span><span>'+dt(f.t)+'</span><span>'+(f.d?'Thư mục':'Tệp '+nEsc(ext(f)))+'</span><span>'+(f.d?'':sz(f.s))+'</span></div>').join(''):(data&&data.err?'':'<p>Thư mục trống</p>'))+
+   '</div></div><div class="ex-status">'+L.length+' mục</div></div>';
+  b.querySelector('.ex-q').oninput=e=>{const q=e.target.value.toLowerCase();b.querySelectorAll('[data-i]').forEach(r=>r.hidden=!L[+r.dataset.i].n.toLowerCase().includes(q))}};
+ const go=p=>{back.push(path);load(p)};
+ const openItem=()=>{const f=L[sel];if(!f)return toast('Hãy chọn một mục trước.');const full=path+'/'+f.n;
+  if(f.d)return go(full);
   if(TXT.test(f.n)&&f.s<=5*1048576){const t=N.fsRead(full);if(t||f.s==0){openNote(f.n,t+(f.s>200000?'\n\n[... chỉ hiện 200 KB đầu ...]':''));return}}
   if(!N.fsOpen(full))toast('Không mở được tệp này.',1)};
+ b.onclick=e=>{const has=a=>e.target.closest('['+a+']');
+  if(has('data-fsr'))return N.fsRequest();
+  if(has('data-back')){if(back.length)load(back.pop());return}
+  if(has('data-up')){if(data.parent)go(data.parent);return}
+  if(has('data-re'))return load(path);
+  if(has('data-open'))return openItem();
+  if(has('data-fm'))return nat('filemgr');
+  let x=has('data-s');if(x){const n=+x.dataset.s;dir=by==n?-dir:1;by=n;return draw()}
+  x=has('data-q');if(x)return go(quick[+x.dataset.q].p);
+  x=has('data-i');if(!x)return;const i=+x.dataset.i;
+  if(sel==i)return openItem();   // chạm lần 2 (hoặc bấm đúp) để mở, như trên PC
+  sel=i;b.querySelectorAll('[data-i]').forEach(r=>r.classList.toggle('sel',r==x))};
  const vis=()=>{if(!b.isConnected){document.removeEventListener('visibilitychange',vis);return}if(!document.hidden)load(path)};
  document.addEventListener('visibilitychange',vis);
  try{quick=JSON.parse(N.fsQuick())}catch(e){}
- try{if(N.fsAccess())load('');else draw()}catch(e){draw()}}
+ try{const p=window.fsStart||'';window.fsStart='';if(N.fsAccess())load(p);else draw()}catch(e){draw()}}
 
 /* ===== Hỗ trợ chơi game: game trên máy, chế độ chơi (Không làm phiền, overlay, bong bóng) ===== */
 function realGames(b){const N=window.SisoNative;let pick=false,q='',apps=[],cfgOpen=false,sortM=0;const SORTS=['Gần đây','Chơi nhiều','Tên A-Z'];
@@ -903,7 +927,7 @@ const m2h=$('.m2h');m2h.onpointerdown=e=>{const dx=e.clientX-m2.offsetLeft,dy=e.
 setInterval(()=>{const c=$('#m2c');c&&(c.textContent=new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'}))},10000);
 const SISO_URL='/',SISO_HOST=(typeof location!='undefined'&&location.host)||'soitrangstore.netlify.app';
 const CORE=['sb','siso','files','games'];var SISO_MODE=(window.SisoNative?SisoNative.mode():(new URLSearchParams(location.search).get('m')||'pc'));st.compact=SISO_MODE=='pe';
-function drawIcons(){$('#icons').innerHTML=(st.compact?(SISO_MODE=='pe'?['up','vs','nb','sb','ns','nc','na','nf','siso','apps','games','files','trash']:['nb','sb','siso','pc','trash','games']):['up','vs','nb','sb','ns','nc','na','nf','siso','pc','trash','games','gm','files','perf','flex','set','drv']).map(k=>`<button class="ic" data-o="${k}">${tile(k)}<span class="lb">${APPS[k].n.replace('SISO ','')}</span></button>`).join('');applyLay();trUpd()}
+function drawIcons(){$('#icons').innerHTML=(st.compact?(SISO_MODE=='pe'?['pc','cl','up','vs','nb','sb','ns','nc','na','nf','siso','apps','games','files','trash']:['nb','sb','siso','pc','trash','games']):['pc','cl','up','vs','nb','sb','ns','nc','na','nf','siso','pc','trash','games','gm','files','perf','flex','set','drv']).map(k=>`<button class="ic" data-o="${k}">${tile(k)}<span class="lb">${APPS[k].n.replace('SISO ','')}</span></button>`).join('');applyLay();trUpd()}
 function topWin(){return Object.entries(wins).filter(([,w])=>!w.classList.contains('hide')).sort((a,b)=>a[1].style.zIndex-b[1].style.zIndex).pop()}
 function snap(d){const t=topWin();if(!t)return;const w=t[1],P=w.parentElement,W=P.clientWidth,H=P.clientHeight-(P.id=='wins'?48:30);
  if(d=='u')w.classList.add('max');else if(d=='d'){if(w.classList.contains('max'))w.classList.remove('max');else{w.classList.add('hide');renderBar()}}
@@ -1642,6 +1666,16 @@ html #qp.open,html #wg.open{animation:w11up .24s var(--ease)}
 .tbb:active,.app:active,.ic:active,#pwr:active{scale:.92}
 .glass{backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5)}
 #os.aurora{animation:none}
+.pcf{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}
+.ex{display:flex;flex-direction:column;gap:6px;min-height:100%;container-type:inline-size;font-size:13px}
+.ex button{border:0;background:none;color:var(--fg);border-radius:4px;padding:6px 9px;text-align:left}.ex button:hover{background:var(--card)}.ex button:disabled{opacity:.35}
+.ex-bar,.ex-cmd{display:flex;gap:4px;align-items:center;flex-wrap:wrap}.ex-cmd{border-block:1px solid var(--line);padding:4px 0}
+.ex-path,.ex-q{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:6px 10px;color:var(--fg)}.ex-path{flex:1;min-width:120px;overflow-wrap:anywhere}.ex-q{width:150px}
+.ex-main{flex:1;display:grid;grid-template-columns:140px minmax(0,1fr);gap:8px}.ex nav{display:flex;flex-direction:column;border-right:1px solid var(--line);padding-right:6px}.ex nav .sel,.ex-row.sel{background:color-mix(in srgb,var(--acc) 22%,transparent)}
+.ex-row{display:grid;grid-template-columns:minmax(0,1fr) 82px 76px 70px;gap:6px;align-items:center;padding:6px;border-radius:4px;cursor:pointer}.ex-row[hidden]{display:none}
+.ex-row>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mut)}.ex-row>span:first-child{display:flex;gap:8px;align-items:center;color:var(--fg)}.ex-row b{font-weight:400;overflow:hidden;text-overflow:ellipsis}.ex-row svg{width:20px;height:20px;flex:none}
+.ex-head{border-bottom:1px solid var(--line);padding:0}.ex-status{border-top:1px solid var(--line);padding-top:4px;color:var(--mut)}
+@container(max-width:520px){.ex-main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}.ex nav{flex-direction:row;overflow-x:auto;border:0;white-space:nowrap}.ex-row{grid-template-columns:minmax(0,1fr) 70px}.ex-row>:nth-child(2),.ex-row>:nth-child(3){display:none}.ex-q{width:100%}}
 </style>
 <script>
 (()=>{const old=renderBar;let all=false;

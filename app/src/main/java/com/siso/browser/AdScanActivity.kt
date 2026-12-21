@@ -27,7 +27,7 @@ class AdScanActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 40, 40, 40) }
-        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(list) })
+        setContentView(ScrollView(this).apply { setBackgroundColor(0xFF0F1220.toInt()); fitsSystemWindows = true; addView(list) })
         title = "Quét app đáng ngờ"
     }
 
@@ -101,11 +101,35 @@ class AdScanActivity : Activity() {
         }.sortedByDescending { it.score }
     }
 
-    private fun text(s: String, size: Float = 15f) = list.addView(TextView(this).apply { text = s; textSize = size; setPadding(0, 8, 0, 8) })
-    private fun button(s: String, go: () -> Intent) = list.addView(Button(this).apply {
-        text = s
-        setOnClickListener { try { startActivity(go()) } catch (e: Exception) { text = "Máy không mở được mục này" } }
-    })
+    // màu đặt rõ ràng để không phụ thuộc theme của máy (tránh chữ đen trên nền tối)
+    private fun label(s: String, size: Float, color: Int) = TextView(this).apply {
+        text = s; textSize = size; setTextColor(color); setPadding(0, 8, 0, 8)
+    }
+    private fun text(s: String, size: Float = 15f) = list.addView(label(s, size, 0xFFF2F4FA.toInt()))
+    private fun button(s: String, box: LinearLayout = list, color: Int = 0xFF2F3650.toInt(), go: () -> Intent) =
+        box.addView(Button(this).apply {
+            text = s
+            isAllCaps = false
+            setTextColor(0xFFFFFFFF.toInt())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(color)
+            setOnClickListener { try { startActivity(go()) } catch (e: Exception) { text = "Máy không mở được mục này" } }
+        })
+
+    private fun card(x: Hit) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 24, 32, 24)
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(0xFF1C2133.toInt()); cornerRadius = 28f }
+        }
+        box.addView(label("${if (x.score >= 7) "🔴" else "🟡"} ${x.name}", 18f, 0xFFFFFFFF.toInt()))
+        box.addView(label(x.pkg, 12f, 0xFF9AA3BD.toInt()))
+        box.addView(label(x.why.joinToString("\n") { "• $it" }, 14f, 0xFFD5DAEA.toInt()))
+        if (listOf("com.android.", "com.google.android.", "com.samsung.", "com.sec.").any { x.pkg.startsWith(it) })
+            box.addView(label("⚠ Tên giống thành phần của máy hoặc Google, đừng gỡ nếu chưa chắc.", 13f, 0xFFFFC857.toInt()))
+        button("Chi tiết / Buộc dừng", box) { Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${x.pkg}")) }
+        button("Gỡ cài đặt", box, 0xFF9B2C3A.toInt()) { Intent(Intent.ACTION_DELETE, Uri.parse("package:${x.pkg}")) }
+        list.addView(box, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 28 })
+    }
 
     private fun show(hits: List<Hit>?) {
         list.removeAllViews()
@@ -116,11 +140,6 @@ class AdScanActivity : Activity() {
         if (hits == null) { text("Quét bị lỗi, hãy mở lại."); return }
         text(if (hits.isEmpty()) "Không thấy app nào đáng ngờ theo các dấu hiệu đang kiểm tra." else "${hits.size} app cần xem lại", 18f)
         text("Đây chỉ là dấu hiệu, app tốt cũng có thể bị liệt kê. Đừng gỡ app bạn biết và đang dùng.", 13f)
-        for (x in hits) {
-            text("\n${if (x.score >= 7) "🔴" else "🟡"} ${x.name}\n${x.pkg}", 16f)
-            text(x.why.joinToString("\n") { "• $it" }, 13f)
-            button("Chi tiết / Buộc dừng") { Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${x.pkg}")) }
-            button("Gỡ cài đặt") { Intent(Intent.ACTION_DELETE, Uri.parse("package:${x.pkg}")) }
-        }
+        hits.forEach { card(it) }
     }
 }

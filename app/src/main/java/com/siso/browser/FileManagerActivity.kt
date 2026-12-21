@@ -137,6 +137,7 @@ class FileManagerActivity : AppCompatActivity() {
     private lateinit var barScroll: HorizontalScrollView
     private lateinit var bar: LinearLayout
     private lateinit var adapter: RowAdapter
+    private lateinit var header: LinearLayout
 
     private val vols: List<Pair<File, String>> by lazy { volumes() }
 
@@ -267,6 +268,13 @@ class FileManagerActivity : AppCompatActivity() {
         searchBar.visibility = View.GONE
         root.addView(searchBar, LinearLayout.LayoutParams(-1, -2))
 
+        // hàng tiêu đề cột như File Explorer, bấm để sắp xếp
+        header = LinearLayout(this)
+        header.setPadding(dp(12), dp(4), dp(12), dp(4))
+        header.setBackgroundColor(topBg)
+        header.visibility = View.GONE
+        root.addView(header, LinearLayout.LayoutParams(-1, -2))
+
         // danh sách (kéo xuống để làm mới)
         list = ListView(this)
         list.divider = null
@@ -327,6 +335,12 @@ class FileManagerActivity : AppCompatActivity() {
     private fun updateBar() {
         bar.removeAllViews()
         val dir = cwd
+        buildHeader()
+        if (mode == 1 && picked.isEmpty()) {
+            bar.addView(chip("↑ Lên") { goUp() })
+            bar.addView(chip("+ Mới") { createMenu() })
+            bar.addView(chip("Sắp xếp") { sortDialog() })
+        }
         if (clip.isNotEmpty() && mode == 1 && dir != null) {
             bar.addView(chip("Dán (${clip.size}${if (clipCut) ", cắt" else ""})") { paste() })
             if (picked.isEmpty()) bar.addView(chip("Hủy dán") { clip = emptyList(); render() })
@@ -344,6 +358,24 @@ class FileManagerActivity : AppCompatActivity() {
             bar.addView(chip("Bỏ chọn") { picked.clear(); render() })
         }
         barScroll.visibility = if (bar.childCount > 0) View.VISIBLE else View.GONE
+    }
+
+    private fun buildHeader() {
+        header.removeAllViews()
+        header.visibility = if (mode == 1) View.VISIBLE else View.GONE
+        fun col(t: String, key: Int, w: Int, weight: Float) {
+            val arrow = if (sortMode == key) (if (sortDesc) " ▾" else " ▴") else ""
+            header.addView(tv(t + arrow, 12f, sub, true).apply {
+                setPadding(0, dp(6), 0, dp(6))
+                setOnClickListener {
+                    if (sortMode == key) sortDesc = !sortDesc else { sortMode = key; sortDesc = false }
+                    load(cwd, false, true)
+                }
+            }, LinearLayout.LayoutParams(w, -2, weight))
+        }
+        col("Tên", 0, 0, 1f)
+        col("Ngày sửa", 2, dp(88), 0f)
+        col("Kích thước", 1, dp(72), 0f)
     }
 
     // ---------------------------------------------------------------- nạp danh sách
@@ -494,56 +526,37 @@ class FileManagerActivity : AppCompatActivity() {
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val e = all[position]
-            val row: LinearLayout
-            val badge: TextView
-            val name: TextView
-            val info: TextView
-            val check: TextView
-            if (convertView == null) {
-                row = LinearLayout(this@FileManagerActivity)
-                row.orientation = LinearLayout.HORIZONTAL
-                row.gravity = Gravity.CENTER_VERTICAL
-                row.setPadding(dp(14), dp(8), dp(14), dp(8))
-                badge = tv("", 11f, Color.WHITE, true)
-                badge.gravity = Gravity.CENTER
-                row.addView(badge, LinearLayout.LayoutParams(dp(44), dp(44)))
-                val col = LinearLayout(this@FileManagerActivity)
-                col.orientation = LinearLayout.VERTICAL
-                name = tv("", 15f, fg, false)
-                name.maxLines = 1
-                name.ellipsize = TextUtils.TruncateAt.MIDDLE
-                info = tv("", 12f, sub)
-                info.maxLines = 1
-                info.ellipsize = TextUtils.TruncateAt.END
-                col.addView(name)
-                col.addView(info)
-                val lp = LinearLayout.LayoutParams(0, -2, 1f)
-                lp.leftMargin = dp(12)
-                row.addView(col, lp)
-                check = tv("", 18f, accent, true)
-                row.addView(check, LinearLayout.LayoutParams(dp(28), -2))
-                row.tag = arrayOf<View>(badge, name, info, check)
-            } else {
-                row = convertView as LinearLayout
-                @Suppress("UNCHECKED_CAST")
-                val t = row.tag as Array<View>
-                badge = t[0] as TextView; name = t[1] as TextView; info = t[2] as TextView; check = t[3] as TextView
+            val row = (convertView as? LinearLayout) ?: LinearLayout(this@FileManagerActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                minimumHeight = dp(42)
+                val icon = tv("", 9f, Color.WHITE, true).apply { gravity = Gravity.CENTER }
+                addView(icon, LinearLayout.LayoutParams(dp(28), dp(28)))
+                val name = tv("", 13.5f, fg).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(8), 0, dp(6), 0) }
+                addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+                val date = tv("", 11.5f, sub)
+                addView(date, LinearLayout.LayoutParams(dp(88), -2))
+                val size = tv("", 11.5f, sub)
+                addView(size, LinearLayout.LayoutParams(dp(72), -2))
+                tag = arrayOf(icon, name, date, size)
             }
+            @Suppress("UNCHECKED_CAST")
+            val t = row.tag as Array<TextView>
             val ext = extOf(e.f.name)
-            val label = e.badge ?: if (e.dir) "▣" else (if (ext.isEmpty()) "TỆP" else ext.uppercase().take(4))
-            badge.text = label
-            badge.textSize = if (label.length > 3) 10f else if (e.badge != null || e.dir) 18f else 12f
-            badge.background = shape(if (e.dir) accent else catColor(ext), 10)
-            if (e.dir && androidx.core.graphics.ColorUtils.calculateLuminance(accent) > 0.5) badge.setTextColor(0xFF0F1117.toInt()) else badge.setTextColor(Color.WHITE)
-            name.text = e.title
-            val date = if (e.mod > 0) fmtDate(e.mod) else ""
-            info.text = e.extraSub ?: if (e.dir) {
-                (if (e.count >= 0) "${e.count} mục" else "Thư mục") + (if (date.isNotEmpty()) "  ·  $date" else "")
-            } else "${fmtSize(e.size)}  ·  $date"
-            if (e.extraSub != null && mode == 2) info.text = e.extraSub + (if (!e.dir) "  ·  " + fmtSize(e.size) else "")
-            val isSel = picked.contains(e.f.path)
-            check.text = if (isSel) "✓" else ""
-            row.background = if (isSel) shape(selBg, 0) else null
+            val folder = e.dir && e.badge == null
+            t[0].text = e.badge ?: if (folder) "📁" else ext.uppercase().take(4).ifEmpty { "TỆP" }
+            t[0].textSize = if (folder) 20f else if (e.badge != null) 16f else 8.5f
+            t[0].setTextColor(if (e.badge != null) accent else Color.WHITE)
+            t[0].background = if (e.dir) null else shape(catColor(ext), 4)
+            val detail = e.extraSub
+            t[1].text = if (detail != null) "${e.title}\n$detail" else e.title
+            val columns = if (mode == 0) View.GONE else View.VISIBLE
+            t[2].visibility = columns
+            t[3].visibility = columns
+            t[2].text = if (e.mod > 0) SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(e.mod)) else ""
+            t[3].text = if (!e.dir) fmtSize(e.size) else if (e.count >= 0) "${e.count} mục" else ""
+            row.background = if (picked.contains(e.f.path)) shape(selBg, 0) else null
             return row
         }
     }

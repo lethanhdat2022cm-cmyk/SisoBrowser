@@ -691,6 +691,7 @@ class OsActivity : AppCompatActivity() {
                 "term" -> Intent(this@OsActivity, TerminalActivity::class.java)
                 "clicker" -> Intent(this@OsActivity, ClickerActivity::class.java)
                 "filemgr" -> Intent(this@OsActivity, FileManagerActivity::class.java)
+                "clean" -> Intent(this@OsActivity, CleanActivity::class.java)
                 "adscan" -> Intent(this@OsActivity, AdScanActivity::class.java)
                 "browser" -> Intent(this@OsActivity, MainActivity::class.java)
                 "newtab", "incognito", "bookmarks", "history", "reading", "downloads", "offline",
