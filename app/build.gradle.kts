@@ -20,7 +20,7 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = 126
-        versionName = "1.24.2"
+        versionName = "1.25.0"
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiDefault\"")
         buildConfigField("String", "GEMINI_API_KEY_MOVE", "\"$geminiMove\"")
         buildConfigField("String", "GEMINI_API_KEY_SKILL", "\"$geminiSkill\"")

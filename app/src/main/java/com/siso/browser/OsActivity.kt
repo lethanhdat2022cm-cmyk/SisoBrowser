@@ -445,7 +445,7 @@ class OsActivity : AppCompatActivity() {
     private fun cachedIcon(key: String, apk: String?, make: () -> String): String =
         iconCache.getOrPut(key) {
             val stamp = try { if (apk != null) java.io.File(apk).lastModified() else 0L } catch (e: Exception) { 0L }
-            val f = java.io.File(iconDir, "${key.hashCode()}_m2_$stamp.txt")
+            val f = java.io.File(iconDir, "${key.hashCode()}_m1_$stamp.txt")
             try { if (f.exists()) return@getOrPut f.readText() } catch (e: Exception) { }
             val v = try { make() } catch (e: Exception) { "" }
             if (v.isNotEmpty()) try {
@@ -554,7 +554,7 @@ class OsActivity : AppCompatActivity() {
                         val pkg = a.componentName.packageName
                         val cls = a.componentName.className
                         val key = "$pkg/$cls|$serial"
-                        val icon = cachedIcon(key, a.applicationInfo?.sourceDir) { toBase64Icon(packageManager.getUserBadgedIcon(MonoIcon.of(this@OsActivity, a.getIcon(0)), a.user)) }
+                        val icon = cachedIcon(key, a.applicationInfo?.sourceDir) { toBase64Icon(a.getBadgedIcon(0)) }
                         val label = a.label.toString()
                         rows.add(label.lowercase() to JSONObject()
                             .put("k", key).put("p", pkg).put("c", cls).put("u", serial)

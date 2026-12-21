@@ -1010,8 +1010,15 @@ $('#qp').onchange=e=>{if(qpm=='dev'&&e.target.dataset.bt!=null){Q.bt=e.target.ch
  const norm=t=>String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase();
  /* ghim theo kiểu Win 11: s = Start, t = thanh tác vụ, d = lối tắt trên màn hình nền */
  let LIST=[],REC=[],PINS={s:[],t:[],d:[]},lastQ='',sup=false,lt=null,tx=0,ty=0,startAll=false,startQ='';
- const loadApps=()=>{
+  /* tuỳ chỉnh của người dùng: n=tên, i=icon, h=ẩn, f=thư mục, s=kiểu sắp xếp */
+  let CF={n:{},i:{},h:{},f:[],s:'az'};
+  try{CF=Object.assign(CF,JSON.parse(localStorage.getItem('siso-os-apx')||'{}'))}catch(e){}
+  const saveCF=()=>{try{localStorage.setItem('siso-os-apx',JSON.stringify(CF))}catch(e){toast('Không lưu được, bộ nhớ đầy.')}};
+  const custom=()=>LIST.forEach(a=>{if(a.n0===undefined){a.n0=a.n;a.i0=a.i}a.n=CF.n[a.k]||a.n0;a.i=CF.i[a.k]||a.i0});
+  const shown=a=>a&&!CF.h[a.k];
+  const loadApps=()=>{
   try{LIST=JSON.parse(N.apps())}catch(e){LIST=[]}
+   custom();
   try{REC=JSON.parse(N.recents?N.recents():'[]')}catch(e){REC=[]}
   let raw='[]';try{raw=N.pins()}catch(e){}
   let p=[];try{p=JSON.parse(raw)}catch(e){}
@@ -1020,15 +1027,15 @@ $('#qp').onchange=e=>{if(qpm=='dev'&&e.target.dataset.bt!=null){Q.bt=e.target.ch
   /* lần đầu chưa ghim gì: tự ghim Siso Browser vào Start, thanh tác vụ và màn hình nền */
   if(raw==='[]'){const me=LIST.find(a=>a.p==='com.siso.browser'&&!a.w);if(me){PINS={s:[me.k],t:[me.k],d:[me.k]};try{N.setPins(JSON.stringify(PINS))}catch(e){}}}};
  const byKey=k=>LIST.find(a=>a.k==k);
- const pinned=l=>PINS[l].map(byKey).filter(Boolean);
+ const pinned=l=>PINS[l].map(byKey).filter(shown);
  const savePins=()=>{try{N.setPins(JSON.stringify(PINS))}catch(e){}};
   /* Start: đúng 10 app gần đây, Siso Browser luôn đứng đầu; thiếu thì bù app đã ghim rồi A–Z */
   const RECENT_MAX=10;
   const recentApps=()=>{
    const me=LIST.find(a=>a.p==='com.siso.browser'&&!a.w),out=[];
    if(me)out.push(me);
-   REC.forEach(k=>{const a=byKey(k);if(a&&!out.includes(a))out.push(a)});
-   pinned('s').concat(LIST.slice().sort((x,y)=>norm(x.n).localeCompare(norm(y.n)))).forEach(a=>{if(out.length<RECENT_MAX&&!out.includes(a))out.push(a)});
+   REC.forEach(k=>{const a=byKey(k);if(shown(a)&&!out.includes(a))out.push(a)});
+   pinned('s').concat(LIST.slice().sort((x,y)=>norm(x.n).localeCompare(norm(y.n)))).filter(shown).forEach(a=>{if(out.length<RECENT_MAX&&!out.includes(a))out.push(a)});
    return out.slice(0,RECENT_MAX)};
  const go=a=>{try{REC=[a.k].concat(REC.filter(k=>k!==a.k)).slice(0,30)}catch(e){}
    const r=N.launchApp(a.p,a.c,a.u);setTimeout(()=>{try{renderBar()}catch(e){}},400);return r};
@@ -1040,7 +1047,7 @@ $('#qp').onchange=e=>{if(qpm=='dev'&&e.target.dataset.bt!=null){Q.bt=e.target.ch
 
  /* danh sách gộp: ứng dụng SISO OS + ứng dụng thật của máy, xếp A–Z không phân biệt dấu */
  const allApps=()=>Object.keys(APPS).filter(k=>!APPS[k].dev||st.dev).map(k=>({t:'o',k,n:APPS[k].n}))
-   .concat(LIST.map(a=>({t:'p',a,n:a.n}))).sort((x,y)=>norm(x.n).localeCompare(norm(y.n)));
+   .concat(LIST.filter(shown).map(a=>({t:'p',a,n:a.n}))).sort((x,y)=>norm(x.n).localeCompare(norm(y.n)));
  const icoOf=x=>x.t=='o'?tile(x.k):img(x.a,'30px','8px');
  const rowHtml=(x,at)=>`<button ${at}><span style="flex:none;display:grid">${icoOf(x)}</span><span>${esc(x.n)}</span>${x.t=='p'&&x.a.w?'<small style="color:var(--mut)">công việc</small>':''}</button>`;
  const attrOf=x=>x.t=='o'?`data-o="${x.k}"`:`data-sk="${esc(x.a.k)}"`;
@@ -1066,7 +1073,8 @@ $('#qp').onchange=e=>{if(qpm=='dev'&&e.target.dataset.bt!=null){Q.bt=e.target.ch
 
  const _di=drawIcons,_rb=renderBar,_pal=palette;
  drawIcons=function(){_di();const el=$('#icons');if(!el)return;
-  pinned('d').forEach(a=>{const b=document.createElement('button');b.className='ic';b.dataset.pk=a.k;
+  CF.f.forEach(f=>{const b=document.createElement('button');b.className='ic';b.dataset.pk=f.id;b.innerHTML=folderIco(f)+'<span class="lb">'+esc(f.n)+'</span>';el.appendChild(b)});
+   pinned('d').forEach(a=>{const b=document.createElement('button');b.className='ic';b.dataset.pk=a.k;
    b.innerHTML=img(a,'calc(var(--isz,48)*1px)','calc(var(--isz,48)*.29px)')+'<span class="lb">'+esc(a.n)+'</span>';el.appendChild(b)});
   const add=document.createElement('button');add.className='ic';add.id='addIc';add.title='Thêm ứng dụng vào màn hình nền';
   add.innerHTML='<span class="tile" style="font-size:22px">+</span><span class="lb">Thêm ứng dụng</span>';
@@ -1111,6 +1119,7 @@ $('#qp').onchange=e=>{if(qpm=='dev'&&e.target.dataset.bt!=null){Q.bt=e.target.ch
  /* menu chuột phải / nhấn giữ, nhãn theo Win 11 */
  const menu=(k,x,y)=>{
   if(document.getElementById('apm'))return;
+   if(String(k).startsWith('f:')){folderMenu(k);return}
   const a=byKey(k);if(!a)return;
   let sc=[];try{sc=JSON.parse(N.shortcuts(a.p,a.u))}catch(e){}
   const has=l=>PINS[l].includes(k);
@@ -1121,7 +1130,8 @@ $('#qp').onchange=e=>{if(qpm=='dev'&&e.target.dataset.bt!=null){Q.bt=e.target.ch
    <hr><button data-a="ps">${has('s')?'Bỏ ghim khỏi Start':'Ghim vào Start'}</button>
    <button data-a="pt">${has('t')?'Bỏ ghim khỏi thanh tác vụ':'Ghim vào thanh tác vụ'}</button>
    <button data-a="pd">${has('d')?'Xóa lối tắt khỏi màn hình nền':'Tạo lối tắt trên màn hình nền'}</button>
-   <hr><button data-a="info">Thông tin ứng dụng</button>${a.w?'':'<button data-a="del" style="color:#ef6a62">Gỡ cài đặt</button>'}</div>`;
+   <hr><button data-a="ren">Đổi tên</button><button data-a="ico">Đổi biểu tượng</button>${CF.n[k]||CF.i[k]?'<button data-a="rs">Khôi phục tên và biểu tượng gốc</button>':''}<button data-a="fd">Chuyển vào thư mục</button><button data-a="hide">${CF.h[k]?'Hiện lại ứng dụng':'Ẩn ứng dụng'}</button>
+    <hr><button data-a="info">Thông tin ứng dụng</button>${a.w?'':'<button data-a="del" style="color:#ef6a62">Gỡ cài đặt</button>'}</div>`;
   document.body.appendChild(m);
   const box=m.firstElementChild,r=box.getBoundingClientRect();
   box.style.left=Math.max(8,Math.min(x,innerWidth-r.width-8))+'px';
@@ -1134,6 +1144,11 @@ $('#qp').onchange=e=>{if(qpm=='dev'&&e.target.dataset.bt!=null){Q.bt=e.target.ch
    if(lst){const on=has(lst);PINS[lst]=on?PINS[lst].filter(q=>q!=k):PINS[lst].concat(k);savePins();refreshAll();
     toast((on?'Đã bỏ ghim ':'Đã ghim ')+a.n+({s:' khỏi Start.',t:' khỏi thanh tác vụ.',d:' khỏi màn hình nền.'}[lst]).replace('khỏi',on?'khỏi':'vào'))}
    else if(t=='open')go(a);
+    else if(t=='ren')ask('Đổi tên',a.n,v=>{if(v&&v!==a.n0)CF.n[k]=v;else delete CF.n[k];changed()});
+    else if(t=='ico')pickIcon(k);
+    else if(t=='rs'){delete CF.n[k];delete CF.i[k];changed()}
+    else if(t=='hide'){if(CF.h[k])delete CF.h[k];else CF.h[k]=1;changed()}
+    else if(t=='fd')toFolder(k);
    else if(t=='info')N.info(a.p,a.c,a.u);
    else if(t=='del')N.uninstall(a.p);
    m.remove()}};
@@ -1153,18 +1168,55 @@ $('#qp').onchange=e=>{if(qpm=='dev'&&e.target.dataset.bt!=null){Q.bt=e.target.ch
   go(a);if(b.closest('#start'))$('#start').classList.remove('open')},true);
  $('#icons').addEventListener('dblclick',e=>{const b=e.target.closest('[data-pk]');const a=b&&byKey(b.dataset.pk);a&&go(a)});
 
- UI.apps=function(b){
+  const changed=()=>{saveCF();custom();document.getElementById('apd')?.remove();refreshAll()};
+  const folderApps=f=>f.k.map(byKey).filter(shown);
+  const folderIco=f=>`<span style="display:grid;grid-template-columns:1fr 1fr;gap:3px;box-sizing:border-box;padding:6px;width:calc(var(--isz,48)*1px);height:calc(var(--isz,48)*1px);border-radius:calc(var(--isz,48)*.29px);background:var(--card);border:1px solid var(--line)">${folderApps(f).slice(0,4).map(a=>img(a,'100%','4px')).join('')}</span>`;
+  const sheet=html=>{document.getElementById('apd')?.remove();const m=document.createElement('div');m.id='apd';
+   m.style.cssText='position:fixed;inset:0;z-index:99998;display:grid;place-items:center;background:#0006;padding:16px';
+   m.innerHTML=`<div class="glass" style="width:min(340px,100%);max-height:80vh;overflow:auto;box-sizing:border-box;padding:14px;border-radius:14px;color:var(--fg);display:grid;gap:10px">${html}</div>`;
+   m.addEventListener('click',e=>{if(e.target===m)m.remove()});document.body.appendChild(m);return m};
+  const ask=(title,val,done)=>{const m=sheet(`<b>${title}</b><input maxlength="40" value="${esc(val)}" style="padding:10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit"><button class="btn">Lưu</button>`);
+   const i=m.querySelector('input');i.focus();m.querySelector('button').onclick=()=>{m.remove();done(i.value.trim())};i.onkeydown=e=>{if(e.key=='Enter')m.querySelector('button').click()}};
+  const pickIcon=k=>{const f=document.createElement('input');f.type='file';f.accept='image/*';
+   f.onchange=()=>{const file=f.files[0];if(!file)return;const u=URL.createObjectURL(file),im=new Image();
+    im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=96;const z=Math.min(im.width,im.height);
+     c.getContext('2d').drawImage(im,(im.width-z)/2,(im.height-z)/2,z,z,0,0,96,96);CF.i[k]=c.toDataURL('image/png').split(',')[1];URL.revokeObjectURL(u);changed()};
+    im.onerror=()=>toast('Không đọc được ảnh này.');im.src=u};f.click()};
+  const moveTo=(k,id)=>{CF.f.forEach(f=>f.k=f.k.filter(q=>q!==k));const f=CF.f.find(f=>f.id===id);if(f){f.k.push(k);PINS.d=PINS.d.filter(q=>q!==k);savePins()}CF.f=CF.f.filter(f=>f.k.length);changed()};
+  const toFolder=k=>{const inF=CF.f.some(f=>f.k.includes(k));
+   const m=sheet(`<b>Chuyển vào thư mục</b>${CF.f.map(f=>`<button class="btn" data-f="${f.id}">${esc(f.n)}</button>`).join('')}<button class="btn" data-f="new">Thư mục mới</button>${inF?'<button class="btn" data-f="">Lấy ra khỏi thư mục</button>':''}`);
+   m.onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;const id=b.dataset.f;m.remove();
+    if(id!=='new')return moveTo(k,id);
+    ask('Tên thư mục','Thư mục',v=>{const n={id:'f:'+Date.now(),n:v||'Thư mục',k:[]};CF.f.push(n);moveTo(k,n.id)})}};
+  const appGrid=list=>`<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">${list.map(a=>`<button data-ak="${esc(a.k)}" style="background:none;border:0;color:inherit;font:inherit;font-size:12px;display:grid;justify-items:center;gap:4px;min-width:0;-webkit-touch-callout:none;user-select:none">${img(a,'48px','12px')}<span style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.n)}</span></button>`).join('')}</div>`;
+  const openFolder=id=>{const f=CF.f.find(f=>f.id===id);if(!f)return;
+   const m=sheet(`<b>${esc(f.n)}</b>${appGrid(folderApps(f))}<small style="color:var(--mut)">Nhấn giữ một ứng dụng để đổi thư mục.</small>`);
+   m.querySelectorAll('[data-ak]').forEach(b=>b.onclick=()=>{m.remove();go(byKey(b.dataset.ak))})};
+  const folderMenu=id=>{const f=CF.f.find(f=>f.id===id);if(!f)return;
+   const m=sheet(`<b>${esc(f.n)}</b><button class="btn" data-x="r">Đổi tên thư mục</button><button class="btn" data-x="d">Xoá thư mục (giữ ứng dụng)</button>`);
+   m.querySelector('[data-x=r]').onclick=()=>ask('Đổi tên thư mục',f.n,v=>{if(v)f.n=v;changed()});
+   m.querySelector('[data-x=d]').onclick=()=>{CF.f=CF.f.filter(q=>q!==f);changed()}};
+  const hiddenList=()=>{const m=sheet(`<b>Ứng dụng đã ẩn</b>${appGrid(LIST.filter(a=>CF.h[a.k]))}<small style="color:var(--mut)">Chạm để hiện lại.</small>`);
+   m.querySelectorAll('[data-ak]').forEach(b=>b.onclick=()=>{delete CF.h[b.dataset.ak];changed()})};
+  document.addEventListener('click',e=>{const x=e.target.closest&&e.target.closest('[data-pk^="f:"]');if(x)openFolder(x.dataset.pk)});
+  const sorted=()=>{const l=LIST.filter(shown).sort((x,y)=>norm(x.n).localeCompare(norm(y.n)));
+   if(CF.s=='za')l.reverse();if(CF.s=='rec'){const r=a=>{const i=REC.indexOf(a.k);return i<0?1e9:i};l.sort((x,y)=>r(x)-r(y))}return l};
+
+  UI.apps=function(b){
   if(!LIST.length)loadApps();
   const home=N.isHome();
   b.innerHTML=`<div class="card" style="display:flex;gap:12px;align-items:center;margin-bottom:12px"><div style="flex:1"><b>Launcher SISO OS PE</b><small style="display:block;color:var(--mut)">${home?'Đang là màn hình chính của máy.':'Chưa là màn hình chính. Kích hoạt để SISO OS thay launcher hiện tại.'}</small></div><button class="btn" data-act="${home?'off':'on'}">${home?'Tắt launcher':'Kích hoạt launcher'}</button></div>
   ${N.popupMode?`<label class="row" style="cursor:pointer;margin-bottom:10px"><span class="grow"><b>Mở dạng cửa sổ nổi (popup)</b><small style="display:block;color:var(--mut)">Siso Browser hiện thành cửa sổ nổi ngay trên launcher, không chuyển trang. App khác thử mở dạng cửa sổ tự do nếu máy hỗ trợ.</small></span><input type="checkbox" id="pop" ${N.popupMode()?'checked':''}></label>`:''}
    <input id="aq" placeholder="Tìm ứng dụng" value="${esc(lastQ)}" style="width:100%;box-sizing:border-box;margin-bottom:6px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:transparent;color:inherit">
   <small style="display:block;color:var(--mut);margin-bottom:10px">Nhấn giữ một ứng dụng để ghim vào Start, thanh tác vụ, màn hình nền, xem thông tin hoặc gỡ cài đặt.</small>
-  <div id="ag" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:12px"></div>`;
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><select id="as" class="btn">${[['az','Tên A–Z'],['za','Tên Z–A'],['rec','Dùng gần đây']].map(o=>`<option value="${o[0]}"${CF.s==o[0]?' selected':''}>${o[1]}</option>`).join('')}</select>${CF.f.map(f=>`<button class="btn" data-pk="${f.id}">📁 ${esc(f.n)}</button>`).join('')}${LIST.some(a=>CF.h[a.k])?'<button class="btn" id="ah">Đã ẩn</button>':''}</div>
+   <div id="ag" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:12px"></div>`;
   const g=b.querySelector('#ag');
-  const draw=q=>{g.innerHTML=LIST.filter(a=>norm(a.n).includes(q)).map(a=>`<button data-ak="${esc(a.k)}" style="background:none;border:0;color:inherit;display:flex;flex-direction:column;align-items:center;gap:6px;font:inherit;font-size:12px;-webkit-touch-callout:none;user-select:none">${img(a,'52px','12px')}<span style="max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.n)}</span></button>`).join('')||'<small style="color:var(--mut)">Không thấy ứng dụng nào.</small>'};
+  const draw=q=>{g.innerHTML=sorted().filter(a=>norm(a.n).includes(q)).map(a=>`<button data-ak="${esc(a.k)}" style="background:none;border:0;color:inherit;display:flex;flex-direction:column;align-items:center;gap:6px;font:inherit;font-size:12px;-webkit-touch-callout:none;user-select:none">${img(a,'52px','12px')}<span style="max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.n)}</span></button>`).join('')||'<small style="color:var(--mut)">Không thấy ứng dụng nào.</small>'};
   draw(norm(lastQ));
-  b.querySelector('#aq').oninput=e=>{lastQ=e.target.value.trim();draw(norm(lastQ))};
+   b.querySelector('#as').onchange=e=>{e.stopPropagation();CF.s=e.target.value;saveCF();draw(norm(lastQ))};
+   const ah=b.querySelector('#ah');if(ah)ah.onclick=hiddenList;
+   b.querySelector('#aq').oninput=e=>{lastQ=e.target.value.trim();draw(norm(lastQ))};
    b.onchange=e=>{if(e.target.id=='pop'){N.setPopupMode(e.target.checked);if(e.target.checked&&N.popupPerm&&!N.popupPerm()){toast('Cần cấp quyền Hiển thị trên ứng dụng khác để mở popup.',1);N.overlayRequest()}}};
   b.onclick=e=>{const x=e.target.closest('[data-ak]');if(x){const a=byKey(x.dataset.ak);a&&go(a);return}
    const y=e.target.closest('[data-act]');if(y){y.dataset.act=='on'?N.activate():N.deactivate()}};
@@ -1172,7 +1224,7 @@ $('#qp').onchange=e=>{if(qpm=='dev'&&e.target.dataset.bt!=null){Q.bt=e.target.ch
  window.SisoRefresh=function(){loadApps();refreshAll()};
  const _sb=window.SisoBack;
  window.SisoBack=function(){
-  const m=document.getElementById('apm');if(m){m.remove();return true}
+  const m=document.getElementById('apm')||document.getElementById('apd');if(m){m.remove();return true}
   const pl=$('#pal');if(pl){pl.remove();return true}
   const s=$('#start');if(s&&s.classList.contains('open')){s.classList.remove('open');return true}
   return _sb?_sb():false};
