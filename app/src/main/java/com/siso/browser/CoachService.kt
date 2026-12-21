@@ -645,15 +645,15 @@ internal class CoachOverlay(c: Context, private val onRotate: () -> Unit) : View
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); if (ow != 0 || oh != 0) onRotate() }
 
     private fun label(cv: Canvas, s: String, x: Float, y: Float, color: Int, alpha: Int, alignRight: Boolean) {
-        val tw = Ic.measure(s, txt)
+        val tw = txt.measureText(s)
         val px = if (alignRight) x - tw else x
         txt.color = color; txt.alpha = alpha; txtBg.alpha = alpha
-        Ic.draw(cv, s, px, y, txtBg)
-        Ic.draw(cv, s, px, y, txt)
+        cv.drawText(s, px, y, txtBg)
+        cv.drawText(s, px, y, txt)
     }
 
     private fun labelCenter(cv: Canvas, s: String, x: Float, y: Float, color: Int, alpha: Int) {
-        val tw = Ic.measure(s, txt)
+        val tw = txt.measureText(s)
         label(cv, s, (x - tw / 2f).coerceIn(2f * d, (width - tw - 2f * d).coerceAtLeast(2f * d)), y.coerceAtLeast(14f * d), color, alpha, false)
     }
 

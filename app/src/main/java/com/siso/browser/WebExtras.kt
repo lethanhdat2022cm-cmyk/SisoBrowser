@@ -23,6 +23,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import org.json.JSONArray
 import org.json.JSONObject
@@ -226,7 +227,7 @@ object WebExtras {
         }
         val b = AlertDialog.Builder(ctx).setTitle("Userscript (${a.length()})")
         if (labels.isEmpty()) b.setMessage("Userscript là đoạn JavaScript tự chạy sau khi trang tải xong, ví dụ để ẩn phần tử, đổi giao diện hoặc thêm nút. Bấm \"Thêm mới\" để tạo.")
-        else b.setItems(labels.map { Ic.cs(it) }.toTypedArray()) { _, i -> scriptMenu(ctx, p, i, currentHost, toast) }
+        else b.setItems(labels.toTypedArray()) { _, i -> scriptMenu(ctx, p, i, currentHost, toast) }
         b.setPositiveButton("Thêm mới") { _, _ -> editScript(ctx, p, -1, currentHost, toast) }
         b.setNegativeButton("Đóng", null).show()
     }

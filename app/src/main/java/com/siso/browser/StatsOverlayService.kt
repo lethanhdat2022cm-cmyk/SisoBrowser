@@ -24,6 +24,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
+import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
 import java.io.File

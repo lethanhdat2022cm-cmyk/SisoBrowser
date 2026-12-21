@@ -32,6 +32,7 @@ import android.widget.ListView
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.Spinner
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
@@ -425,7 +426,7 @@ class FileManagerActivity : AppCompatActivity() {
         val r = ArrayList<Ent>()
         for ((f, name) in vols) {
             if (!f.exists()) continue
-            r.add(Ent(f, true, 0, 0, -1, name, storageLine(f), "💾"))
+            r.add(Ent(f, true, 0, 0, -1, name, storageLine(f), "◉"))
         }
         val dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val quick = listOf(
@@ -437,7 +438,7 @@ class FileManagerActivity : AppCompatActivity() {
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC) to "Nhạc",
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES) to "Video"
         )
-        for ((f, name) in quick) if (f.isDirectory) r.add(Ent(f, true, 0, 0, -1, name, f.path, "📁"))
+        for ((f, name) in quick) if (f.isDirectory) r.add(Ent(f, true, 0, 0, -1, name, f.path, "▣"))
         for (p in marks().sorted()) {
             val f = File(p)
             if (f.isDirectory) r.add(Ent(f, true, 0, 0, -1, f.name, f.path, "★"))
@@ -625,7 +626,7 @@ class FileManagerActivity : AppCompatActivity() {
 
     private fun sortDialog() {
         val names = listOf("Tên", "Dung lượng", "Ngày sửa", "Loại")
-        val labels = names.mapIndexed { i, n -> if (i == sortMode) n + (if (sortDesc) "  ▼" else "  ▲") else n }.map { Ic.cs(it) }.toTypedArray()
+        val labels = names.mapIndexed { i, n -> if (i == sortMode) n + (if (sortDesc) "  ▼" else "  ▲") else n }.toTypedArray()
         AlertDialog.Builder(this).setTitle("Sắp xếp (chạm lại để đảo chiều)").setItems(labels) { _, i ->
             if (i == sortMode) sortDesc = !sortDesc else { sortMode = i; sortDesc = false }
             sp.edit().putInt("fm_sort", sortMode).putBoolean("fm_desc", sortDesc).apply()

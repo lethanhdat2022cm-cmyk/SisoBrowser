@@ -138,9 +138,9 @@ object GameAssist {
                 val s = d.sources
                 fun has(m: Int) = (s and m) == m
                 when {
-                    has(InputDevice.SOURCE_GAMEPAD) || has(InputDevice.SOURCE_JOYSTICK) -> out.add(Dev("🎮", "Tay cầm", d.name))
-                    has(InputDevice.SOURCE_MOUSE) -> out.add(Dev("🖱", "Chuột", d.name))
-                    has(InputDevice.SOURCE_KEYBOARD) && d.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC -> out.add(Dev("⌨", "Bàn phím", d.name))
+                    has(InputDevice.SOURCE_GAMEPAD) || has(InputDevice.SOURCE_JOYSTICK) -> out.add(Dev("◉", "Tay cầm", d.name))
+                    has(InputDevice.SOURCE_MOUSE) -> out.add(Dev("⌖", "Chuột", d.name))
+                    has(InputDevice.SOURCE_KEYBOARD) && d.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC -> out.add(Dev("▦", "Bàn phím", d.name))
                 }
             }
         } catch (e: Exception) { }

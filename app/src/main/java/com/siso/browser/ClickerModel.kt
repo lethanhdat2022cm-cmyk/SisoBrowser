@@ -25,7 +25,7 @@ object Clk {
         "1. Bấm BẮT ĐẦU, thanh điều khiển và một điểm nhấp sẽ hiện trên màn hình.\n2. Kéo điểm nhấp đến vị trí cần nhấp.\n3. Bấm ▶︎ để nhấp lặp lại liên tục, bấm II để dừng.\n4. Chạm vào điểm (không kéo) để chỉnh thời gian nghỉ, thời gian chạm và số lần nhấp.",
         "1. Bấm + để thêm điểm nhấp, bấm ↗︎ để thêm một đường vuốt (có điểm đầu và điểm cuối).\n2. Kéo các điểm đến đúng vị trí, số trên điểm là thứ tự chạy.\n3. Bấm ▶︎ để chạy lần lượt từng điểm rồi lặp lại.\n4. Chạm vào điểm để chỉnh thời gian nghỉ riêng.",
         "1. Bấm + để thêm nhiều điểm nhấp.\n2. Khi bấm ▶︎, tất cả các điểm được nhấp cùng một thời điểm (tối đa 10 điểm, giới hạn của Android).\n3. Khoảng nghỉ giữa các lượt lấy từ Cài đặt chung.",
-        "1. Bấm ● để bắt đầu ghi, rồi chạm, vuốt hoặc giữ trên màn hình như bình thường.\n2. Bấm ■ để dừng ghi, các thao tác hiện thành điểm có thể chỉnh.\n3. Bấm ▶︎ để phát lại, bấm 💾 để lưu kịch bản.",
+        "1. Bấm ● để bắt đầu ghi, rồi chạm, vuốt hoặc giữ trên màn hình như bình thường.\n2. Bấm ■ để dừng ghi, các thao tác hiện thành điểm có thể chỉnh.\n3. Bấm ▶︎ để phát lại, bấm ▣ để lưu kịch bản.",
         "1. Bấm + để thêm điểm nhấn giữ (màu tím).\n2. Kéo điểm đến vị trí cần giữ.\n3. Thời gian giữ mặc định đặt ở Cài đặt chung, hoặc chạm vào điểm để chỉnh riêng.",
         "1. Dùng + (nhấp), ↗︎ (vuốt) và ◉ (nhấn giữ) để trộn mọi loại thao tác trong cùng một kịch bản.\n2. Kéo từng điểm đến vị trí mong muốn.\n3. Bấm ▶︎ để chạy lần lượt từ điểm 1 đến hết rồi lặp lại."
     )

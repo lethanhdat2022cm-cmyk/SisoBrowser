@@ -17,6 +17,7 @@ import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 
 /** Quét app KHÔNG phải hệ thống có dấu hiệu spam quảng cáo / chạy nền liên tục. Đây là đánh giá theo dấu hiệu, không phải diệt virus. */
 class AdScanActivity : Activity() {

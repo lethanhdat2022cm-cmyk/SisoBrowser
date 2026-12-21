@@ -130,7 +130,6 @@
             </intent-filter>
         </activity>
         <!-- Quản lý tệp + kho lưu trữ (duyệt tệp, sao chép/di chuyển, nén/giải nén ZIP, TAR.GZ) -->
-        <activity android:name=".MediaLibraryActivity" android:exported="false" android:label="Ảnh và Video" />
         <activity android:name=".CleanActivity" android:exported="false" android:label="Dọn rác" />
         <activity android:name=".AdScanActivity" android:exported="false" android:label="Quét app đáng ngờ" />
         <activity

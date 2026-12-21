@@ -36,6 +36,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -1014,7 +1015,7 @@ class GameService : Service() {
                 }
             },
             tile("▤", "Dock ứng dụng", p.getBoolean("dock_on", false)) { flip("dock_on", false) },
-            tile("🎤", "Mic khi quay", p.getBoolean("rec_mic", false)) { flip("rec_mic", false) }
+            tile("♪", "Mic khi quay", p.getBoolean("rec_mic", false)) { flip("rec_mic", false) }
         ))
 
         // hàng riêng: ĐỔI VỊ TRÍ NÚT (tách khỏi Gán phím) + hẹn giờ

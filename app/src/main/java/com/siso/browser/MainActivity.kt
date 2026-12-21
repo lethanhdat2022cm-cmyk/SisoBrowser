@@ -1613,7 +1613,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         padCorner.visibility = View.VISIBLE
         padLayer.visibility = View.VISIBLE
         cur?.web?.requestFocus()
-        toast("Phím ảo: bấm nút bút để chỉnh nút, nút X để tắt")
+        toast("Phím ảo: bấm ✎ để chỉnh nút, ✕ để tắt")
     }
 
     private fun closePad() {
@@ -2351,7 +2351,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         add("Chia sẻ đường liên kết") { shareText(url) }
         add("Ẩn quảng cáo thủ công") { startAdPicker() }
         AlertDialog.Builder(this).setTitle(url.take(60))
-            .setItems(items.map { Ic.cs(it.first) }.toTypedArray()) { _, i -> items[i].second() }.show()
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
     }
 
     private fun openExternal(url: String) {
@@ -2986,7 +2986,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         wide(body, listOf(
             MenuTile("☆", "Dấu trang", false) { showList(bookmarks, "Dấu trang (giữ để xóa)") },
             MenuTile("↓", "Tải xuống", false) { openDownloads() },
-            MenuTile("📁", "Quản lý tệp", false) { startActivity(Intent(this, FileManagerActivity::class.java)) },
+            MenuTile("▣", "Quản lý tệp", false) { startActivity(Intent(this, FileManagerActivity::class.java)) },
             MenuTile("↺", "Lịch sử", false) { showList(history, "Lịch sử") },
             MenuTile("☰", "Danh sách đọc", false) { showList(readingList, "Danh sách đọc (giữ để xóa)") },
             MenuTile("◆", "SISO Store", false) { newTab(STORE_URL, false) },
@@ -2994,7 +2994,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("✐", "Xem/sửa HTML trang", false) { openCode(true) },
             MenuTile("$", "Terminal", false) { startActivity(Intent(this, TerminalActivity::class.java)) },
             MenuTile("‹›", "Trình code", false) { openCode(false) },
-            MenuTile("🎬", "Siso Studio", false) { startActivity(Intent(this, StudioActivity::class.java)) }
+            MenuTile("◈", "Siso Studio", false) { startActivity(Intent(this, StudioActivity::class.java)) }
         ))
 
         // ---- 3) hàng danh sách có mô tả
@@ -3002,7 +3002,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         listRow(body, "✎", "Hình thức", "Chủ đề, hình nền, cỡ chữ") { showAppearance() }
         listRow(body, "⟳", "Đồng bộ và sao lưu", if (CloudSync.configured(prefs)) "Đám mây WebDAV đang bật · sao lưu tệp" else "Đồng bộ đám mây (WebDAV), sao lưu ra tệp") { showBackup() }
         listRow(body, "⚿", "Mật khẩu", "Mở trình quản lý mật khẩu của Google") { newTab("https://passwords.google.com", false) }
-        listRow(body, "💳", "Thẻ", "Phương thức thanh toán đã lưu (Google Pay)") { newTab("https://pay.google.com/gp/w/home/paymentmethods", false) }
+        listRow(body, "▤", "Thẻ", "Phương thức thanh toán đã lưu (Google Pay)") { newTab("https://pay.google.com/gp/w/home/paymentmethods", false) }
         listRow(body, "⌖", "Địa chỉ", "Thông tin cá nhân và địa chỉ (Tài khoản Google)") { newTab("https://myaccount.google.com/personal-info", false) }
         listRow(body, "◇", "Giao diện SISO OS mặc định", OsDefault.label(OsDefault.get(this))) { OsDefault.pickDefault(this) }
 
@@ -3011,7 +3011,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         label(body, "Công cụ")
         circles(body, listOf(
             MenuTile("＋", "Tab mới", false) { newTab(HOME, false) },
-            MenuTile("🕶", "Tab ẩn danh", false) { newTab(HOME, true) },
+            MenuTile("◐", "Tab ẩn danh", false) { newTab(HOME, true) },
             MenuTile(if (marked) "★" else "☆", if (marked) "Bỏ dấu trang" else "Thêm dấu trang", marked) { toggleBookmark(t) },
             MenuTile("↗︎", "Chia sẻ", false) {
                 val i = Intent(Intent.ACTION_SEND)
@@ -3020,7 +3020,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 startActivity(Intent.createChooser(i, null))
             },
             MenuTile("✦", "Hỏi AI", true) { askAi(null) },
-            MenuTile("📷", "Ống kính AI", false) { openLens() },
+            MenuTile("◎", "Ống kính AI", false) { openLens() },
             MenuTile("≡", "Tóm tắt", false) { askAi("Tóm tắt trang này thành các ý chính ngắn gọn.") },
             MenuTile("文", "Dịch trang", false) { translatePage() },
             MenuTile("Aa", "Tìm chữ", false) { findInPage() }
@@ -3041,7 +3041,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             MenuTile("⊠", "Ẩn QC tay", false) { startAdPicker() },
             MenuTile("↩︎", "Mở lại tab", false) { reopenTab() },
             MenuTile("▭", "Bản PC", t.desktop) { toggleDesktop(t) },
-            MenuTile("🎮", "Game", gameMode) { toggleGameMode() },
+            MenuTile("▣", "Game", gameMode) { toggleGameMode() },
             MenuTile("⚡", "Tự mở menu game", GameAssist.sp(this).getBoolean("auto_menu", false), true) { toggleAutoGameMenu() },
             MenuTile("▦", "Phím ảo", padOn, true) { togglePad() }
         ), 4)
@@ -3946,8 +3946,8 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         box.setPadding(dp(20), dp(8), dp(20), 0)
         box.addView(et)
         val dlg = AlertDialog.Builder(this).setTitle("Tìm trong trang").setView(box)
-            .setPositiveButton(Ic.cs("Tiếp ▼"), null)
-            .setNeutralButton(Ic.cs("▲ Trước"), null)
+            .setPositiveButton("Tiếp ▼", null)
+            .setNeutralButton("▲ Trước", null)
             .setNegativeButton("Đóng") { _, _ -> t.web.clearMatches() }
             .create()
         t.web.setFindListener { active, total, _ ->

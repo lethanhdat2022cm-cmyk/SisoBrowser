@@ -22,6 +22,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.core.graphics.ColorUtils
 import java.util.concurrent.CountDownLatch
@@ -304,7 +305,7 @@ class ClickerService : AccessibilityService() {
             if (mode == Clk.M_ALL) btn("◉") { addNew(Clk.HOLD) }
             btn("−") { removeLast() }
         }
-        btn("💾") { saveScript(true) }
+        btn("▣") { saveScript(true) }
         btn("◐") { togglePoints() }
         btn("⚙︎") { openApp(true) }
         if (store.bool("quick", false)) quickBtn = btn("⇄") { switchScript() }

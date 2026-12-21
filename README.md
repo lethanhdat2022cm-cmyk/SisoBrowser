@@ -8,21 +8,6 @@ tiết kiệm dữ liệu, chọn công cụ tìm kiếm, đặt làm trình duy
 Mới thêm: chế độ đọc, đọc to trang (TTS), lưu trang thành PDF, mở lại tab vừa đóng,
 giữ màn hình sáng, chế độ game (toàn màn hình + khóa xoay), ẩn banner cookie, đếm số quảng cáo/theo dõi đã chặn.
 
-## v1.20.3 — Icon sát bộ icon mẫu hơn
-- Nét mảnh hơn (1,7 trên lưới 24), đầu mũi tên nhỏ lại.
-- Vẽ lại: bánh răng 8 răng, nhà có mái hiên và cửa, chìa khóa dọc, bút chì, đồng bộ (hai mũi tên xoay), tạm dừng bằng hai nét mảnh, dừng là ô vuông viền, mũi tên hai chiều, xem trước 5 cột sóng, sao chép hai ô chồng, giỏ hàng (thay túi mua sắm), kính lúp, mặt trời, ghim vị trí.
-
-## v1.20.2 — Thay nốt ký tự còn sót bằng icon
-- Hộp thoại (tìm trong trang, chọn sắp xếp, menu giữ liên kết, userscript, ghi macro) hiện icon thay ký tự.
-- Nhãn mũi tên hướng của Huấn luyện viên AI (vẽ bằng Canvas) cũng dùng icon: `Ic.draw` và `Ic.measure` thay cho `drawText` và `measureText`.
-- Ba trang HTML (siso-os, studio, codequest) tự đổi ký tự thành icon SVG cùng bộ, giữ màu chữ; không đụng tới ô code, ô nhập và danh sách chọn.
-- Toast của Android không hiện được icon nên các câu có ký tự đã đổi sang lời ("nút bút", "nút X").
-
-## v1.20.1 — Đổi ký tự thành icon nét mảnh
-- Các ký tự dùng làm icon (← → ↓ ⌂ ✎ ⚙ ▶ ● ★ ♪ ...) nay hiện thành icon nét mảnh bo tròn theo kiểu bộ icon line: nút thanh trên, menu ⋮, danh sách cài đặt, nút nổi Auto Click, menu hỗ trợ game, quản lý tệp, Ống kính AI, terminal.
-- Làm trong `Ic.kt`: lớp `TextView` của package tự đổi ký tự thành hình vẽ, lấy đúng màu và cỡ chữ của ô chữ nên không phải sửa từng nút. Mũi tên đơn chỉ đổi khi đứng làm nút hoặc nhãn; "Cài đặt → Ứng dụng" giữa câu giữ nguyên.
-- Muốn đổi icon nào: sửa đường vẽ tương ứng trong bảng `defs` của `Ic.kt` (lưới 24x24), hoặc đổi ánh xạ ký tự trong bảng `glyphs`.
-
 ## v1.18.0 — Quản lý tệp và kho lưu trữ (kiểu RS Duyệt tập tin + ZArchiver)
 - Menu ⋮ → **Quản lý tệp** (cũng có nút "Quản lý tệp" trong hộp Tải xuống, mở thẳng thư mục Tải xuống/SisoBrowser). Lần đầu cần cấp quyền truy cập tệp.
 - Duyệt bộ nhớ trong và thẻ nhớ, đường dẫn bấm được, sắp xếp (tên, dung lượng, ngày, loại, đảo chiều), hiện/ẩn tệp ẩn, đánh dấu thư mục yêu thích, kéo xuống để làm mới, tìm theo tên trong cả thư mục con.

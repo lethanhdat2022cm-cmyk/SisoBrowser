@@ -19,6 +19,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -893,7 +894,7 @@ class GameActivity : AppCompatActivity() {
                     val et = EditText(this)
                     et.setText("Macro ${scripts.size + 1}")
                     AlertDialog.Builder(this).setTitle("Tên macro").setView(et)
-                        .setMessage(Ic.cs("Sau khi bấm Ghi: mở game, bấm ● trên thanh nổi, thao tác, bấm ■ để dừng rồi 💾 để lưu."))
+                        .setMessage("Sau khi bấm Ghi: mở game, bấm ● trên thanh nổi, thao tác, bấm ■ để dừng rồi ▣ để lưu.")
                         .setPositiveButton("Bắt đầu") { _, _ ->
                             val name = et.text.toString().trim().ifEmpty { "Macro ${scripts.size + 1}" }
                             ClickerStore(this).current = name
