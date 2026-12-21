@@ -311,6 +311,7 @@ object Ic {
 
     private class IconSpan(val name: String) : ReplacementSpan() {
         override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+            if (fm != null) paint.getFontMetricsInt(fm)
             return (paint.textSize * 1.2f).toInt()
         }
 
