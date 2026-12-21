@@ -66,12 +66,26 @@ object Updater {
                 }
 
                 val url = apkUrl
-                ui.post { toast("Đang tải bản $tag…") }
-                downloadAndInstall(a, url, tag, toast)
+                ui.post { remind(a, cur, tag, url, toast) }
             } catch (e: Exception) {
                 ui.post { if (!silent) toast("Không kiểm tra được cập nhật: ${e.message}") }
             }
         }
+    }
+
+    private var asking = false
+
+    /** Nhắc người dùng đang ở bản cũ; chỉ tải khi họ đồng ý. */
+    private fun remind(a: Activity, cur: String, tag: String, url: String, toast: (String) -> Unit) {
+        if (asking || a.isFinishing || a.isDestroyed) return
+        asking = true
+        android.app.AlertDialog.Builder(a)
+            .setTitle("Có bản cập nhật mới")
+            .setMessage("Bạn đang dùng bản $cur. Bản mới nhất là $tag.")
+            .setPositiveButton("Cập nhật") { _, _ -> toast("Đang tải bản $tag…"); downloadAndInstall(a, url, tag, toast) }
+            .setNegativeButton("Để sau", null)
+            .setOnDismissListener { asking = false }
+            .show()
     }
 
     /** So theo từng đoạn số (1.10.11 so với 1.9.9...), không chỉ so chuỗi. */

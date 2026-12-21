@@ -162,6 +162,8 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         var opener: Tab? = null   // tab cửa sổ bật lên (đăng nhập Google, OAuth…): đóng xong quay về tab mở nó
         val media = LinkedHashMap<String, String>()
         var thumb: Bitmap? = null
+        var customName: String? = null
+        var pinned = false
     }
 
     private inner class Bridge {
@@ -266,6 +268,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     private lateinit var readingList: Store
     @Volatile private var adPicking = false
     private lateinit var root: LinearLayout
+    private lateinit var incogBar: TextView
     private lateinit var topBar: LinearLayout
     private lateinit var tabBar: LinearLayout
     private lateinit var tabRow: LinearLayout
@@ -388,12 +391,6 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         applyNightFilter()
         applyProxy()
         applyKeepOn(prefs.getBoolean("keepon", false))
-        // tự kiểm tra cập nhật âm thầm, tối đa 1 lần/ngày (không làm phiền nếu đang là bản mới nhất)
-        val lastCheck = prefs.getLong("updateCheckedAt", 0)
-        if (System.currentTimeMillis() - lastCheck > 24L * 60 * 60 * 1000) {
-            prefs.edit().putLong("updateCheckedAt", System.currentTimeMillis()).apply()
-            Updater.check(this, ::toast, true)
-        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { onBack() }
         })
@@ -443,6 +440,18 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     }
 
     /** Lưu danh sách tab đang mở (bỏ qua tab ẩn danh) để khôi phục lại lần sau mở app. */
+    private var updateCheckedAt = 0L
+
+    /** Mỗi lần vào Siso Browser đều kiểm tra bản mới (cách nhau ít nhất 5 phút để GitHub không chặn). */
+    override fun onStart() {
+        super.onStart()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (updateCheckedAt == 0L || now - updateCheckedAt > 5 * 60_000L) {
+            updateCheckedAt = now
+            Updater.check(this, ::toast, true)
+        }
+    }
+
     private fun saveSession() {
         try {
             val arr = JSONArray()
@@ -453,6 +462,8 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 val o = JSONObject()
                 o.put("url", t.url)
                 o.put("title", t.title)
+                t.customName?.let { o.put("name", it) }
+                o.put("pinned", t.pinned)
                 arr.put(o)
                 if (t === cur) curIdx = arr.length() - 1
             }
@@ -470,6 +481,9 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             for (i in 0 until arr.length()) {
                 val url = arr.getJSONObject(i).optString("url", HOME)
                 newTab(url, false, foreground = (i == curIdx))
+                val o = arr.getJSONObject(i)
+                tabs.last().customName = o.optString("name").ifBlank { null }
+                tabs.last().pinned = o.optBoolean("pinned")
             }
             true
         } catch (e: Exception) { false }
@@ -739,6 +753,16 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         content.addView(nightOverlay, FrameLayout.LayoutParams(MATCH, MATCH))
         layoutBars()
         root.addView(topDock, LinearLayout.LayoutParams(MATCH, WRAP))
+        incogBar = TextView(this).apply {
+            text = "🕶 Đang ở chế độ ẩn danh — không lưu lịch sử"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setBackgroundColor(0xFF4A2D7A.toInt())
+            setPadding(0, dp(4), 0, dp(4))
+            visibility = View.GONE
+        }
+        root.addView(incogBar, LinearLayout.LayoutParams(MATCH, WRAP))
         root.addView(progress, LinearLayout.LayoutParams(MATCH, dp(3)))
         root.addView(mid, LinearLayout.LayoutParams(MATCH, 0, 1f))
         root.addView(bottomDock, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -820,11 +844,12 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             chip.setPadding(dp(10), 0, dp(2), 0)
             val bg = GradientDrawable()
             bg.cornerRadius = dp(10).toFloat()
+            if (tb.incognito) bg.setColor(0xFF4A2D7A.toInt())
             if (tb === cur) bg.setStroke(dp(1), fg)
             chip.background = bg
             val label = TextView(this)
-            label.text = (if (tb.incognito) "" else if (home) "⌂ " else "") + (if (home) "Trang bắt đầu" else tb.title.ifBlank { tb.url })
-            label.setTextColor(fg)
+            label.text = (if (tb.pinned) "📌 " else "") + (if (tb.incognito) "🕶 " else if (home) "⌂ " else "") + (tb.customName ?: if (home) "Trang bắt đầu" else tb.title.ifBlank { tb.url })
+            label.setTextColor(if (tb.incognito) Color.WHITE else fg)
             label.textSize = thText(13f)
             label.maxLines = 1
             label.ellipsize = TextUtils.TruncateAt.END
@@ -832,13 +857,14 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             chip.addView(label, LinearLayout.LayoutParams(if (vertical) 0 else WRAP, WRAP, if (vertical) 1f else 0f))
             val x = TextView(this)
             x.text = "✕"
-            x.setTextColor(fg)
+            x.setTextColor(if (tb.incognito) Color.WHITE else fg)
             x.textSize = thText(13f)
             x.gravity = Gravity.CENTER
             x.setPadding(dp(8), 0, dp(8), 0)
             x.setOnClickListener { closeTab(tb) }
             chip.addView(x, LinearLayout.LayoutParams(WRAP, MATCH))
             chip.setOnClickListener { switchTo(tb) }
+            chip.setOnLongClickListener { tabMenu(tb) { updateCount() }; true }
             val lp = LinearLayout.LayoutParams(if (vertical) MATCH else WRAP, th(34))
             if (vertical) lp.setMargins(0, 0, 0, dp(4)) else lp.setMargins(0, 0, dp(4), 0)
             tabRow.addView(chip, lp)
@@ -904,6 +930,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
         val old = cur
         if (old != null && old !== t && tabs.contains(old)) capture(old)
         cur = t
+        incogBar.visibility = if (t.incognito) View.VISIBLE else View.GONE
         tabs.forEach { it.holder.visibility = if (it === t) View.VISIBLE else View.GONE }
         setUrlText(display(t.url))
         urlBar.clearFocus()
@@ -947,6 +974,53 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     private fun dismissSwitcher() {
         switcher?.let { (root.parent as ViewGroup).removeView(it) }
         switcher = null
+    }
+
+    /** Bảng tùy chỉnh khi giữ vào một tab. */
+    private fun tabMenu(t: Tab, refresh: () -> Unit) {
+        val items = arrayOf("Đổi tên", "Nhân đôi", "Di chuyển lên", "Di chuyển xuống",
+            if (t.pinned) "Bỏ ghim" else "Ghim", "Chia sẻ", "Mở ẩn danh", "Đóng tab")
+        android.app.AlertDialog.Builder(this)
+            .setTitle(t.customName ?: t.title)
+            .setItems(items) { _, i ->
+                when (i) {
+                    0 -> renameTab(t, refresh)
+                    1 -> { newTab(t.url, t.incognito, false); tabs.last().customName = t.customName; saveSession(); refresh() }
+                    2 -> moveTab(t, -1, refresh)
+                    3 -> moveTab(t, 1, refresh)
+                    4 -> {
+                        t.pinned = !t.pinned
+                        tabs.remove(t)
+                        tabs.add(tabs.count { it.pinned }, t)   // tab ghim luôn nằm trên cùng
+                        saveSession(); refresh()
+                    }
+                    5 -> if (t.url.startsWith("http")) shareText(t.url) else toast("Trang này không chia sẻ được")
+                    6 -> { newTab(t.url, true); dismissSwitcher() }
+                    7 -> { closeTab(t); refresh() }
+                }
+            }
+            .show()
+    }
+
+    private fun renameTab(t: Tab, refresh: () -> Unit) {
+        val input = android.widget.EditText(this)
+        input.setSingleLine()
+        input.setText(t.customName ?: t.title)
+        input.selectAll()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Đổi tên tab")
+            .setView(input)
+            .setPositiveButton("Lưu") { _, _ -> t.customName = input.text.toString().trim().ifBlank { null }; saveSession(); refresh() }
+            .setNegativeButton("Hủy", null)
+            .show()
+    }
+
+    /** Đổi chỗ với tab liền kề trong cùng nhóm (thường/riêng tư, ghim/không ghim). */
+    private fun moveTab(t: Tab, step: Int, refresh: () -> Unit) {
+        val group = tabs.filter { it.incognito == t.incognito && it.pinned == t.pinned }
+        val other = group.getOrNull(group.indexOf(t) + step) ?: return
+        java.util.Collections.swap(tabs, tabs.indexOf(t), tabs.indexOf(other))
+        saveSession(); refresh()
     }
 
     private fun showTabs() {
@@ -1032,7 +1106,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 txt.orientation = LinearLayout.VERTICAL
                 txt.setPadding(dp(12), 0, dp(8), 0)
                 val title = TextView(this)
-                title.text = if (home) "Trang bắt đầu" else tb.title.ifBlank { tb.url }
+                title.text = (if (tb.pinned) "📌 " else "") + (tb.customName ?: if (home) "Trang bắt đầu" else tb.title.ifBlank { tb.url })
                 title.setTextColor(if (active) Color.WHITE else fg)
                 title.textSize = 15f
                 title.maxLines = 1
@@ -1054,6 +1128,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 x.setOnClickListener { closeTab(tb); if (switcher != null) fill() }
                 row.addView(x, LinearLayout.LayoutParams(dp(44), dp(44)))
                 row.setOnClickListener { switchTo(tb); dismissSwitcher() }
+                row.setOnLongClickListener { tabMenu(tb) { if (switcher != null) fill() }; true }
                 val lp = LinearLayout.LayoutParams(MATCH, WRAP)
                 lp.setMargins(0, 0, 0, dp(8))
                 list.addView(row, lp)
@@ -1192,6 +1267,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                 val u = r.url
                 if (u.host == "siso.home" && u.path == "/go") { loadInput(u.getQueryParameter("q") ?: ""); return true }
                 if (u.host == "siso.home" && u.path == "/lens") { openLens(); return true }
+                if (u.host == "siso.home" && u.path == "/game") { toggleGameMode(); return true }
                 if (u.host == "siso.home" && u.path == "/files") { startActivity(Intent(this@MainActivity, FileManagerActivity::class.java)); return true }
                 if (u.host == "siso.home" && u.path == "/add") { addDial(); return true }
                 if (u.host == "siso.home" && u.path == "/del") { delDial(u.getQueryParameter("i")?.toIntOrNull() ?: -1); return true }
@@ -1340,6 +1416,13 @@ document.documentElement.appendChild(b);setInterval(upd,500);
             override fun onCreateWindow(v: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
                 val now = System.currentTimeMillis()
                 if (now - lastPopupAt < 700L) return false   // chống trang spam cửa sổ
+                // Quảng cáo / "chuyển trang" ép buộc hầu như luôn tự gọi window.open() mà người dùng
+                // không hề bấm gì (isUserGesture=false). Đăng nhập Google/Facebook thật sự luôn do
+                // người dùng bấm nút nên vẫn isUserGesture=true và không bị chặn ở đây.
+                if (!isUserGesture && (prefs.getBoolean("adblock", true) || prefs.getBoolean("trackblock", true))) {
+                    blockedCount++
+                    return false
+                }
                 lastPopupAt = now
                 val nt = try { newPopupTab(t) } catch (e: Exception) { null } ?: return false
                 val tr = resultMsg.obj as? WebView.WebViewTransport ?: return false
@@ -1413,7 +1496,29 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     }
 
     private fun floatVideo() {
-        toast("Bấm nút video nổi ở góc video, hoặc mở toàn màn hình rồi vuốt về Home")
+        val t = cur
+        if (t == null || !t.url.startsWith("http")) { toast("Hãy mở một trang có video rồi thử lại"); return }
+        if (Build.VERSION.SDK_INT < 26) { toast("Cần Android 8.0 trở lên để dùng video nổi"); return }
+        // Trước đây nút này chỉ hiện toast bảo người dùng tự bấm nút ⬙ ở góc video.
+        // Giờ tự tìm video lớn nhất đang hiện trên trang, bật toàn màn hình cho nó rồi vào PiP luôn.
+        val js = """(function(){
+            var bv=null,ba=0;
+            document.querySelectorAll('video').forEach(function(v){
+                var r=v.getBoundingClientRect();
+                var w=Math.min(r.right,innerWidth)-Math.max(r.left,0);
+                var h=Math.min(r.bottom,innerHeight)-Math.max(r.top,0);
+                if(w>60&&h>40&&w*h>ba){ba=w*h;bv=v;}
+            });
+            if(!bv)return 'none';
+            var f=bv.requestFullscreen||bv.webkitRequestFullscreen||bv.webkitEnterFullscreen;
+            if(!f)return 'none';
+            f.call(bv);
+            return 'ok';
+        })();"""
+        pipPending = true
+        t.web.evaluateJavascript(js) { r ->
+            if (r != "\"ok\"") { pipPending = false; toast("Không tìm thấy video đang phát trên trang này") }
+        }
     }
 
     // ---------------------------------------------------------------- phím ảo cho game web PC

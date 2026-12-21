@@ -52,11 +52,20 @@ class VoiceTranslateService : Service() {
         const val NOTIF = 4111
 
         @Volatile var running = false
+        @Volatile var inst: VoiceTranslateService? = null
 
         fun stop(c: Context) {
             if (!running) return
             try { c.startService(Intent(c, VoiceTranslateService::class.java).setAction(ACTION_STOP)) } catch (e: Throwable) { }
         }
+    }
+
+    /** Bịt tiếng ngay: dừng câu đang đọc (và mọi câu còn xếp hàng), không đợi đọc xong như trước.
+     * Gọi khi người dùng tắt "Đọc dịch giọng" ở menu Hỗ trợ game trong lúc đang đọc dở. */
+    fun muteNow() {
+        try { gsp?.stop() } catch (e: Throwable) { }
+        try { tts?.stop() } catch (e: Throwable) { }
+        ttsQueue.set(0)
     }
 
     private val ui = Handler(Looper.getMainLooper())
@@ -142,6 +151,7 @@ class VoiceTranslateService : Service() {
             rec = ar
             addOverlay()
             running = true
+            inst = this
             showLine("Đang nghe âm thanh đang phát…")
             val t = Thread {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
@@ -382,6 +392,7 @@ class VoiceTranslateService : Service() {
         try { tts?.stop(); tts?.shutdown() } catch (e: Throwable) { }
         tts = null; ttsReady = false; pendingSpeak = null; ttsQueue.set(0)
         running = false
+        inst = null
         ui.removeCallbacks(clearSub)
         try { rec?.stop() } catch (e: Throwable) { }   // đánh thức luồng đang đọc
         rec = null

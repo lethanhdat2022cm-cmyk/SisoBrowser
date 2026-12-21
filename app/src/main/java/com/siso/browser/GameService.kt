@@ -1560,7 +1560,13 @@ class GameService : Service() {
             chip(if (VoiceTranslateService.running) "Dịch giọng: Bật" else "Dịch giọng: Tắt", VoiceTranslateService.running) { toggleVoiceTr() }
         ))
         box.addView(row(
-            chip(if (p.getBoolean("vt_speak", false)) "Đọc dịch giọng: Bật" else "Đọc dịch giọng: Tắt", p.getBoolean("vt_speak", false)) { flip("vt_speak", false) }
+            chip(if (p.getBoolean("vt_speak", false)) "Đọc dịch giọng: Bật" else "Đọc dịch giọng: Tắt", p.getBoolean("vt_speak", false)) {
+                // Trước đây tắt công tắc này chỉ chặn CÂU MỚI, câu đang đọc dở (hoặc còn xếp hàng) vẫn đọc hết mới im,
+                // nên lúc thoại ra liên tục thì tắt xong vẫn cứ nghe như chưa tắt được. Giờ tắt là im ngay.
+                val wasOn = p.getBoolean("vt_speak", false)
+                flip("vt_speak", false)
+                if (wasOn) VoiceTranslateService.inst?.muteNow()
+            }
         ))
         box.addView(row(
             chip(if (p.getBoolean("vt_filter", true)) "Lọc nhạc/tiếng ồn: Bật" else "Lọc nhạc/tiếng ồn: Tắt", p.getBoolean("vt_filter", true)) { flip("vt_filter", true) }

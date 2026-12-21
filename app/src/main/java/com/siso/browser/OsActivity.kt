@@ -678,11 +678,20 @@ class OsActivity : AppCompatActivity() {
 
         /** Mở thẳng một tính năng của Siso Browser từ launcher (PC và PE). */
         @JavascriptInterface fun feature(key: String): Boolean {
+            if (key == "update") {
+                runOnUiThread {
+                    val say = { m: String -> android.widget.Toast.makeText(this@OsActivity, m, android.widget.Toast.LENGTH_LONG).show() }
+                    say("Đang kiểm tra cập nhật…")
+                    Updater.check(this@OsActivity, say, false)
+                }
+                return true
+            }
             val fi = when (key) {
                 "studio" -> Intent(this@OsActivity, StudioActivity::class.java)
                 "term" -> Intent(this@OsActivity, TerminalActivity::class.java)
                 "clicker" -> Intent(this@OsActivity, ClickerActivity::class.java)
                 "filemgr" -> Intent(this@OsActivity, FileManagerActivity::class.java)
+                "adscan" -> Intent(this@OsActivity, AdScanActivity::class.java)
                 "browser" -> Intent(this@OsActivity, MainActivity::class.java)
                 "newtab", "incognito", "bookmarks", "history", "reading", "downloads", "offline",
                 "store", "code", "html", "settings", "appearance" ->

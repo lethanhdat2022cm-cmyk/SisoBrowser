@@ -7,7 +7,6 @@ object HomePage {
             fun esc(x: String) = x.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
             tiles.append("<a href=\"").append(esc(d.third)).append("\" ontouchstart=\"dn(").append(i).append(")\" ontouchend=\"up()\" ontouchmove=\"up()\" onclick=\"if(lp){lp=0;return false}\"><i>").append(if (d.third.contains("soitrangstore.netlify.app")) "<img src=\"https://siso.home/logo\" alt=\"\">" else esc(d.first)).append("</i>").append(esc(d.second)).append("</a>")
         }
-        tiles.append("<a href=\"https://siso.home/files\"><i>▣</i>Tệp</a>")
         tiles.append("<a href=\"https://siso.home/add\"><i>＋</i>Thêm</a>")
         val fg = if (hasBg) "#ffffff" else if (dark) "#E8ECF5" else "#1B2030"
         val field = if (hasBg) "rgba(0,0,0,.42)" else if (dark) "rgba(255,255,255,.12)" else "#F1F3F4"
@@ -31,7 +30,7 @@ object HomePage {
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input{-webkit-user-select:text;user-select:text}
 html,body{min-height:100%;font-family:sans-serif;color:%FG%}
-body{background:%BG%;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+body{background:%BG%;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 24px 96px}
 .shade{position:fixed;left:0;top:0;right:0;bottom:0;background:%SHADE%}
 .c{position:relative;width:100%;max-width:520px;text-align:center}
 .brand{font-size:56px;font-weight:300;letter-spacing:1px;margin-bottom:6px}
@@ -64,19 +63,25 @@ input::placeholder{color:%FG%;opacity:.55}
 .n.row div{flex:1;min-width:0}
 .n.row img{width:96px;height:72px;object-fit:cover;border-radius:12px;flex:none;background:rgba(127,127,127,.18)}
 .msg{padding:18px 14px;text-align:center;opacity:.7;font-size:14px}
+.qb{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:12px;padding:10px 16px calc(12px + env(safe-area-inset-bottom,0px));pointer-events:none}
+.qb a{pointer-events:auto;display:flex;align-items:center;gap:8px;height:46px;padding:0 22px;border-radius:23px;background:%FIELD%;color:%FG%;text-decoration:none;font-size:14.5px;font-weight:600;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.qb a b{color:%ACC%;font-size:17px;font-weight:700}
+.qb a:active{opacity:.6}
+body.sgo .qb{display:none}
 </style></head><body><div class="shade"></div><div class="c">
 <div class="brand">Siso</div><div class="clock" id="t"></div><div id="d"></div>
 <form onsubmit="go();return false"><input id="q" type="search" oninput="ask()" placeholder="Tìm bằng %ENGINE% hoặc nhập địa chỉ" autocomplete="off"><a class="lens" href="https://siso.home/lens" aria-label="Tìm bằng ảnh">&#9678;</a></form>
 <div id="sg"></div>
 <div class="grid">%DIALS%
 </div>%FEED%</div>
+<div class="qb"><a href="https://siso.home/files"><b>&#9635;</b>Tệp</a><a href="https://siso.home/game"><b>&#9654;</b>Game mode</a></div>
 <script>function p(n){return n<10?'0'+n:n}
 function tick(){var n=new Date();document.getElementById('t').textContent=p(n.getHours())+':'+p(n.getMinutes());document.getElementById('d').textContent=n.toLocaleDateString('vi-VN',{weekday:'long',day:'numeric',month:'long'})}
 tick();setInterval(tick,10000);
 var lp=0,tm=0;function dn(i){tm=setTimeout(function(){lp=1;tm=0;location.href='https://siso.home/del?i='+i},650)}function up(){if(tm){clearTimeout(tm);tm=0}}
 function go(){var q=document.getElementById('q').value;if(q)location.href='https://siso.home/go?q='+encodeURIComponent(q)}
 var sq=0,sgT=0,sgEl=document.getElementById('sg'),box=document.querySelector('.c');
-function hideSg(){sgEl.style.display='none';sgEl.textContent='';box.className='c'}
+function hideSg(){sgEl.style.display='none';sgEl.textContent='';box.className='c';document.body.className=''}
 function ask(){var v=document.getElementById('q').value.trim();clearTimeout(sgT);sq++;if(!v){hideSg();return}var n=sq;sgT=setTimeout(function(){try{Siso.suggest(v,n)}catch(x){}},120)}
 function pick(t){location.href='https://siso.home/go?q='+encodeURIComponent(t)}
 window.__sg=function(n,a){if(n!==sq)return;sgEl.textContent='';if(!a||!a.length){hideSg();return}
@@ -84,7 +89,7 @@ a.forEach(function(s){var r=document.createElement('div'),i=document.createEleme
 i.textContent=s.k==1?'\u21BA':s.k==2?'\u2605':'\u2315';t.textContent=s.t;
 if(s.u){var e=document.createElement('em');e.textContent=s.u.replace(/^https?:\/\/(www\.)?/,'');t.appendChild(e)}
 r.appendChild(i);r.appendChild(t);var tg=s.u||s.t;r.onclick=function(){pick(tg)};sgEl.appendChild(r)});
-sgEl.style.display='block';box.className='c on'};
+sgEl.style.display='block';box.className='c on';document.body.className='sgo'};
 %NEWSJS%</script></body></html>"""
 
     private const val NEWS_JS = """
