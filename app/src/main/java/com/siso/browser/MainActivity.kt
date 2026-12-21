@@ -313,7 +313,6 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     private lateinit var fab: TextView
     private val iconViews = mutableListOf<TextView>()
     private val tabs = mutableListOf<Tab>()
-    private val closedTabs = ArrayDeque<Pair<String, String?>>()   // (địa chỉ, tên đã đặt) của tab thường vừa đóng
     private var cur: Tab? = null
     private var mobileUa = ""
     private var customView: View? = null
@@ -943,10 +942,6 @@ document.documentElement.appendChild(b);setInterval(upd,500);
     }
 
     private fun closeTab(t: Tab) {
-        if (!t.incognito && t.url.startsWith("http")) {
-            closedTabs.addLast(t.url to t.customName)
-            if (closedTabs.size > 20) closedTabs.removeFirst()
-        }
         val i = tabs.indexOf(t)
         if (!t.incognito && t.opener == null && t.url.startsWith("http")) closedTabs.addLast(t.url)
         tabs.remove(t)
@@ -1002,11 +997,7 @@ document.documentElement.appendChild(b);setInterval(upd,500);
                     5 -> if (t.url.startsWith("http")) shareText(t.url) else toast("Trang này không chia sẻ được")
                     6 -> { newTab(t.url, true); dismissSwitcher() }
                     7 -> { closeTab(t); refresh() }
-                    8 -> {
-                        val last = closedTabs.removeLastOrNull()
-                        if (last == null) toast("Chưa có tab nào vừa đóng")
-                        else { newTab(last.first, false); tabs.last().customName = last.second; updateCount(); saveSession(); dismissSwitcher() }
-                    }
+                    8 -> { reopenTab(); dismissSwitcher() }
                 }
             }
             .show()
