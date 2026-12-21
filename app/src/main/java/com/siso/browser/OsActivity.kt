@@ -445,7 +445,7 @@ class OsActivity : AppCompatActivity() {
     private fun cachedIcon(key: String, apk: String?, make: () -> String): String =
         iconCache.getOrPut(key) {
             val stamp = try { if (apk != null) java.io.File(apk).lastModified() else 0L } catch (e: Exception) { 0L }
-            val f = java.io.File(iconDir, "${key.hashCode()}_$stamp.txt")
+            val f = java.io.File(iconDir, "${key.hashCode()}_m1_$stamp.txt")
             try { if (f.exists()) return@getOrPut f.readText() } catch (e: Exception) { }
             val v = try { make() } catch (e: Exception) { "" }
             if (v.isNotEmpty()) try {
@@ -463,7 +463,7 @@ class OsActivity : AppCompatActivity() {
                     val serial = um.getSerialNumberForUser(user)
                     for (a in la.getActivityList(null, user)) {
                         val key = "${a.componentName.packageName}/${a.componentName.className}|$serial"
-                        cachedIcon(key, a.applicationInfo?.sourceDir) { toBase64Icon(a.getBadgedIcon(0)) }
+                        cachedIcon(key, a.applicationInfo?.sourceDir) { toBase64Icon(packageManager.getUserBadgedIcon(MonoIcon.of(this@OsActivity, a.getIcon(0)), a.user)) }
                     }
                 }
             } catch (e: Throwable) { }
@@ -575,7 +575,7 @@ class OsActivity : AppCompatActivity() {
                         .put("k", "$pkg/$cls|0").put("p", pkg).put("c", cls).put("u", 0).put("w", false)
                         .put("n", it.loadLabel(pm).toString())
                         .put("i", iconCache.getOrPut("$pkg/$cls|0") {
-                            try { toBase64Icon(it.loadIcon(pm)) } catch (e: Exception) { "" } }))
+                            try { toBase64Icon(MonoIcon.of(this@OsActivity, it.loadIcon(pm))) } catch (e: Exception) { "" } }))
                 }
             return arr.toString()
         }

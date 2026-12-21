@@ -275,7 +275,7 @@ object GameTools {
             if (!seen.add(pkg)) return
             try {
                 if (pm.getLaunchIntentForPackage(pkg) == null) return
-                out.add(QuickApp(pkg, pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString(), pm.getApplicationIcon(pkg)))
+                out.add(QuickApp(pkg, pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString(), MonoIcon.of(c, pm.getApplicationIcon(pkg))))
             } catch (e: Throwable) { }
         }
         add(c.packageName)
