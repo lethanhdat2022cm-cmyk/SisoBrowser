@@ -1206,6 +1206,7 @@ $('#qp').onchange=e=>{if(qpm=='dev'&&e.target.dataset.bt!=null){Q.bt=e.target.ch
   if(!LIST.length)loadApps();
   const home=N.isHome();
   b.innerHTML=`<div class="card" style="display:flex;gap:12px;align-items:center;margin-bottom:12px"><div style="flex:1"><b>Launcher SISO OS PE</b><small style="display:block;color:var(--mut)">${home?'Đang là màn hình chính của máy.':'Chưa là màn hình chính. Kích hoạt để SISO OS thay launcher hiện tại.'}</small></div><button class="btn" data-act="${home?'off':'on'}">${home?'Tắt launcher':'Kích hoạt launcher'}</button></div>
+  ${N.monoIcons?`<label class="row" style="cursor:pointer;margin-bottom:10px"><span class="grow"><b>Icon nét đen (viền)</b><small style="display:block;color:var(--mut)">Đổi icon app thành nét đen trên ô trắng. App không có icon đơn sắc sẽ bị dò viền nên có thể dày đặc. Tắt để dùng icon gốc.</small></span><input type="checkbox" id="monoic" ${N.monoIcons()?'checked':''}></label>`:''}
   ${N.popupMode?`<label class="row" style="cursor:pointer;margin-bottom:10px"><span class="grow"><b>Mở dạng cửa sổ nổi (popup)</b><small style="display:block;color:var(--mut)">Siso Browser hiện thành cửa sổ nổi ngay trên launcher, không chuyển trang. App khác thử mở dạng cửa sổ tự do nếu máy hỗ trợ.</small></span><input type="checkbox" id="pop" ${N.popupMode()?'checked':''}></label>`:''}
    <input id="aq" placeholder="Tìm ứng dụng" value="${esc(lastQ)}" style="width:100%;box-sizing:border-box;margin-bottom:6px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:transparent;color:inherit">
   <small style="display:block;color:var(--mut);margin-bottom:10px">Nhấn giữ một ứng dụng để ghim vào Start, thanh tác vụ, màn hình nền, xem thông tin hoặc gỡ cài đặt.</small>
@@ -1217,7 +1218,7 @@ $('#qp').onchange=e=>{if(qpm=='dev'&&e.target.dataset.bt!=null){Q.bt=e.target.ch
    b.querySelector('#as').onchange=e=>{e.stopPropagation();CF.s=e.target.value;saveCF();draw(norm(lastQ))};
    const ah=b.querySelector('#ah');if(ah)ah.onclick=hiddenList;
    b.querySelector('#aq').oninput=e=>{lastQ=e.target.value.trim();draw(norm(lastQ))};
-   b.onchange=e=>{if(e.target.id=='pop'){N.setPopupMode(e.target.checked);if(e.target.checked&&N.popupPerm&&!N.popupPerm()){toast('Cần cấp quyền Hiển thị trên ứng dụng khác để mở popup.',1);N.overlayRequest()}}};
+   b.onchange=e=>{if(e.target.id=='monoic'){N.setMonoIcons(e.target.checked)}if(e.target.id=='pop'){N.setPopupMode(e.target.checked);if(e.target.checked&&N.popupPerm&&!N.popupPerm()){toast('Cần cấp quyền Hiển thị trên ứng dụng khác để mở popup.',1);N.overlayRequest()}}};
   b.onclick=e=>{const x=e.target.closest('[data-ak]');if(x){const a=byKey(x.dataset.ak);a&&go(a);return}
    const y=e.target.closest('[data-act]');if(y){y.dataset.act=='on'?N.activate():N.deactivate()}};
  };

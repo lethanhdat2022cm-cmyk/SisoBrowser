@@ -442,10 +442,13 @@ class OsActivity : AppCompatActivity() {
     /** Icon ứng dụng: nhớ trong RAM, rồi trên đĩa (theo thời điểm cập nhật app) để lần mở sau không phải vẽ lại. */
     private val iconDir by lazy { java.io.File(cacheDir, "siso_icons").apply { mkdirs() } }
 
+    /** Icon nét đen trên ô trắng (dò viền). Mặc định TẮT: dùng icon gốc của app. */
+    private fun monoOn() = prefs.getBoolean("mono_icons", false)
+
     private fun cachedIcon(key: String, apk: String?, make: () -> String): String =
         iconCache.getOrPut(key) {
             val stamp = try { if (apk != null) java.io.File(apk).lastModified() else 0L } catch (e: Exception) { 0L }
-            val f = java.io.File(iconDir, "${key.hashCode()}_m1_$stamp.txt")
+            val f = java.io.File(iconDir, "${key.hashCode()}_m${if (monoOn()) 1 else 0}_$stamp.txt")
             try { if (f.exists()) return@getOrPut f.readText() } catch (e: Exception) { }
             val v = try { make() } catch (e: Exception) { "" }
             if (v.isNotEmpty()) try {
@@ -463,7 +466,7 @@ class OsActivity : AppCompatActivity() {
                     val serial = um.getSerialNumberForUser(user)
                     for (a in la.getActivityList(null, user)) {
                         val key = "${a.componentName.packageName}/${a.componentName.className}|$serial"
-                        cachedIcon(key, a.applicationInfo?.sourceDir) { toBase64Icon(packageManager.getUserBadgedIcon(MonoIcon.of(this@OsActivity, a.getIcon(0)), a.user)) }
+                        cachedIcon(key, a.applicationInfo?.sourceDir) { toBase64Icon(if (monoOn()) packageManager.getUserBadgedIcon(MonoIcon.of(this@OsActivity, a.getIcon(0)), a.user) else a.getBadgedIcon(0)) }
                     }
                 }
             } catch (e: Throwable) { }
@@ -554,7 +557,7 @@ class OsActivity : AppCompatActivity() {
                         val pkg = a.componentName.packageName
                         val cls = a.componentName.className
                         val key = "$pkg/$cls|$serial"
-                        val icon = cachedIcon(key, a.applicationInfo?.sourceDir) { toBase64Icon(a.getBadgedIcon(0)) }
+                        val icon = cachedIcon(key, a.applicationInfo?.sourceDir) { toBase64Icon(if (monoOn()) packageManager.getUserBadgedIcon(MonoIcon.of(this@OsActivity, a.getIcon(0)), a.user) else a.getBadgedIcon(0)) }
                         val label = a.label.toString()
                         rows.add(label.lowercase() to JSONObject()
                             .put("k", key).put("p", pkg).put("c", cls).put("u", serial)
@@ -575,7 +578,7 @@ class OsActivity : AppCompatActivity() {
                         .put("k", "$pkg/$cls|0").put("p", pkg).put("c", cls).put("u", 0).put("w", false)
                         .put("n", it.loadLabel(pm).toString())
                         .put("i", iconCache.getOrPut("$pkg/$cls|0") {
-                            try { toBase64Icon(MonoIcon.of(this@OsActivity, it.loadIcon(pm))) } catch (e: Exception) { "" } }))
+                            try { toBase64Icon(if (monoOn()) MonoIcon.of(this@OsActivity, it.loadIcon(pm)) else it.loadIcon(pm)) } catch (e: Exception) { "" } }))
                 }
             return arr.toString()
         }
@@ -609,6 +612,12 @@ class OsActivity : AppCompatActivity() {
         @JavascriptInterface fun recents(): String = JSONArray(recentList()).toString()
 
         @JavascriptInterface fun popupMode(): Boolean = popupOn()
+        @JavascriptInterface fun monoIcons(): Boolean = monoOn()
+        @JavascriptInterface fun setMonoIcons(on: Boolean) {
+            prefs.edit().putBoolean("mono_icons", on).apply()
+            iconCache.clear()
+            ui.post { refresh() }
+        }
         @JavascriptInterface fun setPopupMode(on: Boolean) { prefs.edit().putBoolean("popup_open", on).apply() }
         @JavascriptInterface fun popupPerm(): Boolean = Settings.canDrawOverlays(this@OsActivity)
 
