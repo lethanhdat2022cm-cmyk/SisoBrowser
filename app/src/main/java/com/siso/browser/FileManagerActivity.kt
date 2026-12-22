@@ -139,6 +139,8 @@ class FileManagerActivity : AppCompatActivity() {
     private lateinit var header: LinearLayout
 
     private val vols: List<Pair<File, String>> by lazy { volumes() }
+    private lateinit var nav: LinearLayout
+    private val wide get() = resources.configuration.screenWidthDp >= 600
 
     // ---------------------------------------------------------------- vòng đời
 
@@ -246,6 +248,16 @@ class FileManagerActivity : AppCompatActivity() {
         subtitle.setPadding(dp(16), dp(2), dp(16), dp(8))
         root.addView(subtitle, LinearLayout.LayoutParams(-1, -2))
 
+        // thanh lệnh kiểu File Explorer
+        bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = Gravity.CENTER_VERTICAL
+        barScroll = HorizontalScrollView(this)
+        barScroll.isHorizontalScrollBarEnabled = false
+        barScroll.setBackgroundColor(topBg)
+        barScroll.addView(bar)
+        root.addView(barScroll, LinearLayout.LayoutParams(-1, -2))
+
         // thanh tìm kiếm
         searchBar = LinearLayout(this)
         searchBar.orientation = LinearLayout.HORIZONTAL
@@ -272,7 +284,6 @@ class FileManagerActivity : AppCompatActivity() {
         header.setPadding(dp(12), dp(4), dp(12), dp(4))
         header.setBackgroundColor(topBg)
         header.visibility = View.GONE
-        root.addView(header, LinearLayout.LayoutParams(-1, -2))
 
         // danh sách (kéo xuống để làm mới)
         list = ListView(this)
@@ -306,18 +317,20 @@ class FileManagerActivity : AppCompatActivity() {
         content.addView(refresh, android.widget.FrameLayout.LayoutParams(-1, -1))
         content.addView(emptyText, android.widget.FrameLayout.LayoutParams(-1, -1))
         content.addView(permBox, android.widget.FrameLayout.LayoutParams(-1, -1))
-        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        // thanh thao tác dưới
-        bar = LinearLayout(this)
-        bar.orientation = LinearLayout.HORIZONTAL
-        bar.gravity = Gravity.CENTER_VERTICAL
-        barScroll = HorizontalScrollView(this)
-        barScroll.isHorizontalScrollBarEnabled = false
-        barScroll.setBackgroundColor(topBg)
-        barScroll.addView(bar)
-        barScroll.visibility = View.GONE
-        root.addView(barScroll, LinearLayout.LayoutParams(-1, -2))
+        nav = LinearLayout(this)
+        nav.orientation = LinearLayout.VERTICAL
+        val navScroll = ScrollView(this)
+        navScroll.setBackgroundColor(topBg)
+        navScroll.addView(nav)
+        val right = LinearLayout(this)
+        right.orientation = LinearLayout.VERTICAL
+        right.addView(header, LinearLayout.LayoutParams(-1, -2))
+        right.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.HORIZONTAL
+        body.addView(navScroll, LinearLayout.LayoutParams(dp(if (wide) 170 else 96), -1))
+        body.addView(right, LinearLayout.LayoutParams(0, -1, 1f))
+        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
 
         setContentView(root)
     }
@@ -333,48 +346,82 @@ class FileManagerActivity : AppCompatActivity() {
 
     private fun updateBar() {
         bar.removeAllViews()
-        val dir = cwd
         buildHeader()
-        if (mode == 1 && picked.isEmpty()) {
-            bar.addView(chip("↑ Lên") { goUp() })
-            bar.addView(chip("+ Mới") { createMenu() })
-            bar.addView(chip("Sắp xếp") { sortDialog() })
+        buildNav()
+        val inDir = mode == 1 && cwd != null
+        val files = picked.map { File(it) }
+        val has = files.isNotEmpty()
+        fun cmd(label: String, on: Boolean, danger: Boolean = false, act: () -> Unit) {
+            val c = chip(label, danger) { if (on) act() }
+            c.alpha = if (on) 1f else 0.38f
+            bar.addView(c)
         }
-        if (clip.isNotEmpty() && mode == 1 && dir != null) {
-            bar.addView(chip("Dán (${clip.size}${if (clipCut) ", cắt" else ""})") { paste() })
-            if (picked.isEmpty()) bar.addView(chip("Hủy dán") { clip = emptyList(); render() })
+        cmd("Mới", inDir) { createMenu() }
+        cmd("Cắt", has) { cutSel(files) }
+        cmd("Sao chép", has) { copySel(files) }
+        cmd(if (clip.isEmpty()) "Dán" else "Dán (${clip.size})", inDir && clip.isNotEmpty()) { paste() }
+        cmd("Đổi tên", files.size == 1) { renameDialog(files[0]) }
+        cmd("Chia sẻ", has) { share(files) }
+        cmd("Xóa", has, true) { deleteDialog(files) }
+        cmd("Nén", has) { compressDialog(files) }
+        cmd("Thuộc tính", has) { showInfo(files) }
+        cmd("Chọn hết", mode != 0 && all.isNotEmpty()) { selectAll() }
+        cmd("Bỏ chọn", has) { picked.clear(); render() }
+        cmd("Sắp xếp", mode != 0) { sortDialog() }
+    }
+
+    private fun copySel(files: List<File>) { clip = files; clipCut = false; picked.clear(); render(); toast("Đã chép ${files.size} mục") }
+    private fun cutSel(files: List<File>) { clip = files; clipCut = true; picked.clear(); render(); toast("Đã cắt ${files.size} mục") }
+    private fun selectAll() { picked.clear(); all.forEach { picked.add(it.f.path) }; render() }
+
+    private fun buildNav() {
+        nav.removeAllViews()
+        fun item(label: String, path: String?, act: () -> Unit) {
+            val t = tv(label, 12.5f, fg, path == cwd?.path)
+            t.setPadding(dp(10), dp(11), dp(6), dp(11))
+            if (path == cwd?.path) t.setBackgroundColor(selBg)
+            t.setOnClickListener { closeSearch(); act() }
+            nav.addView(t, LinearLayout.LayoutParams(-1, -2))
         }
-        if (picked.isNotEmpty()) {
-            val files = picked.map { File(it) }
-            bar.addView(chip("Chọn hết") { picked.clear(); all.forEach { picked.add(it.f.path) }; render() })
-            bar.addView(chip("Sao chép") { clip = files; clipCut = false; picked.clear(); render(); toast("Đã chép ${clip.size} mục. Mở thư mục đích rồi bấm Dán") })
-            bar.addView(chip("Cắt") { clip = files; clipCut = true; picked.clear(); render(); toast("Đã cắt ${clip.size} mục. Mở thư mục đích rồi bấm Dán") })
-            bar.addView(chip("Nén") { compressDialog(files) })
-            bar.addView(chip("Chia sẻ") { share(files) })
-            if (files.size == 1) bar.addView(chip("Đổi tên") { renameDialog(files[0]) })
-            bar.addView(chip("Thông tin") { showInfo(files) })
-            bar.addView(chip("Xóa", true) { deleteDialog(files) })
-            bar.addView(chip("Bỏ chọn") { picked.clear(); render() })
-        }
-        barScroll.visibility = if (bar.childCount > 0) View.VISIBLE else View.GONE
+        item("PC này", null) { load(null) }
+        for (e in homeEntries()) item(e.title, e.f.path) { load(e.f) }
     }
 
     private fun buildHeader() {
         header.removeAllViews()
-        header.visibility = if (mode == 1) View.VISIBLE else View.GONE
+        header.visibility = if (mode == 0) View.GONE else View.VISIBLE
         fun col(t: String, key: Int, w: Int, weight: Float) {
             val arrow = if (sortMode == key) (if (sortDesc) " ▾" else " ▴") else ""
             header.addView(tv(t + arrow, 12f, sub, true).apply {
                 setPadding(0, dp(6), 0, dp(6))
                 setOnClickListener {
                     if (sortMode == key) sortDesc = !sortDesc else { sortMode = key; sortDesc = false }
-                    load(cwd, false, true)
+                    all = sorted(all)
+                    render()
                 }
             }, LinearLayout.LayoutParams(w, -2, weight))
         }
         col("Tên", 0, 0, 1f)
-        col("Ngày sửa", 2, dp(88), 0f)
-        col("Kích thước", 1, dp(72), 0f)
+        col("Ngày sửa", 2, dp(if (wide) 96 else 70), 0f)
+        if (wide) col("Loại", 3, dp(80), 0f)
+        col(if (wide) "Kích thước" else "Cỡ", 1, dp(if (wide) 80 else 52), 0f)
+    }
+
+    override fun dispatchKeyEvent(ev: android.view.KeyEvent): Boolean {
+        if (ev.action != android.view.KeyEvent.ACTION_DOWN || currentFocus is EditText) return super.dispatchKeyEvent(ev)
+        val files = picked.map { File(it) }
+        val k = ev.keyCode
+        when {
+            ev.isCtrlPressed && k == android.view.KeyEvent.KEYCODE_C && files.isNotEmpty() -> copySel(files)
+            ev.isCtrlPressed && k == android.view.KeyEvent.KEYCODE_X && files.isNotEmpty() -> cutSel(files)
+            ev.isCtrlPressed && k == android.view.KeyEvent.KEYCODE_V && mode == 1 && clip.isNotEmpty() -> paste()
+            ev.isCtrlPressed && k == android.view.KeyEvent.KEYCODE_A && mode != 0 -> selectAll()
+            k == android.view.KeyEvent.KEYCODE_FORWARD_DEL && files.isNotEmpty() -> deleteDialog(files)
+            k == android.view.KeyEvent.KEYCODE_F2 && files.size == 1 -> renameDialog(files[0])
+            k == android.view.KeyEvent.KEYCODE_F5 && mode == 1 -> load(cwd, false, true)
+            else -> return super.dispatchKeyEvent(ev)
+        }
+        return true
     }
 
     // ---------------------------------------------------------------- nạp danh sách
@@ -500,7 +547,7 @@ class FileManagerActivity : AppCompatActivity() {
     private fun buildCrumbs() {
         crumbs.removeAllViews()
         val c = cwd
-        if (c == null) { crumbs.addView(tv("Quản lý tệp", 16f, fg, true).apply { setPadding(dp(8), 0, dp(8), 0) }); return }
+        if (c == null) { crumbs.addView(tv("PC này", 16f, fg, true).apply { setPadding(dp(8), 0, dp(8), 0) }); return }
         val vol = vols.firstOrNull { c.path == it.first.path || c.path.startsWith(it.first.path + "/") }
         val stop = vol?.first ?: File("/")
         val chain = ArrayList<File>()
@@ -534,11 +581,13 @@ class FileManagerActivity : AppCompatActivity() {
                 addView(icon, LinearLayout.LayoutParams(dp(28), dp(28)))
                 val name = tv("", 13.5f, fg).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(8), 0, dp(6), 0) }
                 addView(name, LinearLayout.LayoutParams(0, -2, 1f))
-                val date = tv("", 11.5f, sub)
-                addView(date, LinearLayout.LayoutParams(dp(88), -2))
-                val size = tv("", 11.5f, sub)
-                addView(size, LinearLayout.LayoutParams(dp(72), -2))
-                tag = arrayOf(icon, name, date, size)
+                val date = tv("", 11f, sub)
+                addView(date, LinearLayout.LayoutParams(dp(if (wide) 96 else 70), -2))
+                val kind = tv("", 11f, sub)
+                addView(kind, LinearLayout.LayoutParams(dp(80), -2))
+                val size = tv("", 11f, sub)
+                addView(size, LinearLayout.LayoutParams(dp(if (wide) 80 else 52), -2))
+                tag = arrayOf(icon, name, date, size, kind)
             }
             @Suppress("UNCHECKED_CAST")
             val t = row.tag as Array<TextView>
@@ -553,6 +602,8 @@ class FileManagerActivity : AppCompatActivity() {
             val columns = if (mode == 0) View.GONE else View.VISIBLE
             t[2].visibility = columns
             t[3].visibility = columns
+            t[4].visibility = if (mode != 0 && wide) View.VISIBLE else View.GONE
+            t[4].text = if (e.dir) "Thư mục" else "Tệp " + ext.uppercase()
             t[2].text = if (e.mod > 0) SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(e.mod)) else ""
             t[3].text = if (!e.dir) fmtSize(e.size) else if (e.count >= 0) "${e.count} mục" else ""
             row.background = if (picked.contains(e.f.path)) shape(selBg, 0) else null
@@ -591,7 +642,33 @@ class FileManagerActivity : AppCompatActivity() {
             }
             return
         }
-        togglePick(e)
+        if (picked.isNotEmpty()) { togglePick(e); return }
+        itemMenu(e)
+    }
+
+    private fun itemMenu(e: Ent) {
+        val f = e.f
+        val dir = f.parentFile ?: return
+        val acts = ArrayList<Pair<String, () -> Unit>>()
+        acts.add("Mở" to { onTap(e) })
+        if (!e.dir) {
+            acts.add("Kích hoạt" to { FileOpen.activate(this, f) })
+            acts.add("Mở bằng app khác" to { FileOpen.openWith(this, f) })
+        }
+        acts.add("Nhân đôi" to {
+            runJob("Đang nhân đôi") { p -> copyRec(f, uniqueIn(dir, f.name), p); "Đã nhân đôi" }
+        })
+        acts.add("Cắt" to { cutSel(listOf(f)) })
+        acts.add("Sao chép" to { copySel(listOf(f)) })
+        if (clip.isNotEmpty() && mode == 1) acts.add("Dán" to { paste() })
+        acts.add("Đổi tên" to { renameDialog(f) })
+        acts.add("Nén" to { compressDialog(listOf(f)) })
+        if (!e.dir) acts.add("Chia sẻ" to { share(listOf(f)) })
+        acts.add("Thuộc tính" to { showInfo(listOf(f)) })
+        acts.add("Xóa" to { deleteDialog(listOf(f)) })
+        acts.add("Chọn nhiều" to { togglePick(e) })
+        AlertDialog.Builder(this).setTitle(f.name)
+            .setItems(acts.map { it.first }.toTypedArray()) { _, i -> acts[i].second() }.show()
     }
 
     private fun togglePick(e: Ent) {
@@ -964,8 +1041,7 @@ class FileManagerActivity : AppCompatActivity() {
                 .setItems(if (kind == "gz") arrayOf("Giải nén...") else arrayOf("Xem nội dung", "Giải nén...")) { _, i ->
                     if (kind == "gz" || i == 1) extractDialog(f, kind, "") else showArchive(f, kind)
                 }.show()
-            ext in TEXT -> openText(f)
-            else -> openExternal(f)
+            else -> FileOpen.view(this, f)
         }
     }
 

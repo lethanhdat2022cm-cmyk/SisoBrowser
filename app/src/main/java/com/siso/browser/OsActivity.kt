@@ -49,6 +49,9 @@ class OsActivity : AppCompatActivity() {
     }
 
     private lateinit var web: WebView
+    private val fsSecret = java.util.UUID.randomUUID().toString()
+    private var fsKeyGiven = false
+    private val fsPool = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var pe = false
     private var asHome = false
     private val iconCache: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()      // gói -> icon base64, tránh vẽ lại mỗi lần
@@ -116,6 +119,7 @@ class OsActivity : AppCompatActivity() {
         web.settings.mediaPlaybackRequiresUserGesture = false
         web.settings.setSupportMultipleWindows(true)
         web.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(v: WebView, url: String?, favicon: android.graphics.Bitmap?) { fsKeyGiven = false }
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                 val u = r.url
                 if (u.scheme == "http" || u.scheme == "https") { openOutside(u.toString()); return true }
@@ -161,6 +165,7 @@ class OsActivity : AppCompatActivity() {
                 return true
             }
         }
+        fsKeyGiven = false
         web.addJavascriptInterface(Bridge(), "SisoNative")
 
         val box = FrameLayout(this)
@@ -746,7 +751,35 @@ class OsActivity : AppCompatActivity() {
             prefs.edit().putBoolean("ov_on", false).apply()
         }
 
-        // ---- Tệp thật trong bộ nhớ máy (chỉ đọc) ----
+        // ---- Tệp thật trong bộ nhớ máy ----
+        /** Khóa chỉ cấp một lần mỗi lần nạp trang, để khung nhúng (game của người khác) không gọi được lệnh sửa/xóa. */
+        @JavascriptInterface fun fsKey(): String {
+            if (fsKeyGiven) return ""
+            fsKeyGiven = true
+            return fsSecret
+        }
+        @JavascriptInterface fun fsAct(key: String, path: String, how: String) {
+            if (key != fsSecret) return
+            runOnUiThread {
+                try {
+                    val f = java.io.File(path).canonicalFile
+                    if (!inRoot(f) || !f.isFile) return@runOnUiThread
+                    when (how) {
+                        "with" -> FileOpen.openWith(this@OsActivity, f)
+                        "activate" -> FileOpen.activate(this@OsActivity, f)
+                        else -> FileOpen.view(this@OsActivity, f)
+                    }
+                } catch (e: Exception) { }
+            }
+        }
+        @JavascriptInterface fun fsDo(key: String, id: String, op: String, args: String) {
+            if (key != fsSecret || !id.matches(Regex("[0-9]+"))) return
+            fsPool.execute {
+                val r = try { FsOps.run(fsRoot(), op, JSONObject(args)).put("ok", true) }
+                catch (e: Throwable) { JSONObject().put("ok", false).put("err", e.message ?: "Lỗi thao tác tệp") }
+                runOnUiThread { web.evaluateJavascript("window.fsDone&&fsDone($id,$r)", null) }
+            }
+        }
         private fun fsRoot() = android.os.Environment.getExternalStorageDirectory().canonicalFile
         private fun inRoot(f: java.io.File): Boolean {
             val r = fsRoot().path

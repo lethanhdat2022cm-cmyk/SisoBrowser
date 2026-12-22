@@ -133,6 +133,10 @@
         <activity android:name=".CleanActivity" android:exported="false" android:label="Dọn rác" />
         <activity android:name=".AdScanActivity" android:exported="false" android:label="Quét app đáng ngờ" />
         <activity
+            android:name=".ViewerActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <activity
             android:name=".FileManagerActivity"
             android:exported="false"
             android:label="Quản lý tệp"
